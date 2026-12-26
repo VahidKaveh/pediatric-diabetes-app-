@@ -33,6 +33,7 @@ import { DateTimePickerFa, FaSelect, JalaliDatePickerFa, TimePickerFa } from "./
 import { verifyPinWithTimeout } from "./pin-unlock";
 import {
   ALARM_MERGE_WINDOW_MINUTES, checkAlarms, DEFAULT_ALARMS, dueAlarms,
+  nativeCheckRepeatCount, nativeCheckRepeatTimes,
   upcomingAlarms, upcomingDailyAlarms,
   type AlarmSettings,
 } from "./alarms";
@@ -238,6 +239,19 @@ function faText(s: string): string {
 function childNameFa(settings?: { childName?: string } | null): string {
   return settings?.childName?.trim() || "کودک";
 }
+
+/** C9/D12: the real coefficient order — fixed value, or all four
+ *  meal values — plus correction divisor. Never one meal's number
+ *  presented as the whole order. */
+function coefficientSummaryFa(s: Settings): string {
+  const coeff = s.useFixedCoefficient
+    ? `ضریب غذا برای همه وعده‌ها ${faNum(s.fixedCoefficient, 2)}`
+    : `ضریب صبحانه ${faNum(s.coefficients.breakfast, 2)}، ناهار ${faNum(s.coefficients.lunch, 2)}، شام ${faNum(s.coefficients.dinner, 2)}، میان‌وعده ${faNum(s.coefficients.snack, 2)}`;
+  const corr = s.correctionCoefficient !== null
+    && s.correctionCoefficient !== undefined
+    ? `؛ ضریب اصلاحی جدا ${faNum(s.correctionCoefficient, 2)}` : "";
+  return `${coeff}${corr}؛ اصلاحی بالای ${faNum(s.threshold)} با مخرج ${faNum(s.correctionDivisor)}`;
+}
 function withChildName(
   text: string, settings?: { childName?: string } | null,
 ): string {
@@ -303,7 +317,7 @@ const EDUCATION: { id: string; title: string; body: string }[] = [
   { id: "food-units", title: "واحد غذا یعنی چه؟", body: "هر واحد غذا حدود ۱۵ گرم کربوهیدرات است. مثلاً ۵ قاشق برنج پخته یعنی ۱ واحد غذا و ۳۰ گرم نان هم ۱ واحد غذاست. اپ خودش واحدها را جمع می‌زند؛ تو فقط مقدار غذا را انتخاب کن." },
   { id: "label-carbs", title: "خوراکی تازه از روی برچسب", body: "اگر خوراکی در لیست اپ نیست، در قدم انتخاب غذا دکمه «از روی برچسب بسته اضافه کن» را بزن. نبودن کربوهیدرات روی برچسب یعنی نامشخص، نه صفر: برچسب چراغ‌راهنمای ایرانی معمولاً فقط انرژی، قند، چربی، نمک و اسید چرب ترانس را نشان می‌دهد و کربوهیدرات کل ممکن است نوشته نشده باشد. مثلاً روی شیر کم‌چرب قند ۰ نوشته، ولی شیر لاکتوز دارد؛ روی بیسکویت کرم‌دار هم ممکن است فقط قند و چربی باشد. پشت بسته را نگاه کن؛ اگر جدول کامل و کربوهیدرات کل هست، همان عدد و مقدارش را وارد کن، مثلاً ۱۲ گرم در یک لیوان یا ۲۶ گرم در بسته ۴۰ گرمی. اگر کربوهیدرات کل نیست، خوراکی مشابه را از بانک انتخاب کن، یا با علامت نامشخص ثبتش کن و عکس برچسب را برای پرسیدن از تیم درمان نگه دار. صفر فقط وقتی است که صریحاً «کربوهیدرات کل: ۰» نوشته باشد." },
   { id: "bread-weight", title: "نان را با وزن حساب کن", body: "نان حجیم با برش دستی هر بار یک اندازه دارد؛ کف دست برایش دقیق نیست. ترازوی آشپزخانه را دم دست بگذار: هر ۳۰ گرم نان، ۱ واحد غذاست." },
-  { id: "free-foods", title: "غذاهایی که واحد ندارند", body: "گوشت، مرغ، ماهی، تخم‌مرغ، پنیر معمولی، سبزی و گوجه در مقدار معمول واحد غذا حساب نمی‌شوند. {{child}} لازم نیست از غذای خانواده جدا شود؛ فقط بخش واحدداری غذا شمرده می‌شود. این غذاها در اپ هم هست و می‌توانی انتخابشان کنی تا در دفتر ثبت شوند؛ جمع واحدشان صفر حساب می‌شود." },
+  { id: "free-foods", title: "غذاهایی که واحد ندارند", body: "گوشت، مرغ، ماهی، تخم‌مرغ، پنیر معمولی، سبزی و گوجه در مقدار معمول واحد غذا حساب نمی‌شوند. {{child}} لازم نیست از غذای خانواده جدا شود؛ فقط بخش واحدداری غذا شمرده می‌شود. این غذاها در اپ هم هست و می‌توانی انتخابشان کنی تا در دفتر ثبت شوند؛ در مقدار معمول واحدشان صفر است؛ اگر از این غذاها خیلی زیاد خورده شود (جمع کربوهیدرات اضافه‌شان از حدود ۷ گرم بیشتر شود) همان اضافه در حساب می‌آید." },
   { id: "school", title: "مدرسه", body: "معلم و مراقب مدرسه باید بدانند {{child}} دیابت دارد، نشانه افت قند چیست و خوراکی درمانی کجاست. یک برگه ساده برای مدرسه آماده کن و شماره تماس خودت را رویش بنویس." },
   { id: "honeymoon", title: "ماه عسل", body: "در هفته‌های اول ممکن است بدن {{child}} هنوز کمی انسولین بسازد و نیازش کمتر شود. این موقتی است و نشانه خوب شدن کامل نیست. اگر عددها عوض شدند، به تیم درمان خبر بده؛ خودت ضریب را عوض نکن." },
   { id: "illness", title: "وقتی {{child}} بیمار است", body: "در بیماری، انسولین پایه را خودت حذف نکن. قند و کتون را طبق برنامه دکتر بیشتر چک کن. تهوع، دل‌درد، نفس تند، خواب‌آلودگی شدید یا بوی کتون یعنی مراجعه فوری." },
@@ -378,8 +392,8 @@ function newMutationId(): string {
 }
 /** Args that carry a secret must never sit in the offline queue. */
 export function argsContainPin(args: Record<string, unknown>): boolean {
-  return ["pin", "managerPin", "currentPin"].some(
-    (k) => typeof args[k] === "string" && (args[k] as string).length > 0);
+  return Object.keys(args).some((k) => /pin/i.test(k)
+    && typeof args[k] === "string" && (args[k] as string).length > 0);
 }
 function loadQueue(): QueuedWrite[] {
   try {
@@ -400,7 +414,7 @@ function loadQueue(): QueuedWrite[] {
         : { ...q, args: { ...q.args, clientMutationId: newMutationId() } };
       if (!argsContainPin(withKey.args)) return withKey;
       const args = { ...withKey.args };
-      delete args.pin; delete args.managerPin; delete args.currentPin;
+      for (const k of Object.keys(args)) if (/pin/i.test(k)) delete args[k];
       return {
         ...withKey, args,
         failed: "این ثبت رمز مدیر می‌خواست و رمز در صف نگه داشته نمی‌شود؛ دوباره با رمز مدیر ثبتش کن.",
@@ -409,11 +423,21 @@ function loadQueue(): QueuedWrite[] {
     try { localStorage.setItem(QUEUE_KEY, JSON.stringify(mapped)); }
     catch { /* storage full/blocked: queue still works in memory */ }
     return mapped;
-  } catch { return []; }
+  } catch {
+    /* Corrupt queue bytes are the only copy of unsynced entries:
+       quarantine them for manager review instead of discarding. */
+    try {
+      const rawBytes = localStorage.getItem(QUEUE_KEY);
+      if (rawBytes && rawBytes !== "[]") {
+        localStorage.setItem(`${QUEUE_KEY}-corrupt`, rawBytes);
+      }
+    } catch { /* storage unavailable */ }
+    return [];
+  }
 }
-function saveQueue(q: QueuedWrite[]) {
-  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); }
-  catch { /* phone storage full: queue stays in memory this session */ }
+function saveQueue(q: QueuedWrite[]): boolean {
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); return true; }
+  catch { return false; }
 }
 
 async function runAction(
@@ -736,12 +760,19 @@ export function App() {
   useEffect(() => {
     /* Only short success notices auto-dismiss; anything that sounds
        like a failure or needs action stays until she closes it. */
-    if (!notice || /نشد|خطا|بررسی کن|ناموفق/.test(notice)) return;
+    if (!notice || /نشد|خطا|بررسی کن|ناموفق|نمی‌شود|لازم است|دوباره ثبت|رمز مدیر می‌خواهد/.test(notice)) return;
     const id = setTimeout(() => setNotice(""), 10000);
     return () => clearTimeout(id);
   }, [notice]);
   const [queue, setQueue] = useState<QueuedWrite[]>(loadQueue);
+  const [confirmDeleteQueueId, setConfirmDeleteQueueId] = useState<string | null>(null);
   const [nativeAlarmOk, setNativeAlarmOk] = useState<boolean | null>(null);
+  const [permTick, setPermTick] = useState(0);
+  useEffect(() => {
+    const onPerm = () => { setNativeAlarmOk(null); setPermTick((v) => v + 1); };
+    window.addEventListener("diabetes-perm-granted", onPerm);
+    return () => window.removeEventListener("diabetes-perm-granted", onPerm);
+  }, []);
   const inFlightWritesRef = useRef(new Map<string, Promise<WriteResult>>());
   const [syncStatus, setSyncStatus] = useState(loadSyncStatus);
   const updateSyncStatus = (patch: Partial<typeof syncStatus>) => {
@@ -854,8 +885,13 @@ export function App() {
       }
       // Only verified family data is cached on this phone; a denied answer
       // clears any older cache so it cannot be mistaken for the real log.
-      if (data.access === "family") localStorage.setItem(CACHE_KEY, JSON.stringify(data));
-      else localStorage.removeItem(CACHE_KEY);
+      try {
+        if (data.access === "family" && !isLocalMode()) {
+          localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+        } else if (data.access !== "family" || isLocalMode()) {
+          localStorage.removeItem(CACHE_KEY);
+        }
+      } catch { /* cache is best-effort; quota must not break boot */ }
       return data;
     },
   });
@@ -925,8 +961,18 @@ export function App() {
     action: string, args: Record<string, unknown>, localEntry?: Entry,
     onError?: (message: string, code?: string) => void,
   ): Promise<WriteResult> {
-    /* Double-tap on the same submit must not create two records. */
-    const key = action + "|" + JSON.stringify(args);
+    /* Double-tap on the same submit must not create two records.
+       C3: occurredAt is minted fresh on every tap, so it (and the
+       glucose measured-at stamp) must not be part of the key. */
+    const keyArgs: Record<string, unknown> = { ...args };
+    delete keyArgs.occurredAt;
+    if (keyArgs.payload && typeof keyArgs.payload === "object") {
+      const p = { ...(keyArgs.payload as Record<string, unknown>) };
+      delete p.glucoseMeasuredAt;
+      delete p.ketoneCheckedAt;
+      keyArgs.payload = p;
+    }
+    const key = action + "|" + JSON.stringify(keyArgs);
     const existing = inFlightWritesRef.current.get(key);
     if (existing) return existing;
     const promise = writeInner(action, args, localEntry, onError)
@@ -1006,7 +1052,12 @@ export function App() {
           : {}),
       };
       const q = [...loadQueue(), item];
-      saveQueue(q); setQueue(q);
+      if (!saveQueue(q)) {
+        const msg = "حافظه گوشی پر است و این ثبت در صف هم ذخیره نشد؛ فضا آزاد کن و دوباره ثبت کن. چیزی ذخیره نشده است.";
+        onError?.(msg); setNotice(msg);
+        return "failed";
+      }
+      setQueue(q);
       updateSyncStatus({ lastErrorFa: cls.messageFa });
       setNotice(hardReject
         ? `ذخیره نشد: ${cls.messageFa} در صندوق «ثبت‌های ذخیره‌نشده» می‌ماند.`
@@ -1016,7 +1067,7 @@ export function App() {
   }
 
   const syncingRef = useRef(false);
-  async function syncQueue(includeFailed = false) {
+  async function syncQueue(includeFailed = false, onlyFailedId?: string) {
     if (syncingRef.current) return;
     const access = stateQuery.data;
     if (access && (access.access !== "family" || !access.canWrite)) return;
@@ -1033,7 +1084,9 @@ export function App() {
       .filter((x) => x.action === "addCustomFood" && x.failed)
       .map((x) => String(x.args.clientKey ?? "")));
     for (const item of [...q]) {
-      if (item.failed && !includeFailed) continue;
+      if (item.failed && (!includeFailed
+        || (onlyFailedId !== undefined
+          && String(item.args.clientMutationId ?? "") !== onlyFailedId))) continue;
       /* D16: a meal depending on a custom food whose save hard-failed
          is parked with that root cause, not sent to be refused. */
       if (item.action === "addEntry" && failedCustomKeys.size > 0) {
@@ -1276,6 +1329,9 @@ export function App() {
           meal: payloadStr(e, "meal"),
           foodUnits: payloadNum(e, "foodUnits"),
           glucose: payloadNum(e, "glucose"),
+          readings: Array.isArray((e.payload as Record<string, unknown>).readings)
+            ? (e.payload as { readings: { glucose: number; at: string }[] }).readings
+            : undefined,
           fatProteinHigh: payloadFatProtein(e)?.high === true, sickDay: (e.payload as Record<string, unknown>).sickDay === true
             || ((e.payload as Record<string, unknown>).snackContext as Record<string, unknown> | undefined)
               ?.illness === true,
@@ -1298,6 +1354,8 @@ export function App() {
   const dueAlarmKey = dueAlarmList.map((a) => a.id).join(",");
   useEffect(() => {
     if (!dueAlarmKey) return;
+    /* D10: native alarm already rings; banner only, no second sound. */
+    if (hasNativeAlarms() && nativeAlarmOk !== false) return;
     const repeatMs = Math.max(1, alarmSettings.repeatMinutes) * 60000;
     for (const alarm of dueAlarmList) {
       const last = lastAlarmAlertRef.current[alarm.id] ?? 0;
@@ -1329,7 +1387,7 @@ export function App() {
       } catch { /* notification is best-effort in the browser */ }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dueAlarmKey, now]);
+  }, [dueAlarmKey, now, nativeAlarmOk]);
 
   /* Android APK: mirror the same schedule into system local
      notifications so alarms fire with the app closed and after reboot
@@ -1344,6 +1402,9 @@ export function App() {
     kind: e.kind, status: e.status, occurredAt: e.occurredAt,
     label: payloadStr(e, "label"), meal: payloadStr(e, "meal"),
     foodUnits: payloadNum(e, "foodUnits"), glucose: payloadNum(e, "glucose"),
+    readings: Array.isArray((e.payload as Record<string, unknown>).readings)
+      ? (e.payload as { readings: { glucose: number; at: string }[] }).readings
+      : undefined,
     fatProteinHigh: payloadFatProtein(e)?.high === true, sickDay: (e.payload as Record<string, unknown>).sickDay === true
       || ((e.payload as Record<string, unknown>).snackContext as Record<string, unknown> | undefined)
         ?.illness === true,
@@ -1389,16 +1450,21 @@ export function App() {
           fasting: "breakfast", beforeLunch: "lunch",
           beforeSnack: "snack", beforeDinner: "dinner",
         };
+        const slotLabels: Record<string, string[]> = {
+          fasting: ["ناشتا / قبل صبحانه", "ناشتا"],
+          beforeLunch: ["قبل ناهار"], beforeSnack: ["قبل میان‌وعده"],
+          beforeDinner: ["قبل شام"], bedtime: ["قبل خواب"],
+          night: ["۳ بامداد", "چک شب"],
+        };
         return !a.id.split("+").some((id) => {
           const mealKey = slotMeal[id];
-          if (mealKey) return liveEntries.some((e) => e.kind === "meal"
-            && dayKey(new Date(e.occurredAt)) === dayKey(now)
-            && payloadStr(e, "meal") === mealKey);
-          if (id === "bedtime") return liveEntries.some((e) =>
+          return liveEntries.some((e) =>
             dayKey(new Date(e.occurredAt)) === dayKey(now)
-            && ((e.kind === "glucose" && payloadStr(e, "label") === "قبل خواب")
-              || (snoozedUntil.bedtime ?? 0) > a.at.getTime()));
-          return false;
+            && ((e.kind === "glucose"
+                && (slotLabels[id] ?? []).includes(payloadStr(e, "label") ?? ""))
+              || (mealKey !== undefined && e.kind === "meal"
+                && payloadNum(e, "glucose") !== null
+                && payloadStr(e, "meal") === mealKey)));
         });
       })
       .filter((a) => !a.id.split("+").some(
@@ -1413,7 +1479,7 @@ export function App() {
           [e.id, e.kind, e.status, e.occurredAt, e.glucose,
             e.fatProteinHigh, e.lateCheckMinutes, e.ketoneResult, e.sickDay]),
         hypoSessionNow?.timerEnd ?? 0, sEarly?.settingsUpdatedAt,
-        sEarly?.nightCheckEnabled, snoozedUntil])
+        sEarly?.nightCheckEnabled, snoozedUntil, permTick])
     : "";
   useEffect(() => {
     if (!nativeAlarmKey || !sEarly?.settingsUpdatedAt) return;
@@ -1460,7 +1526,8 @@ export function App() {
     // remaining repeats). Ids are allocated per alarm so two meals never
     // share or duplicate an alarm.
     const checkIds = nativeCheckAlarmIds(
-      upcomingChecks.map((a) => a.id), 5);
+      upcomingChecks.map((a) => a.id),
+      nativeCheckRepeatCount(alarmSettings.repeatMinutes));
     upcomingChecks.forEach((alarm) => {
       const baseId = checkIds.get(alarm.id);
       if (baseId === undefined) return;
@@ -1478,20 +1545,21 @@ export function App() {
           return;
         }
       }
-      for (let r = 0; r < 5; r += 1) {
-        const at = new Date(alarm.dueAt.getTime()
-          + r * Math.max(1, alarmSettings.repeatMinutes) * 60000);
-        if (at.getTime() <= Date.now()) continue;
-        if ((snoozedUntil[alarm.id] ?? 0) > at.getTime()) continue;
+      const repeatTimes = nativeCheckRepeatTimes({
+        dueAt: alarm.dueAt, now: new Date(),
+        repeatMinutes: alarmSettings.repeatMinutes, kind: alarm.kind,
+      });
+      repeatTimes.forEach((at, r) => {
+        if ((snoozedUntil[alarm.id] ?? 0) > at.getTime()) return;
         items.push({
           id: baseId + r, title: alarm.titleFa,
           body: `اپ دیابت ${childNameFa(sEarly)} را باز کن و ثبت کن.`, at,
         });
-      }
+      });
     });
     void syncNativeAlarms(items, {
       sound: alarmSettings.sound, vibrate: alarmSettings.vibrate,
-    }).then(setNativeAlarmOk);
+    }).then(setNativeAlarmOk).catch(() => setNativeAlarmOk(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nativeAlarmKey]);
 
@@ -1512,9 +1580,9 @@ export function App() {
     try { localStorage.setItem(STORAGE_KEYS.analysisSeen, analysisAtIso); } catch { /* ignore */ }
     analysisSeenRef.current = analysisAtIso;
     if (firstEver) return;
-    setNotice("نتیجه تحلیل پدرام آماده شد؛ در تنظیمات، بخش یادگیری و تحلیل ببینش.");
+    setNotice("نتیجه تحلیل آماده شد؛ در تنظیمات، بخش یادگیری و تحلیل ببینش.");
     void notifyNativeNow(
-      "نتیجه تحلیل پدرام آماده شد",
+      "نتیجه تحلیل آماده شد",
       "برنامه را باز کن؛ نتیجه در بخش یادگیری و تحلیل است.",
       { sound: alarmSettings.sound, vibrate: alarmSettings.vibrate },
     );
@@ -1595,14 +1663,24 @@ export function App() {
   const supplies = s.supplies;
   const supplyWarnings: string[] = [];
   if (supplies) {
-    if (supplies.strips > 0 && supplies.strips <= supplies.lowStrips) {
-      supplyWarnings.push(`نوار قند کم شده: ${faNum(supplies.strips)} عدد مانده.`);
+    /* D7: zero counts warn only after the manager actually counted;
+       a fresh install must not false-alarm. */
+    const counted = typeof supplies.countedAt === "string"
+      && supplies.countedAt.length > 0;
+    if (counted && supplies.strips <= supplies.lowStrips) {
+      supplyWarnings.push(supplies.strips === 0
+        ? "نوار قند تمام شده است؛ همین امروز تهیه کن."
+        : `نوار قند کم شده: ${faNum(supplies.strips)} عدد مانده.`);
     }
-    if (supplies.needles > 0 && supplies.needles <= supplies.lowNeedles) {
-      supplyWarnings.push(`سوزن قلم کم شده: ${faNum(supplies.needles)} عدد مانده.`);
+    if (counted && supplies.needles <= supplies.lowNeedles) {
+      supplyWarnings.push(supplies.needles === 0
+        ? "سوزن قلم تمام شده است؛ همین امروز تهیه کن."
+        : `سوزن قلم کم شده: ${faNum(supplies.needles)} عدد مانده.`);
     }
-    if (supplies.rapidPens === 1) supplyWarnings.push("فقط یک قلم انسولین سریع مانده است.");
-    if (supplies.basalPens === 1) supplyWarnings.push("فقط یک قلم انسولین پایه مانده است.");
+    if (counted && supplies.rapidPens === 0) supplyWarnings.push("قلم انسولین سریع تمام شده است؛ همین امروز تهیه کن.");
+    else if (supplies.rapidPens === 1) supplyWarnings.push("فقط یک قلم انسولین سریع مانده است.");
+    if (counted && supplies.basalPens === 0) supplyWarnings.push("قلم انسولین پایه تمام شده است؛ همین امروز تهیه کن.");
+    else if (supplies.basalPens === 1) supplyWarnings.push("فقط یک قلم انسولین پایه مانده است.");
     const soon = (dateStr: string, label: string) => {
       if (!dateStr) return;
       const days = (new Date(dateStr).getTime() - Date.now()) / 86400000;
@@ -1611,6 +1689,15 @@ export function App() {
     };
     soon(supplies.penExpiryDate, "تاریخ انقضای قلم");
     soon(supplies.stripExpiryDate, "تاریخ انقضای نوار قند");
+    /* D18: opened pen in use max 28 days. */
+    if (supplies.penOpenedDate) {
+      const openedMs = new Date(supplies.penOpenedDate).getTime();
+      if (Number.isFinite(openedMs)) {
+        const daysLeft = Math.ceil((openedMs + 28 * 86400000 - Date.now()) / 86400000);
+        if (daysLeft < 0) supplyWarnings.push("قلم بازشده بیش از ۲۸ روز است که استفاده می‌شود؛ قلم تازه باز کن.");
+        else if (daysLeft <= 3) supplyWarnings.push(`قلم بازشده ${faNum(daysLeft)} روز دیگر به ۲۸ روز می‌رسد؛ قلم تازه آماده کن.`);
+      }
+    }
   }
 
   /* Short one-line labels + icons: the full names wrapped and clipped
@@ -1640,7 +1727,10 @@ export function App() {
         }}>
         <div className="no-print mb-3 flex flex-wrap items-center justify-center gap-1.5">
           <button type="button" aria-label={night ? "حالت روز" : "حالت شب"} onClick={() => {
-            if (night) { setNight(false); setView(prevView === "night" ? "home" : prevView); }
+            if (night) {
+              setNight(false);
+              if (view === "night") setView(prevView === "night" ? "home" : prevView);
+            }
             else { setPrevView(view); setNight(true); setView("night"); }
           }}
             className="flex min-h-12 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--surface2)] px-2 py-1.5 text-sm font-bold border border-[var(--border)]">
@@ -1700,7 +1790,7 @@ export function App() {
                   <button type="button" aria-label={`انجام شد: ${alarm.titleFa}`}
                     onClick={() => {
                       if (alarm.action.startsWith("glucose:")) goGlucose(alarm.action.slice(8));
-                      else if (alarm.action === "hypo") setView("hypo");
+                      else if (alarm.action === "hypo") openHypo(null);
                       else setView("home");
                     }}
                     className="rounded-full bg-[var(--accent)] px-5 py-2 font-bold text-[var(--on-accent)]">
@@ -1713,7 +1803,7 @@ export function App() {
                   </button>
                   {alarm.action !== "hypo" && alarm.id !== "basal" && (
                   <button type="button" aria-label={`رد کردن آلارم: ${alarm.titleFa}`}
-                    onClick={() => snoozeAlarm(alarm.id, 12 * 60)}
+                    onClick={() => snoozeAlarm(alarm.id, alarm.id === "bedtime" || alarm.id === "night" ? 60 : 12 * 60)}
                     className="rounded-full bg-[var(--surface2)] px-5 py-2 font-bold border border-[var(--border)]">
                     رد کن
                   </button>
@@ -1788,7 +1878,7 @@ export function App() {
           <div className="no-print mb-3">
             <Card tone="danger">
               <p className="text-lg font-bold">صندوق ثبت‌های ذخیره‌نشده ({faNum(failedQueue.length)})</p>
-              <p className="text-sm">این‌ها روی سرور ذخیره نشده‌اند و از دفتر پاک نشده‌اند؛ دلیل هرکدام نوشته شده.</p>
+              <p className="text-sm">این‌ها روی سرور ذخیره نشده‌اند؛ تنها نسخه‌شان همین‌جاست. دلیل هرکدام نوشته شده.</p>
               <ul className="mt-2 space-y-3">
                 {failedQueue.map((q, i) => (
                   <li key={String(q.args.clientMutationId ?? i)} className="border-t border-[var(--danger)] pt-2">
@@ -1803,7 +1893,7 @@ export function App() {
                           const cleared = loadQueue().map((x) => (x === q || x.args.clientMutationId === q.args.clientMutationId
                             ? { ...x, failed: undefined, failedAt: undefined } : x));
                           saveQueue(cleared); setQueue(cleared);
-                          void syncQueue(true);
+                          void syncQueue(true, String(q.args.clientMutationId ?? ""));
                         }}
                         className="rounded-full bg-[var(--danger)] px-4 py-2 font-bold text-[var(--on-danger)]">
                         تلاش دوباره
@@ -1814,6 +1904,7 @@ export function App() {
                             const reason = window.prompt(
                               "دلیل ثبت این مورد چیست؟ مثلاً وعده دوم واقعی / دستور پزشک");
                             if (!reason || reason.trim().length < 2) return;
+                            const retryId = newMutationId();
                             const next = loadQueue().map((x) => {
                               if (x.args.clientMutationId !== q.args.clientMutationId) return x;
                               const payload = {
@@ -1825,26 +1916,46 @@ export function App() {
                                 ...x, failed: undefined, failedAt: undefined,
                                 args: {
                                   ...x.args, payload,
-                                  clientMutationId: newMutationId(),
+                                  clientMutationId: retryId,
                                 },
                               };
                             });
                             saveQueue(next); setQueue(next);
-                            void syncQueue(true);
+                            void syncQueue(true, retryId);
                           }}
                           className="rounded-full bg-[var(--warn)] px-4 py-2 font-bold text-[var(--on-warn)]">
                           با دلیل ثبت کن
                         </button>
                       )}
-                      <button type="button" aria-label="حذف ثبت ذخیره‌نشده از صندوق"
-                        onClick={() => {
-                          const rest = loadQueue().filter(
-                            (x) => x.args.clientMutationId !== q.args.clientMutationId);
-                          saveQueue(rest); setQueue(rest);
-                        }}
-                        className="rounded-full bg-[var(--surface2)] px-4 py-2 font-bold border border-[var(--border)]">
-                        از صندوق حذف کن
-                      </button>
+                      {confirmDeleteQueueId === String(q.args.clientMutationId ?? i) ? (
+                        <>
+                          <span className="font-bold text-[var(--danger)]">
+                            تنها نسخه این ثبت است و روی سرور نیست؛ حذفش دائمی است.
+                          </span>
+                          <button type="button" aria-label="بله، ثبت ذخیره‌نشده دائمی حذف شود"
+                            onClick={() => {
+                              const rest = loadQueue().filter(
+                                (x) => x.args.clientMutationId !== q.args.clientMutationId);
+                              saveQueue(rest); setQueue(rest);
+                              setConfirmDeleteQueueId(null);
+                            }}
+                            className="rounded-full bg-[var(--danger)] px-4 py-2 font-bold text-[var(--on-danger)]">
+                            بله، دائمی حذف کن
+                          </button>
+                          <button type="button" aria-label="حذف ثبت ذخیره‌نشده لغو شود"
+                            onClick={() => setConfirmDeleteQueueId(null)}
+                            className="rounded-full bg-[var(--surface2)] px-4 py-2 font-bold border border-[var(--border)]">
+                            نه
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" aria-label="حذف ثبت ذخیره‌نشده از صندوق"
+                          onClick={() => setConfirmDeleteQueueId(
+                            String(q.args.clientMutationId ?? i))}
+                          className="rounded-full bg-[var(--surface2)] px-4 py-2 font-bold border border-[var(--border)]">
+                          از صندوق حذف کن
+                        </button>
+                      )}
                     </div>
                   </li>
                 ))}
@@ -2749,9 +2860,25 @@ function MealView(props: {
     } catch { /* ignore */ }
     return null;
   });
+  /* C6: value filled by «همین قند را استفاده کن» (or a restored
+     draft). Typing a different number is a fresh test: its time is
+     now, not the reused reading's time. */
+  const reusedGlucoseRef = useRef<string | null>(
+    glucoseMeasuredAt && glucoseText ? glucoseText : null);
+  const onGlucoseTextChange = (v: string) => {
+    setGlucoseText(v);
+    if (!v.trim()) { setGlucoseMeasuredAt(null); reusedGlucoseRef.current = null; return; }
+    if (reusedGlucoseRef.current !== null && v !== reusedGlucoseRef.current) {
+      reusedGlucoseRef.current = null;
+      setGlucoseMeasuredAt(new Date().toISOString());
+      return;
+    }
+    setGlucoseMeasuredAt(glucoseMeasuredAt ?? new Date().toISOString());
+  };
   const [staleOverrideReason, setStaleOverrideReason] = useState("");
   const [staleOverridePin, setStaleOverridePin] = useState("");
   const lastGlucoseEntry = entries.find((e) => e.kind === "glucose"
+    && e.payload.unverifiedImport !== true && !e.payload._queueFailed
     && payloadNum(e, "glucose") !== null);
   /* The last measured reading, from a glucose entry or a meal entry.
      A meal that reused an older reading keeps that reading's own
@@ -2776,6 +2903,7 @@ function MealView(props: {
   const [usualName, setUsualName] = useState("");
   const [basketOpen, setBasketOpen] = useState(false);
   const [customAmounts, setCustomAmounts] = useState<Record<string, string>>({});
+  const [amountError, setAmountError] = useState("");
   useEffect(() => {
     try {
       if (selected.length > 0 || glucoseText) {
@@ -2891,7 +3019,8 @@ function MealView(props: {
     return next ? !loggedMealsToday.has(next[0]) : false;
   })();
   const recentZeroDoseCarbG = entries
-    .filter((e) => e.kind === "meal" && e.status === "no_insulin"
+    .filter((e) => e.kind === "meal"
+      && (e.status === "no_insulin" || e.status === "not_injected")
       && e.payload.unverifiedImport !== true && !e.payload._queueFailed
       && e.occurredAt < entryIso
       && new Date(entryIso).getTime() - new Date(e.occurredAt).getTime() <= 4 * 3600000)
@@ -2969,10 +3098,17 @@ function MealView(props: {
   const suggestedUnits = calc?.suggestedUnits ?? 0;
   const actualParsed = parseNumInput(actualText);
   const blockedOutcome = calc?.outcome === "ask" || calc?.outcome === "recheck";
+  const manualMinutesSinceRapid = manualLastRapid
+    ? (new Date(entryIso).getTime()
+      - new Date(manualLastRapid.atIso).getTime()) / 60000 : null;
   const duplicateWarning = calc?.duplicateWarning === true
     || (minutesSinceRapid !== null
       && Math.abs(minutesSinceRapid) < s.duplicateHours * 60
-      && ((actualParsed ?? 0) > 0 || blockedOutcome));
+      && ((actualParsed ?? 0) > 0 || blockedOutcome))
+    || (manualMinutesSinceRapid !== null
+      && Math.abs(manualMinutesSinceRapid) < s.duplicateHours * 60
+      && ((actualParsed ?? 0) > 0 || blockedOutcome
+        || (calc?.suggestedUnits ?? 0) > 0));
   // H2: checkbox alone is not authentication — the manager PIN is
   // verified by the server/local gate; the owner account also counts.
   const overrideOk = overrideConfirmed && overrideReason.trim().length >= 2
@@ -3001,8 +3137,12 @@ function MealView(props: {
   }
   if (duplicateWarning && lastRapid) {
     warnings.push(`آخرین انسولین سریع ساعت ${fmtTime(lastRapid.occurredAt)}، ${faNum(payloadNum(lastRapid, "actualUnits") ?? payloadNum(lastRapid, "finalUnits") ?? 0, 1)} واحد انسولین بود (${faNum(Math.abs(Math.round(minutesSinceRapid ?? 0)))} دقیقه فاصله). مطمئنی دوباره لازم است؟`);
+  } else if (duplicateWarning && manualLastRapid) {
+    /* C5: duplicate insurance from a manually reported dose must
+       still show the warning + reason field, never a dead button. */
+    warnings.push(`آخرین انسولین که گفتی حدود ${faNum(Math.round((new Date(entryIso).getTime() - new Date(manualLastRapid.atIso).getTime()) / 60000))} دقیقه پیش و ${faNum(manualLastRapid.units, 1)} واحد بود (خارج از دفتر). مطمئنی دوباره لازم است؟`);
   }
-  if (glucose !== null && glucose > 400 && !zeroCarbSnack) warnings.push(`قند ${faNum(glucose)} خیلی بزرگ است. یک صفر اضافه ننوشتی؟`);
+  if (glucose !== null && glucose > 400 && !contextOnlyGlucose) warnings.push(`قند ${faNum(glucose)} خیلی بزرگ است. یک صفر اضافه ننوشتی؟`);
   if (glucose !== null && glucose <= 800) {
     const kd = ketoneDecisionFor(s, entries, glucose, {
       sick: snackIllness || fever,
@@ -3011,17 +3151,31 @@ function MealView(props: {
     });
     if (kd.level === "test_now" || kd.level === "urgent") warnings.push(kd.messageFa);
   }
-  /* The fat/protein card below the result already says this once;
-     for a zero-carb snack it is not repeated in the warnings list. */
-  if (fpSummary.messageFa && !zeroCarbSnack) warnings.push(fpSummary.messageFa);
-  if (fpSummary.unknownMessageFa && !zeroCarbSnack) warnings.push(fpSummary.unknownMessageFa);
+  /* C19: fat/protein message lives on its own card below; it is
+     information, not an acknowledgement gate, and must not repeat. */
   const zeroCarbsTotal = selectedZeroCarbsG(selected, allFoodById);
   if (zeroCarbsTotal > 7) {
     warnings.push(`غذاهای بدون واحد جمعاً حدود ${faNum(Math.round(zeroCarbsTotal))} گرم کربوهیدرات شدند؛ زیادی از ۷ گرم در حساب آمد.`);
   }
   if (foodUnits > 10) warnings.push(`جمع غذا ${faNum(foodUnits, 1)} واحد غذا خیلی زیاد است. مقدارها درست است؟`);
-  if (calc?.exactThreshold && !s.exactThresholdDoctorConfirmed && !zeroCarbSnack) {
+  if (calc?.exactThreshold && !s.exactThresholdDoctorConfirmed && !contextOnlyGlucose) {
     warnings.push(`قند دقیقاً ${faNum(s.threshold)} است و مرز ${faNum(s.threshold)} هنوز از دکتر پرسیده نشده. تا تأیید دکتر: اصلاحی ندارد و گرد کردن رو به پایین است. این را از دکتر بپرسید.`);
+  }
+  /* A1-A3/C4: engine warnings the UI does not already render must
+     reach the mother (and warningsAcknowledged, which the server
+     requires at/above the ketone threshold). UI equivalents
+     (unknown, >400, food>10, exact threshold, fat/protein card)
+     are skipped to avoid duplicates. */
+  for (const w of calc?.warningsFa ?? []) {
+    if (warnings.includes(w)) continue;
+    if (w.includes("نامشخص در حساب نیامده")) continue;
+    if (w.includes("خیلی بزرگ است")) continue;
+    if (w.includes("جمع غذا خیلی زیاد")) continue;
+    if (w.includes("دقیقاً روی مرز")) continue;
+    if (w.includes("چربی/پروتئین زیادی دارد")) continue;
+    if (w.includes("کتون تست می‌شود")
+      && warnings.some((x) => x.includes("کتون"))) continue;
+    warnings.push(w);
   }
   // Continuing past a duplicate-dose warning requires a written reason,
   // not just a tick; the server enforces the same rule.
@@ -3075,9 +3229,9 @@ function MealView(props: {
     return allFoods.filter((f) => {
       if (onlyFavorites && !state.favorites.includes(f.id)) return false;
       if (category === "میان‌وعده‌ها" && !snackCategories.includes(f.category_fa)) return false;
-      else if (category === "بدون واحد (صفر)" && f.food_units.typical !== 0) return false;
+      else if (category === "بدون واحد (مقدار معمول)" && f.food_units.typical !== 0) return false;
       else if (category !== "همه" && category !== "میان‌وعده‌ها"
-        && category !== "بدون واحد (صفر)" && f.category_fa !== category) return false;
+        && category !== "بدون واحد (مقدار معمول)" && f.category_fa !== category) return false;
       return true;
     }).sort((a, b) => {
       const fa = state.favorites.includes(a.id) ? 0 : 1;
@@ -3264,8 +3418,9 @@ function MealView(props: {
       setSearch("");
       return;
     }
+    const unknownFoodId = `unknown:${newMutationId()}`;
     setSelected((prev) => [...prev, {
-      foodId: `unknown:${newMutationId()}`,
+      foodId: unknownFoodId,
       factor: 1,
       unknownName: unknown.name,
       unknownEaten: unknown.eaten,
@@ -3279,6 +3434,7 @@ function MealView(props: {
       clientKey: newMutationId(), ...unknown,
     }, undefined, (msg) => {
       uncacheLocalUnknown(unknown.name);
+      setSelected((prev) => prev.filter((x) => x.foodId !== unknownFoodId));
       setLabelError(`ذخیره خوراکی نامشخص انجام نشد: ${msg}`);
     });
     setEditingUnknownKey("");
@@ -3356,12 +3512,20 @@ function MealView(props: {
     if (status === "injected"
       && actualUnitsError(actualUnits, recordedUnits, s.roundingStep, actualReason)) return;
     if (status === "injected" && (duplicateWarning || serverDuplicate)
-      && duplicateReason.trim().length < 2) return;
+      && duplicateReason.trim().length < 2) {
+      setSaveError("برای ثبت تزریق دوباره دلیل لازم است؛ دلیل را در کادر هشدار بنویس.");
+      return;
+    }
     const glucoseAge = glucoseMeasuredAt ? assessGlucoseAge({
       measuredAtIso: glucoseMeasuredAt, nowIso: entryIso,
       /* Unknown carbs are not zero: they need a fresh reading too. */
       foodUnits: unknownSelected.length > 0 ? Math.max(foodUnits, 1) : foodUnits,
     }) : null;
+    if (blockedOutcome && overrideOk && glucoseAge?.needsFresh && staleOverrideOk
+      && overridePin.trim() !== staleOverridePin.trim()) {
+      setSaveError("رمز مدیر در دو کادر یکی نیست؛ همان رمز مدیر را در هر دو بنویس.");
+      return;
+    }
     if (glucoseAge?.needsFresh && !staleOverrideOk) {
       setSaveError(`قند مال ${faNum(glucoseAge.ageMinutes)} دقیقه پیش است؛ قند تازه بگیر. استفاده از همین قند فقط با رمز مدیر و دلیل نوشته‌شده ممکن است.`);
       return;
@@ -3398,9 +3562,11 @@ glucoseContextOnly: contextOnlyGlucose,
         predictedEndGlucose: predictEndGlucose({
           startGlucose: glucose, foodUnits,
           insulinGiven: status === "injected" ? (actualUnits ?? suggestedUnits) : 0,
-          activeInsulinAtMeal: lastRapidInput && minutesSinceRapid !== null
+          activeInsulinAtMeal: lastRapidInput
             ? lastRapidInput.units * Math.pow(Math.max(0,
-              1 - minutesSinceRapid / (snackRule.insulinDurationHours * 60)), 2)
+              1 - Math.max(0, (new Date(entryIso).getTime()
+                - new Date(lastRapidInput.atIso).getTime()) / 60000)
+                / (snackRule.insulinDurationHours * 60)), 2)
               
             : 0,
           meal, activity: snackActivity,
@@ -3546,13 +3712,17 @@ glucoseContextOnly: contextOnlyGlucose,
           {successInfo.lateAlarmAtIso && (
             <p className="mt-2 text-lg font-bold">
               تست دیررس ساعت {fmtTime(successInfo.lateAlarmAtIso)} تهران است؛
-              آلارمش خودش تنظیم شد.
+              {hasNativeAlarms()
+                ? " آلارمش خودش تنظیم شد."
+                : " در نسخه وب آلارم با برنامه بسته نمی‌آید؛ ساعت را یادت بماند یا برنامه را باز نگه دار."}
             </p>
           )}
           {successInfo.alarmAtIso ? (
             <p className="mt-2 text-xl font-bold leading-relaxed">
               تست بعدی ساعت {fmtTime(successInfo.alarmAtIso)} تهران است؛
-              آلارمش خودش تنظیم شد و لازم نیست چیزی را دستی تنظیم کنی.
+              {hasNativeAlarms()
+                ? " آلارمش خودش تنظیم شد و لازم نیست چیزی را دستی تنظیم کنی."
+                : " در نسخه وب آلارم با برنامه بسته نمی‌آید؛ ساعت را یادت بماند یا برنامه را باز نگه دار."}
             </p>
           ) : (
             <p className="mt-2 text-lg font-bold">
@@ -3585,7 +3755,7 @@ glucoseContextOnly: contextOnlyGlucose,
             <NumberField
               label={snackFlow.kind === "zero_carb" ? "قند الان چنده؟" : "قند تازه چنده؟"}
               value={glucoseText}
-              onChange={(v) => { setGlucoseText(v); setGlucoseMeasuredAt(v.trim() ? (glucoseMeasuredAt ?? new Date().toISOString()) : null); }}
+              onChange={onGlucoseTextChange}
               autoFocus integer />
           )}
           {error && <p role="alert" className="font-bold text-[var(--danger)]">{error}</p>}
@@ -3706,7 +3876,9 @@ glucoseContextOnly: contextOnlyGlucose,
                 <button type="button"
                   aria-label="استفاده از آخرین قند با ساعتش"
                   onClick={() => {
-                    setGlucoseText(String(payloadNum(lastGlucoseEntry, "glucose") ?? ""));
+                    const reused = String(payloadNum(lastGlucoseEntry, "glucose") ?? "");
+                    reusedGlucoseRef.current = reused;
+                    setGlucoseText(reused);
                     setGlucoseMeasuredAt(lastGlucoseEntry.occurredAt);
                   }}
                   className="mt-2 min-h-12 rounded-full bg-[var(--surface2)] px-5 py-2 font-bold border border-[var(--border)]">
@@ -3718,12 +3890,36 @@ glucoseContextOnly: contextOnlyGlucose,
           <NumberField
             label={meal === "snack" ? "قند قبل میان‌وعده چنده؟" : "قند قبل غذا چنده؟"}
             value={glucoseText}
-            onChange={(v) => { setGlucoseText(v); setGlucoseMeasuredAt(v.trim() ? (glucoseMeasuredAt ?? new Date().toISOString()) : null); }}
+            onChange={onGlucoseTextChange}
             autoFocus integer />
           {glucoseMeasuredAt && (
             <p className="font-bold">
               قند ساعت {fmtTime(glucoseMeasuredAt)} استفاده می‌شود، نه قند الان.
+              اگر قند تازه گرفتی، عدد تازه را بنویس تا ساعتش همین الان شود.
             </p>
+          )}
+          {glucoseMeasuredAt && glucose !== null && assessGlucoseAge({
+            measuredAtIso: glucoseMeasuredAt, nowIso: entryIso, foodUnits: 1,
+          }).needsFresh && (
+            <details className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
+              <summary className="text-sm font-bold text-[var(--dim)]">
+                مدیر: استفاده از همان قند قبلی
+              </summary>
+              <p className="mt-2 text-sm text-[var(--dim)]">
+                این قند قدیمی است. استفاده از آن فقط با رمز مدیر و دلیل
+                نوشته‌شده ممکن است؛ راه معمول قند تازه است.
+              </p>
+              <NumericInput aria-label="رمز مدیر برای استفاده از قند قبلی"
+                type="password" integer autoComplete="off"
+                value={staleOverridePin} onChange={setStaleOverridePin}
+                placeholder="رمز مدیر"
+                className="mt-2 min-h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-center text-xl font-bold" />
+              <input type="text" value={staleOverrideReason}
+                aria-label="دلیل استفاده از قند قبلی"
+                placeholder="دلیل استفاده از همین قند"
+                onChange={(e) => setStaleOverrideReason(e.target.value)}
+                className="mt-2 min-h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3" />
+            </details>
           )}
           {error && <p role="alert" className="font-bold text-[var(--danger)]">{error}</p>}
           {glucose !== null && glucose <= 800 && (
@@ -3769,13 +3965,18 @@ glucoseContextOnly: contextOnlyGlucose,
           <p className="text-[var(--dim)]">
             {meal === "snack"
               ? "اول خوراکی را انتخاب کن؛ بعد برنامه می‌گوید قند تازه لازم است یا نه."
-              : "اسم غذا را جستجو کن؛ خود غذا اول می‌آید. غذای بدون واحد هم انتخاب می‌شود و صفر حساب می‌شود."}
+              : "اسم غذا را جستجو کن؛ خود غذا اول می‌آید. غذای بدون واحد در مقدار معمول واحد ندارد؛ اگر جمعشان زیاد شود اضافه‌اش حساب می‌شود."}
           </p>
           {meal === "snack" && (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" aria-label="نشانه افت قند دارد"
-                  onClick={() => props.openHypo(glucose)}
+                  onClick={() => props.openHypo(
+                    glucose !== null && glucoseMeasuredAt
+                      && Date.now() - new Date(glucoseMeasuredAt).getTime() <= 30 * 60000
+                      ? glucose
+                      : glucose !== null && !glucoseMeasuredAt && !restoredDraft
+                        ? glucose : null)}
                   className="min-h-12 rounded-full bg-[var(--danger-soft)] px-5 py-2 font-bold text-[var(--danger)] border border-[var(--border)]">
                   نشانه افت قند دارد؟
                 </button>
@@ -4234,7 +4435,11 @@ glucoseContextOnly: contextOnlyGlucose,
                             aria-label={`ثبت مقدار دقیق ${food.name_fa}`}
                             onClick={() => {
                               const v = parseNumInput(customAmounts[food.id] ?? "");
-                              if (v === null || v <= 0 || !info.amountPerRef) return;
+                              if (v === null || v <= 0 || !info.amountPerRef) {
+                                setAmountError(`مقدار دقیق ${food.name_fa} درست نیست؛ یک عدد بزرگ‌تر از صفر بنویس.`);
+                                return;
+                              }
+                              setAmountError("");
                               setFactor(food.id, v / info.amountPerRef);
                             }}
                             className="min-h-12 rounded-[var(--radius)] bg-[var(--surface)] px-4 py-2 font-bold text-[var(--text)]">
@@ -4274,6 +4479,9 @@ glucoseContextOnly: contextOnlyGlucose,
               </p>
             )}
           </div>
+          {amountError && (
+            <p role="alert" className="font-bold text-[var(--danger)]">{amountError}</p>
+          )}
           {!search.trim() && (
           <div className="flex flex-wrap gap-2 pb-1">
             <Chip label="همه" active={category === "همه" && !onlyFavorites}
@@ -4286,8 +4494,8 @@ glucoseContextOnly: contextOnlyGlucose,
             )}
             <Chip label="میان‌وعده و خوراکی‌ها" active={category === "میان‌وعده‌ها" && !onlyFavorites}
               onClick={() => { setCategory("میان‌وعده‌ها"); setOnlyFavorites(false); setShowCount(FOOD_PAGE_SIZE); }} />
-            <Chip label="بدون واحد (صفر)" active={category === "بدون واحد (صفر)" && !onlyFavorites}
-              onClick={() => { setCategory("بدون واحد (صفر)"); setOnlyFavorites(false); setShowCount(FOOD_PAGE_SIZE); }} />
+            <Chip label="بدون واحد (مقدار معمول)" active={category === "بدون واحد (مقدار معمول)" && !onlyFavorites}
+              onClick={() => { setCategory("بدون واحد (مقدار معمول)"); setOnlyFavorites(false); setShowCount(FOOD_PAGE_SIZE); }} />
             {FOOD_BANK.categories_fa
               .filter((c) => c !== "میان‌وعده‌ها" && c !== "غذاهای بدون واحد قابل توجه")
               .map((c) => (
@@ -4316,7 +4524,9 @@ glucoseContextOnly: contextOnlyGlucose,
                         )}
                       </p>
                       <p className="text-sm text-[var(--dim)]">
-                        هر {food.reference.label_fa}
+                        {food.reference.label_fa.startsWith("هر ")
+                          ? food.reference.label_fa
+                          : `هر ${food.reference.label_fa}`}
                         {food.reference.grams && !food.reference.label_fa.includes("گرم")
                           ? ` (حدود ${faNum(food.reference.grams)} گرم)` : ""}
                         {!food.reference.grams && food.reference.milliliters
@@ -4325,7 +4535,7 @@ glucoseContextOnly: contextOnlyGlucose,
                         {" — "}
                         <strong className="text-[var(--text)]">
                           {food.food_units.typical === 0
-                            ? "واحد ندارد (صفر)"
+                            ? "واحد ندارد (مقدار معمول)"
                             : `${food.carbs_g.max - food.carbs_g.min >= 10 ? "حدود " : ""}${faNum(food.food_units.typical, 2)} واحد غذا`}
                         </strong>
                       </p>
@@ -4377,7 +4587,11 @@ glucoseContextOnly: contextOnlyGlucose,
                       <button type="button" aria-label={`ثبت مقدار دقیق ${food.name_fa}`}
                         onClick={() => {
                           const v = parseNumInput(customAmounts[food.id] ?? "");
-                          if (v === null || v <= 0 || !amountPerRef) return;
+                          if (v === null || v <= 0 || !amountPerRef) {
+                            setAmountError(`مقدار دقیق ${food.name_fa} درست نیست؛ یک عدد بزرگ‌تر از صفر بنویس.`);
+                            return;
+                          }
+                          setAmountError("");
                           setFactor(food.id, v / amountPerRef);
                         }}
                         className="rounded-[var(--radius)] bg-[var(--surface2)] px-4 py-2 font-bold border border-[var(--border)]">
@@ -4529,6 +4743,7 @@ glucoseContextOnly: contextOnlyGlucose,
                            correction can only be decided on a fresh
                            reading (audit B6). */
                         setGlucoseText(""); setGlucoseMeasuredAt(null);
+                        setError("قند قبلی بالا و قدیمی است؛ برای حساب اصلاحی قند تازه بگیر.");
                         setStep(1);
                         return;
                       }
@@ -4673,16 +4888,26 @@ glucoseContextOnly: contextOnlyGlucose,
             {zeroCarbSnack && snackFlow && suggestedUnits === 0 ? (
               <>
                 <p className="py-2 text-center text-4xl font-bold">نزن، لازم نیست</p>
-                <p className="text-center text-lg leading-relaxed">
-                  {snackFlowMessageFa(snackFlow)}
-                </p>
-                {glucoseMeasuredAt && (
-                  <p className="mt-2 text-center text-lg font-bold">
-                    قند قبلی: {faNum(glucose)} ساعت {fmtTime(glucoseMeasuredAt)}
-                    {" "}({faNum(assessGlucoseAge({
-                      measuredAtIso: glucoseMeasuredAt,
-                      nowIso: new Date().toISOString(), foodUnits,
-                    }).ageMinutes)} دقیقه پیش) — فقط برای اطلاع
+                {contextOnlyGlucose ? (
+                  <>
+                    <p className="text-center text-lg leading-relaxed">
+                      {snackFlowMessageFa(snackFlow)}
+                    </p>
+                    {glucoseMeasuredAt && (
+                      <p className="mt-2 text-center text-lg font-bold">
+                        قند قبلی: {faNum(glucose)} ساعت {fmtTime(glucoseMeasuredAt)}
+                        {" "}({faNum(assessGlucoseAge({
+                          measuredAtIso: glucoseMeasuredAt,
+                          nowIso: new Date().toISOString(), foodUnits,
+                        }).ageMinutes)} دقیقه پیش) — فقط برای اطلاع
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-center text-lg leading-relaxed">
+                    {advice?.reasonFa
+                      ?? "این خوراکی واحد غذا ندارد و قند تازه اصلاحی نمی‌خواهد."}
+                    {" "}قند تازه {faNum(glucose)} برای حساب استفاده شد.
                   </p>
                 )}
               </>
@@ -4720,7 +4945,7 @@ glucoseContextOnly: contextOnlyGlucose,
                 )}
               </>
             )}
-            {!zeroCarbSnack && glucoseMeasuredAt && (() => {
+            {(!zeroCarbSnack || suggestedUnits > 0) && glucoseMeasuredAt && (() => {
               const age = assessGlucoseAge({
                 measuredAtIso: glucoseMeasuredAt,
                 nowIso: new Date().toISOString(),
@@ -4762,7 +4987,7 @@ glucoseContextOnly: contextOnlyGlucose,
                 </details>
               );
             })()}
-            {!zeroCarbSnack && meal === "snack" && !glucoseMeasuredAt && (
+            {(!zeroCarbSnack || suggestedUnits > 0) && meal === "snack" && !glucoseMeasuredAt && (
               <p className="mt-2 text-center text-lg font-bold">
                 قند تازه {faNum(glucose)} برای حساب استفاده شد.
               </p>
@@ -4774,7 +4999,7 @@ glucoseContextOnly: contextOnlyGlucose,
                 {s.settingsUpdatedAt ? ` — آخرین تغییر تنظیمات: ${fmtDay(s.settingsUpdatedAt)}` : ""}
               </p>
             )}
-            {!zeroCarbSnack && (
+            {(!zeroCarbSnack || suggestedUnits > 0) && (
             <details className="mt-3">
               <summary className="text-center font-bold text-[var(--dim)]">حساب چطور شد؟</summary>
               <dl className="mt-2 space-y-2 text-lg">
@@ -4919,7 +5144,9 @@ glucoseContextOnly: contextOnlyGlucose,
               )}
               {manualChoice === "none" && (
                 <p className="mt-3 font-bold">
-                  سابقه انسولین معلوم نیست؛ دکمه تزریق فعال نیست. از {s.askContactName || "والد دیگر"} بپرس.
+                  {suggestedUnits > 0
+                    ? `سابقه انسولین معلوم نیست؛ این عدد فقط حساب معمولی غذا و قند است. اگر ممکن است انسولین زده شده باشد، اول از ${s.askContactName || "والد دیگر"} بپرس.`
+                    : `سابقه انسولین معلوم نیست؛ دکمه تزریق فعال نیست. از ${s.askContactName || "والد دیگر"} بپرس.`}
                 </p>
               )}
             </Card>
@@ -5111,8 +5338,11 @@ function HypoView(props: {
     const nowIso = new Date().toISOString();
     if (session) {
       const readings = [...session.readings];
+      const lastReading = readings[readings.length - 1];
       if (props.initialGlucose !== null
-        && readings[readings.length - 1]?.glucose !== props.initialGlucose) {
+        && (lastReading?.glucose !== props.initialGlucose
+          || !lastReading
+          || Date.now() - new Date(lastReading.at).getTime() > 5 * 60000)) {
         readings.push({ glucose: props.initialGlucose, at: nowIso });
       }
       const timerExpired = session.phase === "timer"
@@ -5197,7 +5427,8 @@ function HypoView(props: {
     }, tempEntry("hypo", "done", payload, all[0]?.at),
     (msg) => setError(`ذخیره نشد: ${msg}`));
     if (ok === "failed") {
-      setError("ثبت افت انجام نشد و ذخیره نشده است؛ تست‌ها حفظ شده‌اند. دوباره «ثبت کن» را بزن.");
+      setError("ثبت افت انجام نشد و ذخیره نشده است؛ تست‌ها حفظ شده‌اند. عدد قند دوباره همان‌جا برگشته؛ دوباره «ثبت کن» را بزن.");
+      setRecheckText(String(finalGlucose));
       setPhase("recheck");
       return;
     }
@@ -5411,6 +5642,10 @@ function LogView(props: {
 
   async function saveEdit() {
     if (!editing) return;
+    if (editDuplicate && editReason.trim().length < 2) {
+      setEditError("برای این ویرایش دلیل لازم است؛ دلیل را در کادر هشدار بنویس.");
+      return;
+    }
     const v = parseNumInput(editValue);
     const payload: Record<string, unknown> = { ...editing.payload, note: editNote };
     let status = editing.status;
@@ -5609,14 +5844,21 @@ function LogView(props: {
 
       {editing && (
         <div className="fixed inset-0 z-20 flex items-end bg-black/50 p-4" role="dialog" aria-label="اصلاح ثبت">
-          <div className="w-full rounded-[var(--radius)] bg-[var(--surface)] p-4">
+          <div className="max-h-[90dvh] w-full overflow-y-auto rounded-[var(--radius)] bg-[var(--surface)] p-4">
             <h3 className="mb-3 text-xl font-bold">اصلاح ثبت</h3>
             <p className="mb-3 text-sm text-[var(--dim)]">مقدار قبلی در تاریخچه می‌ماند و پاک نمی‌شود.</p>
             {(editing.kind === "glucose" || editing.kind === "basal"
-              || editing.kind === "meal") ? (
+              || (editing.kind === "meal" && editing.status === "injected")) ? (
               <NumberField
                 label={editing.kind === "glucose" ? "عدد قند" : editing.kind === "basal" ? "واحد انسولین پایه" : "واحد انسولین واقعی"}
                 value={editValue} onChange={setEditValue} />
+            ) : editing.kind === "meal" ? (
+              <p className="text-sm text-[var(--dim)]">
+                این وعده {editing.status === "pending" ? "هنوز تأیید نشده"
+                  : editing.status === "no_insulin" ? "بدون انسولین ثبت شده"
+                  : "تزریق‌نشده ثبت شده"} است؛ عدد انسولین واقعی ندارد و از
+                اینجا تزریق تأیید نمی‌شود. فقط یادداشت و ساعت اصلاح می‌شود.
+              </p>
             ) : (
               <p className="text-sm text-[var(--dim)]">این نوع ثبت مقدار انسولین جدا ندارد؛ فقط یادداشت و ساعت اصلاح می‌شود.</p>
             )}
@@ -5701,8 +5943,20 @@ function EmergencyView(props: {
         <h3 className="text-xl font-bold">دستور فعلی پزشک</h3>
         <p className="mt-2 text-lg">
           انسولین پایه {faNum(s.basalUnits, 1)} واحد ساعت {faText(s.basalTime)}؛
-          ضریب غذا {faNum(s.coefficients.lunch, 2)}؛ اصلاحی بالای {faNum(s.threshold)}.
+          {" "}{coefficientSummaryFa(s)}.
         </p>
+        {(s.glucagonDoseFa || s.glucagonExpiryDate) && (
+          <p className="mt-2 text-lg font-bold">
+            گلوکاگون: {s.glucagonDoseFa || "مقدار در تنظیمات نیست"}
+            {s.glucagonExpiryDate ? `؛ انقضا ${faText(s.glucagonExpiryDate)}` : ""}
+          </p>
+        )}
+        {s.childWeightKg ? (
+          <p className="mt-2 text-lg">وزن ثبت‌شده: {faNum(s.childWeightKg, 1)} کیلوگرم</p>
+        ) : null}
+        {s.sickDayPlanFa && (
+          <p className="mt-2 text-lg">برنامه روز بیماری پزشک: {s.sickDayPlanFa}</p>
+        )}
       </Card>
       <BigButton variant="soft" onClick={() => props.go("home")}>برگرد به خانه</BigButton>
     </div>
@@ -6330,7 +6584,17 @@ function BackupCard(props: {
         lastMessage = res.message;
       }
       let settingsNote = "";
-      if (restoreSettings && parsed.settings) {
+      const restoredSettingsValid = !!parsed.settings
+        && ["breakfast", "lunch", "dinner", "snack"].every((m) => {
+          const v = (parsed.settings?.coefficients as Record<string, unknown> | undefined)?.[m];
+          return typeof v === "number" && Number.isFinite(v) && v > 0;
+        })
+        && [parsed.settings?.threshold, parsed.settings?.correctionDivisor,
+          parsed.settings?.roundingStep].every(
+          (v) => typeof v === "number" && Number.isFinite(v) && v > 0);
+      if (restoreSettings && parsed.settings && !restoredSettingsValid) {
+        settingsNote = " تنظیمات فایل پشتیبان کامل/درست نبود و برنگشت؛ تنظیمات فعلی ماند.";
+      } else if (restoreSettings && parsed.settings) {
         const res = await api.updateSettings({
           settings: {
             ...parsed.settings,
@@ -6870,13 +7134,29 @@ function SettingsView(props: {
     ketonePersistenceMinutes: x.ketonePersistenceMinutes ?? 120,
     ketoneTestOnFirstHigh: x.ketoneTestOnFirstHigh ?? false,
     emergency: x.emergency ?? { doctorName: "", doctorPhone: "", parentPhone: "", hospital: "", notes: "" },
-    supplies: x.supplies ?? {
+    supplies: {
       rapidPens: 0, basalPens: 0, strips: 0, needles: 0,
-      lowStrips: 20, lowNeedles: 20, penOpenedDate: "", penExpiryDate: "", stripExpiryDate: "",
+      lowStrips: 20, lowNeedles: 20, penOpenedDate: "", penExpiryDate: "",
+      stripExpiryDate: "", countedAt: "",
+      ...((x.supplies ?? {}) as Partial<Settings["supplies"]>),
     },
   }) as Settings;
-  const [draft, setDraftState] = useState<Settings>(() => withDefaults(s));
-  const [reason, setReason] = useState("");
+  /* C17: unsaved settings draft survives leaving/re-entering the
+     section (session only, tied to the base version it started from). */
+  const [restoredDraft] = useState<{ draft: Settings; reason: string } | null>(() => {
+    try {
+      const raw = JSON.parse(
+        sessionStorage.getItem(STORAGE_KEYS.settingsDraft) ?? "null") as
+        { base: string | null; draft: Settings; reason: string } | null;
+      if (raw && raw.base === s.settingsUpdatedAt && raw.draft) {
+        return { draft: withDefaults(raw.draft), reason: raw.reason ?? "" };
+      }
+    } catch { /* no draft */ }
+    return null;
+  });
+  const [draft, setDraftState] = useState<Settings>(
+    () => restoredDraft?.draft ?? withDefaults(s));
+  const [reason, setReason] = useState(restoredDraft?.reason ?? "");
   const [doctorConfirmed, setDoctorConfirmed] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<SettingsFieldError[]>([]);
@@ -6889,12 +7169,29 @@ function SettingsView(props: {
   // started from. A refresh from the other phone must not silently
   // overwrite unsaved edits here, and saving over a newer version is
   // refused by the server instead of overwriting it.
-  const draftDirtyRef = useRef(false);
+  const draftDirtyRef = useRef(restoredDraft !== null);
   const baseUpdatedAtRef = useRef<string | null>(s.settingsUpdatedAt);
   const [settingsConflict, setSettingsConflict] = useState(false);
   const setDraft = (next: Settings) => {
     draftDirtyRef.current = true;
     setDraftState(next);
+    try {
+      sessionStorage.setItem(STORAGE_KEYS.settingsDraft, JSON.stringify({
+        base: baseUpdatedAtRef.current, draft: next, reason,
+      }));
+    } catch { /* session storage unavailable */ }
+  };
+  useEffect(() => {
+    if (!draftDirtyRef.current) return;
+    try {
+      sessionStorage.setItem(STORAGE_KEYS.settingsDraft, JSON.stringify({
+        base: baseUpdatedAtRef.current, draft, reason,
+      }));
+    } catch { /* session storage unavailable */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reason]);
+  const clearSettingsDraft = () => {
+    try { sessionStorage.removeItem(STORAGE_KEYS.settingsDraft); } catch { /* ignore */ }
   };
 
   useEffect(() => {
@@ -6915,7 +7212,7 @@ function SettingsView(props: {
         <Card>
           <p className="text-base leading-relaxed">
             انسولین پایه {faNum(s.basalUnits, 1)} واحد ساعت {faText(s.basalTime)}؛
-            ضریب غذا {faNum(s.coefficients.breakfast, 2)}؛ اصلاحی بالای {faNum(s.threshold)}.
+            {" "}{coefficientSummaryFa(s)}.
           </p>
           <p className="mt-2 font-bold">تنظیمات فقط با حساب مدیر عوض می‌شود.</p>
         </Card>
@@ -7054,6 +7351,7 @@ function SettingsView(props: {
         ? "تنظیمات ذخیره شد."
         : "تنظیمات ذخیره شد و با برچسب «بدون هماهنگی پزشک» در تاریخچه نشست.");
       setReason(""); setDoctorConfirmed(false); setError("");
+      clearSettingsDraft();
       draftDirtyRef.current = false;
       setSettingsConflict(false);
       await props.invalidate();
@@ -7065,6 +7363,24 @@ function SettingsView(props: {
   return (
     <div className="space-y-3 no-native-selection">
       <h2 className="text-xl font-bold">تنظیمات مدیر</h2>
+      {restoredDraft && draftDirtyRef.current && (
+        <Card tone="warn">
+          <p className="font-bold">
+            تغییرهای ذخیره‌نشده قبلی برگشته‌اند و هنوز ذخیره نشده‌اند؛
+            عددها را بررسی کن و با دلیل ذخیره کن، یا از دکمه زیر کنارشان بگذار.
+          </p>
+          <button type="button" aria-label="کنار گذاشتن تغییرهای ذخیره‌نشده تنظیمات"
+            onClick={() => {
+              draftDirtyRef.current = false;
+              clearSettingsDraft();
+              setDraftState(withDefaults(s));
+              setReason("");
+            }}
+            className="mt-2 rounded-full bg-[var(--surface2)] px-4 py-2 font-bold border border-[var(--border)]">
+            تغییرهای ذخیره‌نشده را کنار بگذار
+          </button>
+        </Card>
+      )}
       <p className="text-sm text-[var(--dim)]">
         روی هر عدد بزنی، خودش پاک می‌شود تا عدد تازه را بنویسی؛ اگر چیزی
         ننویسی و به خانه دیگری بروی، عدد قبلی خودش برمی‌گردد.
@@ -7095,6 +7411,7 @@ function SettingsView(props: {
           <button type="button" aria-label="دیدن تنظیمات تازه و کنار گذاشتن تغییرهای این صفحه"
             onClick={() => {
               draftDirtyRef.current = false;
+              clearSettingsDraft();
               setDraftState(withDefaults(s));
               baseUpdatedAtRef.current = s.settingsUpdatedAt;
               setSettingsConflict(false);
@@ -7675,7 +7992,7 @@ function SettingsView(props: {
           رمز تازه حداقل ۶ رقم باشد. اگر رمز فعلی‌ات کمتر از ۶ رقم است،
           همین حالا عوضش کن؛ رمز کوتاه زود حدس زده می‌شود.
         </p>
-        <NumberField label="رمز مدیر تازه (حداقل ۶ رقم)" value={newPin} onChange={setNewPin} />
+        <NumberField label="رمز مدیر تازه (حداقل ۶ رقم)" password integer value={newPin} onChange={setNewPin} />
         <div className="mt-3">
           <BigButton variant="soft" disabled={newPin.trim().length < 6}
             onClick={async () => {
@@ -7877,17 +8194,17 @@ function SettingsView(props: {
         </label>
         <div className="mt-4 grid grid-cols-2 gap-2.5">
           {numField("suppliesRapidPens", "قلم انسولین سریع (عدد)", draft.supplies.rapidPens,
-            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, rapidPens: n } }), undefined, true)}
+            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, rapidPens: n, countedAt: new Date().toISOString() } }), undefined, true)}
           {numField("suppliesBasalPens", "قلم انسولین پایه (عدد)", draft.supplies.basalPens,
-            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, basalPens: n } }), undefined, true)}
+            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, basalPens: n, countedAt: new Date().toISOString() } }), undefined, true)}
           {numField("suppliesStrips", "نوار قند (عدد)", draft.supplies.strips,
-            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, strips: n } }), undefined, true)}
+            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, strips: n, countedAt: new Date().toISOString() } }), undefined, true)}
           {numField("suppliesNeedles", "سوزن قلم (عدد)", draft.supplies.needles,
-            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, needles: n } }), undefined, true)}
-          {numField("suppliesLowStrips", "هشدار کم‌شدن نوار (زیر این عدد)", draft.supplies.lowStrips,
-            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, lowStrips: n } }), undefined, true)}
-          {numField("suppliesLowNeedles", "هشدار کم‌شدن سوزن (زیر این عدد)", draft.supplies.lowNeedles,
-            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, lowNeedles: n } }), undefined, true)}
+            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, needles: n, countedAt: new Date().toISOString() } }), undefined, true)}
+          {numField("suppliesLowStrips", "هشدار کم‌شدن نوار (این عدد یا کمتر)", draft.supplies.lowStrips,
+            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, lowStrips: n, countedAt: new Date().toISOString() } }), undefined, true)}
+          {numField("suppliesLowNeedles", "هشدار کم‌شدن سوزن (این عدد یا کمتر)", draft.supplies.lowNeedles,
+            (n) => setDraft({ ...draft, supplies: { ...draft.supplies, lowNeedles: n, countedAt: new Date().toISOString() } }), undefined, true)}
         </div>
         <div className="mt-3 grid grid-cols-3 gap-3">
           {([

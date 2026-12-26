@@ -90,7 +90,6 @@
 - drizzle/meta/_journal.json
 - README-SOURCE-fa.md
 - docs/README-SOURCE-fa.md
-- PROJECT-STATE-fa.md
 - android/app/build.gradle
 - android/app/src/main/AndroidManifest.xml
 - android/app/src/main/java/ir/example/diabetesapp/MainActivity.java
@@ -177,7 +176,6 @@
 - client/src/source-snapshot/sw.js.txt
 - client/src/source-snapshot/journal.json.txt
 - client/src/source-snapshot/README-SOURCE-fa.md.txt
-- client/src/source-snapshot/PROJECT-STATE-fa.md.txt
 - client/src/source-snapshot/android-build.gradle.txt
 - client/src/source-snapshot/android-manifest.xml.txt
 - client/src/source-snapshot/MainActivity.java.txt

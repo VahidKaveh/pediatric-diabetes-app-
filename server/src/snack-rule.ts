@@ -255,10 +255,14 @@ export function snackAdvice(input: SnackAdviceInput): SnackAdvice {
       `کودک بیمار است؛ برای انسولین میان‌وعده از ${askName} یا تیم درمان بپرس.`);
   }
   if (input.foodUnits <= 0) {
-    return input.normalFinalUnits > 0
-      ? normal("خوراکی واحد غذا ندارد، ولی قند تازه بالاست؛ بخش اصلاحی دستور پزشک حساب شد.")
-      : make("no_separate", 0,
-        "این خوراکی واحد غذا ندارد و قند اصلاحی نمی‌خواهد؛ انسولین جدا لازم نیست.");
+    if (input.normalFinalUnits > 0)
+      return normal("خوراکی واحد غذا ندارد، ولی قند تازه بالاست؛ بخش اصلاحی دستور پزشک حساب شد.");
+    const lowNote = input.glucose < rule.glucoseMin
+      || (input.trend === "falling" && input.glucose < rule.glucoseMin + 30)
+      ? " قند پایین است یا دارد پایین می‌آید؛ قند را دوباره بگیر و نشانه افت را زیر نظر داشته باش."
+      : "";
+    return make("no_separate", 0,
+      "این خوراکی واحد غذا ندارد و قند اصلاحی نمی‌خواهد؛ انسولین جدا لازم نیست." + lowNote);
   }
   if (input.glucose < rule.glucoseMin
     || (input.trend === "falling" && input.glucose < rule.glucoseMin + 30)) {
@@ -278,7 +282,7 @@ export function snackAdvice(input: SnackAdviceInput): SnackAdvice {
     if (glucoseHigh) return normal("قند بالاست؛ حساب معمولی با بخش اصلاحی لازم است.");
     // A small snack right before the next meal can still be recorded
     // without separate insulin; anything else needs the missing history.
-    if (!glucoseHigh && input.glucose <= 150
+    if (!glucoseHigh && input.glucose <= Math.min(glucoseMax, 150) /* conservative cap: exemption never above correction threshold */
       && input.foodUnits <= maxFoodUnits && input.nextMealWithin2h
       && input.nextMealUnlogged === true) {
       return guardNoSeparate(
@@ -308,7 +312,7 @@ export function snackAdvice(input: SnackAdviceInput): SnackAdvice {
       `از تزریق قبلی تازه گذشته است؛ برای انسولین جدا از ${askName} بپرس.`, withActive);
   }
   if (minutes >= durationMinutes || active <= 0) {
-    if (!glucoseHigh && input.glucose <= 150
+    if (!glucoseHigh && input.glucose <= Math.min(glucoseMax, 150) /* conservative cap: exemption never above correction threshold */
       && input.foodUnits <= maxFoodUnits && input.nextMealWithin2h
       && input.nextMealUnlogged === true) {
       return guardNoSeparate(
@@ -350,7 +354,8 @@ export function snackAdvice(input: SnackAdviceInput): SnackAdvice {
   }
   if (rule.mode === "subtract" && suggested < input.normalFinalUnits) {
     return make("normal", suggested,
-      iobTrust < 0.9
+      iobFactor === 0 ? "قند بالاست؛ اصلاحی طبق دستور پزشک حساب شد و از انسولین فعال کم نشد."
+        : iobTrust < 0.9
         ? "از نتیجه‌های قبلی معلوم شده اثر انسولین قبلی کمتر از مدل ثابت است؛ با همان تجربه حساب شد."
         : "از انسولین قبلی هنوز اثر مانده و از حساب میان‌وعده کم شد؛ بقیه‌اش این عدد است.",
       withActive);

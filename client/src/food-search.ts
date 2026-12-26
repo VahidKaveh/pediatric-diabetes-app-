@@ -45,7 +45,8 @@ const PREFERRED_FIRST: Record<string, string> = {
   "مرغ": "chicken", "سبزی": "sabzi-khordan", "سالاد": "shirazi-salad",
   "کدو": "zucchini", "جو": "barley-bread", "بادام": "almond",
   "شیر": "milk", "نان": "sangak", "برنج": "cooked-rice",
-  "تخم مرغ": "egg", "اب": "water",
+  "تخم مرغ": "egg", "اب": "water", "چای": "unsweetened-tea",
+  "نوشابه": "diet-soda",
 };
 
 /* Suffixes that turn the searched word into a different food (شیرینی، شیره،

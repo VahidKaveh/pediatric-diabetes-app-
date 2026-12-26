@@ -13,6 +13,7 @@ import {
   entriesCsv, formatJalali, jalaliDayStartIso, jalaliOf, mealFa,
   rangeStats, tehranTimeFa, type RangeStats, type ReportEntry,
 } from "./report-stats";
+import { downloadBlobFile } from "./source-package";
 
 export interface ReportSettings {
   childName?: string; childBirthdateJalali?: string;
@@ -69,17 +70,18 @@ function Chip(props: { label: string; active: boolean; onClick: () => void }) {
   );
 }
 
-function download(name: string, content: string, type: string) {
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+/* C1: share-sheet capable save (plain <a download> goes nowhere in
+   the Android WebView). */
+async function download(name: string, content: string, type: string) {
+  await downloadBlobFile(new Blob([content], { type }), name);
 }
 async function shareText(title: string, text: string): Promise<boolean> {
   try {
     if (navigator.share) { await navigator.share({ title, text }); return true; }
-  } catch { /* fall through */ }
+  } catch (e) {
+    /* User cancelled the share sheet: do not silently copy instead. */
+    if (e instanceof Error && e.name === "AbortError") return false;
+  }
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
@@ -320,7 +322,7 @@ export function ReportsView(props: {
     if (snackHighs.length > 0) {
       const ep = snackHighs[snackHighs.length - 1]!;
       summaryCards.push({
-        text: `میان‌وعده قند را بالا برد: از ${fa(ep.startGlucose)} به ${fa(ep.endGlucose ?? 0)} رسید. برنامه برای دفعه بعد همین را حساب می‌کند.`,
+        text: `میان‌وعده قند را بالا برد: از ${fa(ep.startGlucose)} به ${fa(ep.endGlucose ?? 0)} رسید. این فقط یک پیشنهاد برای بررسی با پزشک است؛ دوز خودکار عوض نمی‌شود مگر مدیر با تأیید پزشک اعمالش را روشن کند.`,
         tone: "warn",
       });
     }
@@ -510,9 +512,9 @@ td,th{border:1px solid #bbb;padding:6px;text-align:center}
         </div>
       )}
       <div className="no-print grid grid-cols-2 gap-3">
-        <BigButton ariaLabel="گزارش دکتر" onClick={() => {
-          download("gozaresh-doctor.html", doctorHtml(), "text/html;charset=utf-8");
-          setNotice("گزارش دکتر آماده شد؛ فایل را در مطب نشان بده یا چاپش کن (در چاپ می‌توانی PDF ذخیره کنی).");
+        <BigButton ariaLabel="گزارش دکتر" onClick={async () => {
+          await download("gozaresh-doctor.html", doctorHtml(), "text/html;charset=utf-8");
+          setNotice("اگر پنجره اشتراک/ذخیره باز شد مقصد را انتخاب کن؛ فایل گزارش دکتر همان‌جاست (در چاپ می‌توانی PDF ذخیره کنی).");
         }}>گزارش دکتر</BigButton>
         <BigButton soft ariaLabel="اشتراک‌گذاری گزارش" onClick={async () => {
           if (!shareArmed) {
@@ -675,12 +677,12 @@ td,th{border:1px solid #bbb;padding:6px;text-align:center}
           <Card>
             <h3 className="mb-3 text-lg font-bold">خروجی داده خانواده</h3>
             <div className="grid grid-cols-2 gap-3">
-              <BigButton soft ariaLabel="دانلود CSV گزارش" onClick={() => {
-                download("diabetes-log.csv", entriesCsv(rangeEntries), "text/csv;charset=utf-8");
-                setNotice("فایل CSV آماده شد؛ در Excel هم باز می‌شود.");
+              <BigButton soft ariaLabel="دانلود CSV گزارش" onClick={async () => {
+                await download("diabetes-log.csv", entriesCsv(rangeEntries), "text/csv;charset=utf-8");
+                setNotice("اگر پنجره اشتراک/ذخیره باز شد مقصد را انتخاب کن؛ فایل CSV در Excel هم باز می‌شود.");
               }}>CSV / Excel</BigButton>
-              <BigButton soft ariaLabel="دانلود JSON پشتیبان گزارش" onClick={() => {
-                download("diabetes-backup.json",
+              <BigButton soft ariaLabel="دانلود JSON همین بازه" onClick={async () => {
+                await download(`diabetes-range-${range}.json`,
                   JSON.stringify({
                     exportedAt: new Date().toISOString(),
                     exportedAtJalali: formatJalali(new Date().toISOString()),
@@ -688,11 +690,11 @@ td,th{border:1px solid #bbb;padding:6px;text-align:center}
                     settings: s, entries: rangeEntries,
                   }, null, 2),
                   "application/json");
-                setNotice("فایل JSON پشتیبان آماده شد.");
-              }}>JSON پشتیبان</BigButton>
-              <BigButton soft ariaLabel="چاپ یا PDF گزارش دکتر" onClick={() => {
-                download("gozaresh-doctor.html", doctorHtml(), "text/html;charset=utf-8");
-                setNotice("فایل چاپی A4 آماده شد؛ بازش کن و از چاپ، PDF ذخیره کن. داخل برنامه Muse چاپ مستقیم ممکن نیست.");
+                setNotice("فایل JSON همین بازه آماده شد؛ این پشتیبان کامل نیست و برای بازیابی نیست. پشتیبان کامل از تنظیمات مدیر است.");
+              }}>JSON همین بازه</BigButton>
+              <BigButton soft ariaLabel="چاپ یا PDF گزارش دکتر" onClick={async () => {
+                await download("gozaresh-doctor.html", doctorHtml(), "text/html;charset=utf-8");
+                setNotice("اگر پنجره اشتراک/ذخیره باز شد مقصد را انتخاب کن؛ فایل چاپی A4 را باز کن و از چاپ، PDF ذخیره کن.");
               }}>چاپ A4 / PDF</BigButton>
               <BigButton soft ariaLabel="کپی متن گزارش دکتر" onClick={async () => {
                 const ok = await shareText("گزارش پزشک", doctorText());
@@ -700,7 +702,7 @@ td,th{border:1px solid #bbb;padding:6px;text-align:center}
               }}>متن گزارش</BigButton>
             </div>
             <p className="mt-2 text-sm text-[var(--dim)]">
-              بازیابی پشتیبان از تنظیمات مدیر انجام می‌شود و رکورد تکراری نمی‌سازد.
+              JSON بالا فقط همین بازه است، نه پشتیبان کامل. پشتیبان کامل و بازیابی از تنظیمات مدیر انجام می‌شود و رکورد تکراری نمی‌سازد.
             </p>
           </Card>
         </div>

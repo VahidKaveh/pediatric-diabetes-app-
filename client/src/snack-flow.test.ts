@@ -60,7 +60,8 @@ describe("snack flow state", () => {
       });
       expect(s.kind).toBe("zero_carb");
       if (now === "15:05") {
-        expect(snackFlowMessageFa(s)).toContain("فقط برای اطلاع");
+        // Fresh reading DOES enter the correction (A5); only stale is info-only.
+        expect(snackFlowMessageFa(s)).toContain("اصلاحی دستور پزشک حساب می‌شود");
       } else {
         expect(snackFlowMessageFa(s)).toContain("قند تازه بگیر تا اصلاحی حساب شود");
       }

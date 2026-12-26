@@ -121,7 +121,7 @@ export function neutralSettings(): Payload {
     supplies: {
       rapidPens: 0, basalPens: 0, strips: 0, needles: 0,
       lowStrips: 20, lowNeedles: 20,
-      penOpenedDate: "", penExpiryDate: "", stripExpiryDate: "",
+      penOpenedDate: "", penExpiryDate: "", stripExpiryDate: "", countedAt: "",
     },
     settingsUpdatedAt: null,
   };
@@ -316,14 +316,26 @@ const ok = (id: number | null, message: string) => ({ ok: true, id, message });
 const fail = (message: string, code?: string) => ({ ok: false, id: null, message, code });
 const ALREADY = "قبلاً ثبت شده بود؛ دوباره ساخته نشد.";
 
-function processed(db: LocalDb, mutationId: unknown): { resultId: number | null } | null {
+function processed(db: LocalDb, mutationId: unknown, action?: string):
+  { resultId: number | null; mismatch?: boolean } | null {
   if (typeof mutationId !== "string" || !mutationId) return null;
-  return mutationId in db.processed
-    ? { resultId: db.processed[mutationId] ?? null } : null;
+  if (!(mutationId in db.processed)) return null;
+  const v = db.processed[mutationId] as
+    number | null | { resultId: number | null; action?: string };
+  if (v && typeof v === "object") {
+    if (action && v.action && v.action !== action) {
+      return { resultId: null, mismatch: true };
+    }
+    return { resultId: v.resultId ?? null };
+  }
+  return { resultId: v ?? null };
 }
-function record(db: LocalDb, mutationId: unknown, resultId: number | null): void {
+const MUTATION_MISMATCH_MSG_LOCAL =
+  "کلید تکرارشونده برای ثبت دیگری استفاده شده است؛ دوباره ثبت کن.";
+function record(db: LocalDb, mutationId: unknown, resultId: number | null,
+  action?: string): void {
   if (typeof mutationId === "string" && mutationId) {
-    db.processed[mutationId] = resultId;
+    db.processed[mutationId] = { resultId, action } as never;
     const keys = Object.keys(db.processed);
     if (keys.length > 5000) {
       for (const k of keys.slice(0, keys.length - 5000)) delete db.processed[k];
@@ -498,6 +510,23 @@ function validateActualUnitsLocal(
  *  from items, dose rebuilt with the unified engine from the local log,
  *  ask/recheck needs manager override, learning suggestion-only unless
  *  applyToDose. strict=false is edit/import against the stored snapshot. */
+export function canonicalJsonLocal(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJsonLocal).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.keys(v as Record<string, unknown>).sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJsonLocal((v as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+function stripImportFlags(p: Payload): Payload {
+  const clean = { ...p };
+  delete clean.unverifiedImport;
+  delete clean.contextChangedWhileOffline;
+  delete clean.settingsChangedWhileOffline;
+  return clean;
+}
+
 function validateMealLocal(
   db: LocalDb, payload: Payload, status: string, strict: boolean,
   occurredAtIso: string, excludeId = 0,
@@ -517,9 +546,12 @@ function validateMealLocal(
   if (glucose < hypoThreshold) return "قند زیر حد افت است؛ اول حالت افت قند.";
   if (foodUnits < 0 || foodUnits > 30) return "جمع واحد غذا غیرعادی است و ذخیره نمی‌شود.";
   const mealKey = typeof payload.meal === "string" ? payload.meal : "";
+  if (!["breakfast", "lunch", "dinner", "snack"].includes(mealKey)) {
+    return "وعده غذا مشخص نیست.";
+  }
   const coeffs = (s.coefficients ?? {}) as Record<string, number>;
   const expectedCoeff = coeffs[mealKey];
-  if (expectedCoeff === undefined) return "وعده غذا مشخص نیست.";
+  if (expectedCoeff === undefined || !Number.isFinite(expectedCoeff)) return "وعده غذا مشخص نیست.";
   const threshold = strict ? (num(s.threshold) ?? 150) : (num(payload.threshold) ?? num(s.threshold) ?? 150);
   const divisor = strict ? (num(s.correctionDivisor) ?? 100) : (num(payload.correctionDivisor) ?? num(s.correctionDivisor) ?? 100);
   const step = strict ? (num(s.roundingStep) ?? 1) : (num(payload.roundingStep) ?? num(s.roundingStep) ?? 1);
@@ -544,6 +576,10 @@ function validateMealLocal(
     return "مرز یا فرمول اصلاحی با تنظیمات پزشک نمی‌خواند.";
   }
   if (!strict && originalPayload) {
+    if (typeof originalPayload.meal === "string"
+      && payload.meal !== originalPayload.meal) {
+      return "وعده غذای ثبت‌شده در ویرایش عوض نمی‌شود.";
+    }
     for (const key of ["coefficient", "correctionCoefficient", "threshold",
       "correctionDivisor", "roundingStep", "hypoThreshold", "ketoneThreshold"]) {
       const orig = num(originalPayload[key]);
@@ -583,6 +619,9 @@ function validateMealLocal(
   let unknownCount = 0;
   const fpItems: FatProteinItemInput[] = [];
   for (const raw of items) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return "مقدار یکی از غذاها غیرعادی است.";
+    }
     const it = raw as Payload;
     const foodId = typeof it.foodId === "string" ? it.foodId : "";
     const factor = num(it.factor);
@@ -668,9 +707,7 @@ function validateMealLocal(
   /* Context-only only when the reading really is reused/old: a fresh
      typed reading in the zero-carb flow runs the correction and
      ketone path like any other (audit B6). */
-  const contextOnly = zeroCarbSnack
-    && (payload.glucoseContextOnly === true
-      || (num(payload.glucoseAgeMinutes) ?? 0) > 30);
+  let contextOnly = false;
   if (typeof payload.glucoseMeasuredAt === "string") {
     const measuredMs = new Date(payload.glucoseMeasuredAt).getTime();
     const occurredMs = new Date(occurredAtIso).getTime();
@@ -683,6 +720,8 @@ function validateMealLocal(
       payload.glucoseAgeMinutes = Math.max(
         0, Math.round((occurredMs - measuredMs) / 60000));
     }
+    contextOnly = zeroCarbSnack
+      && (num(payload.glucoseAgeMinutes) ?? 0) > 30;
     const staleReason = typeof payload.staleGlucoseOverrideReason === "string"
       ? payload.staleGlucoseOverrideReason.trim() : "";
     if (strict && !contextOnly
@@ -691,6 +730,12 @@ function validateMealLocal(
       return "قند مال بیش از ۳۰ دقیقه پیش است؛ قند تازه بگیر. استفاده از همین قند فقط با رمز مدیر و دلیل نوشته‌شده ممکن است.";
     }
   }
+  if (typeof payload.glucoseMeasuredAt !== "string") {
+    contextOnly = zeroCarbSnack
+      && (num(payload.glucoseAgeMinutes) ?? 0) > 30;
+  }
+  if (contextOnly) payload.glucoseContextOnly = true;
+  else if (zeroCarbSnack) delete payload.glucoseContextOnly;
   const needsAck = unknownCount > 0 || foodUnits > 10
     || glucose >= ketoneThreshold
     || (!contextOnly && (glucose > 400
@@ -787,7 +832,7 @@ function validateMealLocal(
     })();
   const recentZeroDoseCarbG = db.entries
     .filter((e) => e.id !== excludeId && e.kind === "meal"
-      && e.status === "no_insulin" && !e.deletedAt
+      && (e.status === "no_insulin" || e.status === "not_injected") && !e.deletedAt
       && e.payload.unverifiedImport !== true
       && new Date(e.occurredAt).getTime() < atMs
       && new Date(e.occurredAt).getTime() > atMs - 4 * 3600000)
@@ -927,7 +972,8 @@ function validateMealLocal(
     && snackSnapshot.outcome !== dose.outcome) {
     return "نتیجه قاعده میان‌وعده با سابقه تزریق در دفتر نمی‌خواند و ذخیره نمی‌شود.";
   }
-  if (Math.abs(expectedFinal - finalUnits) > 0.001) {
+  if (!Number.isFinite(expectedFinal) || !Number.isFinite(dose.normalFinalUnits)
+    || Math.abs(expectedFinal - finalUnits) > 0.001) {
     return "عدد نهایی با فرمول تنظیمات نمی‌خواند.";
   }
   if (finalUnits < 0 || finalUnits > MAX_RAPID_UNITS) return "عدد نهایی انسولین غیرعادی است.";
@@ -1093,8 +1139,17 @@ export const localApi = {
     payload: Payload; managerPin?: string; clientMutationId?: string;
   }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "addEntry");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
+    const existingByKey = args.clientMutationId
+      ? db.entries.find((e) => e.clientMutationId === args.clientMutationId)
+      : undefined;
+    if (existingByKey) {
+      record(db, args.clientMutationId, existingByKey.id, "addEntry");
+      saveDb(db);
+      return ok(existingByKey.id, ALREADY);
+    }
     const status = args.status ?? "done";
     if (!(KIND_STATUSES[args.kind] ?? []).includes(status)) {
       return fail("وضعیت این ثبت درست نیست و ذخیره نمی‌شود.");
@@ -1122,7 +1177,7 @@ export const localApi = {
       createdAt: now, updatedAt: now,
     };
     db.entries.push(entry);
-    record(db, args.clientMutationId, entry.id);
+    record(db, args.clientMutationId, entry.id, "addEntry");
     saveDb(db);
     return ok(entry.id, "ثبت شد.");
   },
@@ -1132,7 +1187,8 @@ export const localApi = {
     actor?: string; managerPin?: string; clientMutationId?: string;
   }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "updateEntry");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     const entry = db.entries.find((e) => e.id === args.id);
     if (!entry) return fail("این ثبت پیدا نشد.");
@@ -1181,7 +1237,7 @@ export const localApi = {
     entry.occurredAt = nextOccurredAt;
     entry.payload = payload;
     entry.updatedAt = new Date().toISOString();
-    record(db, args.clientMutationId, entry.id);
+    record(db, args.clientMutationId, entry.id, "updateEntry");
     saveDb(db);
     return ok(entry.id, "اصلاح شد.");
   },
@@ -1191,7 +1247,8 @@ export const localApi = {
     clientMutationId?: string;
   }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "deleteEntry");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     const entry = db.entries.find((e) => e.id === args.id);
     if (!entry) return fail("این ثبت پیدا نشد.");
@@ -1202,7 +1259,7 @@ export const localApi = {
     });
     entry.deletedAt = args.restore ? null : new Date().toISOString();
     entry.updatedAt = new Date().toISOString();
-    record(db, args.clientMutationId, entry.id);
+    record(db, args.clientMutationId, entry.id, "deleteEntry");
     saveDb(db);
     return ok(entry.id, args.restore ? "برگردانده شد." : "حذف شد.");
   },
@@ -1305,17 +1362,19 @@ export const localApi = {
       db.favorites = args.desired
         ? (has ? db.favorites : [...db.favorites, args.foodId])
         : db.favorites.filter((f) => f !== args.foodId);
-      record(db, args.clientMutationId, null);
+      record(db, args.clientMutationId, null, "toggleFavorite");
       saveDb(db);
       return { ok: true, favorite: args.desired };
     }
-    if (processed(db, args.clientMutationId)) {
+    const favAlready = processed(db, args.clientMutationId, "toggleFavorite");
+    if (favAlready?.mismatch) return { ok: false, favorite: false };
+    if (favAlready) {
       return { ok: true, favorite: has };
     }
     db.favorites = has
       ? db.favorites.filter((f) => f !== args.foodId)
       : [...db.favorites, args.foodId];
-    record(db, args.clientMutationId, null);
+    record(db, args.clientMutationId, null, "toggleFavorite");
     saveDb(db);
     return { ok: true, favorite: !has };
   },
@@ -1324,7 +1383,8 @@ export const localApi = {
     name: string; items: Payload[]; clientMutationId?: string;
   }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "saveUsualMeal");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     if (!args.name?.trim() || args.name.trim().length > 80
       || !Array.isArray(args.items) || args.items.length < 1
@@ -1344,17 +1404,18 @@ export const localApi = {
     }
     const meal = { id: db.nextId++, name: args.name.trim(), items: args.items };
     db.usualMeals.push(meal);
-    record(db, args.clientMutationId, meal.id);
+    record(db, args.clientMutationId, meal.id, "saveUsualMeal");
     saveDb(db);
     return ok(meal.id, "وعده همیشگی ذخیره شد.");
   },
 
   async deleteUsualMeal(args: { id: number; clientMutationId?: string }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "deleteUsualMeal");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     db.usualMeals = db.usualMeals.filter((m) => m.id !== args.id);
-    record(db, args.clientMutationId, args.id);
+    record(db, args.clientMutationId, args.id, "deleteUsualMeal");
     saveDb(db);
     return ok(args.id, "حذف شد.");
   },
@@ -1366,7 +1427,8 @@ export const localApi = {
     clientMutationId?: string;
   }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "addCustomFood");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     const labelUnits = ["gram", "ml", "piece", "glass", "package", "spoon"];
     if (!args.clientKey || args.clientKey.length < 8 || args.clientKey.length > 80
@@ -1411,17 +1473,18 @@ export const localApi = {
         labelUnit: args.labelUnit, zeroConfirmed: args.zeroCarbsConfirmed === true,
       });
     }
-    record(db, args.clientMutationId, null);
+    record(db, args.clientMutationId, null, "addCustomFood");
     saveDb(db);
     return ok(null, "خوراکی به «خوراکی‌های من» اضافه شد.");
   },
 
   async deleteCustomFood(args: { clientKey: string; clientMutationId?: string }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "deleteCustomFood");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     db.customFoods = db.customFoods.filter((c) => c.clientKey !== args.clientKey);
-    record(db, args.clientMutationId, null);
+    record(db, args.clientMutationId, null, "deleteCustomFood");
     saveDb(db);
     return ok(null, "حذف شد.");
   },
@@ -1431,7 +1494,8 @@ export const localApi = {
     clientMutationId?: string;
   }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "addUnknownFood");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     if (!args.clientKey || args.clientKey.length < 8
       || !args.name?.trim() || args.name.trim().length > 80
@@ -1442,7 +1506,7 @@ export const localApi = {
     const existing = db.unknownFoods.find((u) => u.name === args.name.trim());
     if (existing) { existing.eaten = args.eaten; existing.unitFa = args.unitFa; }
     else db.unknownFoods.push({ ...args });
-    record(db, args.clientMutationId, null);
+    record(db, args.clientMutationId, null, "addUnknownFood");
     saveDb(db);
     return ok(null, "خوراکی نامشخص برای دفعات بعد نگه داشته شد.");
   },
@@ -1452,7 +1516,8 @@ export const localApi = {
     clientMutationId?: string;
   }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "updateUnknownFood");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     const clash = db.unknownFoods.find(
       (u) => u.name === args.name && u.clientKey !== args.clientKey);
@@ -1460,27 +1525,29 @@ export const localApi = {
     const row = db.unknownFoods.find((u) => u.clientKey === args.clientKey);
     if (!row) return fail("این خوراکی نامشخص پیدا نشد.");
     row.name = args.name; row.eaten = args.eaten; row.unitFa = args.unitFa;
-    record(db, args.clientMutationId, null);
+    record(db, args.clientMutationId, null, "updateUnknownFood");
     saveDb(db);
     return ok(null, "خوراکی نامشخص اصلاح شد.");
   },
 
   async deleteUnknownFood(args: { clientKey: string; clientMutationId?: string }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "deleteUnknownFood");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     db.unknownFoods = db.unknownFoods.filter((u) => u.clientKey !== args.clientKey);
-    record(db, args.clientMutationId, null);
+    record(db, args.clientMutationId, null, "deleteUnknownFood");
     saveDb(db);
     return ok(null, "حذف شد.");
   },
 
   async markEducation(args: { cardId: string; clientMutationId?: string }) {
     const db = loadDb();
-    const already = processed(db, args.clientMutationId);
+    const already = processed(db, args.clientMutationId, "markEducation");
+    if (already?.mismatch) return fail(MUTATION_MISMATCH_MSG_LOCAL);
     if (already) return ok(already.resultId, ALREADY);
     if (!db.educationRead.includes(args.cardId)) db.educationRead.push(args.cardId);
-    record(db, args.clientMutationId, null);
+    record(db, args.clientMutationId, null, "markEducation");
     saveDb(db);
     return ok(null, "خوانده شد.");
   },
@@ -1543,6 +1610,14 @@ export const localApi = {
       }
       if (e.clientMutationId
         && db.entries.some((x) => x.clientMutationId === e.clientMutationId)) {
+        skipped += 1; continue;
+      }
+      // B7/D6: no-key rows dedupe by content fingerprint.
+      if (!e.clientMutationId && db.entries.some((x) =>
+        !x.clientMutationId && x.kind === e.kind && x.status === e.status
+        && x.occurredAt === e.occurredAt
+        && canonicalJsonLocal(stripImportFlags(x.payload))
+          === canonicalJsonLocal(stripImportFlags(e.payload)))) {
         skipped += 1; continue;
       }
       let payload: Payload = { ...e.payload };
@@ -1650,6 +1725,10 @@ export const localApi = {
     } as Payload;
     if (args.dismissedSuggestionIds) {
       learning.dismissedSuggestionIds = args.dismissedSuggestionIds;
+    }
+    if (args.aiSuggestion
+      && !["pending", "accepted", "rejected"].includes(args.aiSuggestion.status)) {
+      return { ok: false, message: "وضعیت پیشنهاد درست نیست." };
     }
     if (args.aiSuggestion) {
       const ai = learning.aiAnalysis as Payload | null | undefined;

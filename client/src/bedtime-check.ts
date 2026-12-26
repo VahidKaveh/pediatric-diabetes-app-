@@ -35,6 +35,7 @@ export function decideBedtimeCheck(input: {
   lastReading: { value: number; measuredAtIso: string } | null;
   twoHourMinutes: number;
   hypoThreshold?: number;
+  ketoneThreshold?: number;
 }): BedtimeDecision {
   const { now, entries, lastReading } = input;
   if (!lastReading) {
@@ -42,7 +43,8 @@ export function decideBedtimeCheck(input: {
       lastMeasuredAtIso: null, ageMinutes: null };
   }
   const readMs = new Date(lastReading.measuredAtIso).getTime();
-  const ageMinutes = Math.round((now.getTime() - readMs) / 60000);
+  const exactAgeMinutes = (now.getTime() - readMs) / 60000;
+  const ageMinutes = Math.round(exactAgeMinutes);
   const base = { lastValue: lastReading.value,
     lastMeasuredAtIso: lastReading.measuredAtIso, ageMinutes };
 
@@ -73,8 +75,8 @@ export function decideBedtimeCheck(input: {
   });
   if (mergedDue) return { kind: "test", reason: "merged_two_hour", ...base };
 
-  if (ageMinutes > BEDTIME_FRESH_MINUTES || ageMinutes < -5
-    || !Number.isFinite(ageMinutes)) {
+  if (exactAgeMinutes > BEDTIME_FRESH_MINUTES || exactAgeMinutes < -5
+    || !Number.isFinite(exactAgeMinutes)) {
     return { kind: "test", reason: "stale", ...base };
   }
   /* A fresh low/high reading is never «no retest needed»: it routes
@@ -82,7 +84,7 @@ export function decideBedtimeCheck(input: {
   if (lastReading.value < Math.max(input.hypoThreshold ?? 70, 90)) {
     return { kind: "test", reason: "low", ...base };
   }
-  if (lastReading.value >= 250) {
+  if (lastReading.value >= (input.ketoneThreshold ?? 250)) {
     return { kind: "test", reason: "high", ...base };
   }
   return { kind: "fresh", value: lastReading.value,

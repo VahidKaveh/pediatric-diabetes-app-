@@ -10,7 +10,7 @@ const tehran = (day: string, time: string) =>
 describe("jalali dates", () => {
   test("known conversions round-trip", () => {
     expect(jalaliOf(tehran("2026-12-25", "12:00"))).toEqual({ jy: 1405, jm: 10, jd: 4 });
-    expect(formatJalali(tehran("2026-12-25", "12:00"))).toBe("4 دی 1405");
+    expect(formatJalali(tehran("2026-12-25", "12:00"))).toBe("۴ دی ۱۴۰۵");
     const start = jalaliDayStartIso(1405, 10, 4);
     expect(start).not.toBeNull();
     expect(jalaliOf(start!)).toEqual({ jy: 1405, jm: 10, jd: 4 });
@@ -67,7 +67,7 @@ describe("range stats", () => {
   test("csv has jalali + gregorian + tehran time", () => {
     const csv = entriesCsv(sample());
     expect(csv).toContain("تاریخ شمسی");
-    expect(csv).toContain("4 دی 1405");
+    expect(csv).toContain("۴ دی ۱۴۰۵");
     expect(csv).toContain("2026-12-25");
     expect(csv).toContain("نصف لیوان شیر");
   });

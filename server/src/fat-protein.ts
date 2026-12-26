@@ -80,8 +80,8 @@ const validGram = (v: number | null): v is number =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1000;
 
 /** Level for one reference amount or one whole meal, from total grams.
-    A meal is high when fat is at least 12 g, protein at least 25 g, or
-    the combination is clearly heavy (fat ≥8 g with protein ≥12 g). */
+    High: fat ≥20 g, or fat ≥12 g with fat share ≥0.25 of fat+protein.
+    Moderate: fat ≥5 g or protein ≥15 g. Otherwise low. */
 export function fatProteinLevel(
   fatG: number, proteinG: number,
 ): Exclude<FatProteinLevel, "unknown"> {

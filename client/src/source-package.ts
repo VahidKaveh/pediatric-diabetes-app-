@@ -120,7 +120,7 @@ async function buildZip(entries: ZipEntry[]): Promise<Blob> {
 
 /* ---------- download / share ---------- */
 
-async function saveBlob(blob: Blob, filename: string): Promise<void> {
+export async function downloadBlobFile(blob: Blob, filename: string): Promise<void> {
   const file = new File([blob], filename, { type: blob.type });
   const nav = navigator as Navigator & {
     canShare?: (data: { files: File[] }) => boolean;
@@ -143,7 +143,7 @@ async function saveBlob(blob: Blob, filename: string): Promise<void> {
 }
 
 export async function downloadTextFile(filename: string, text: string): Promise<void> {
-  await saveBlob(new Blob([text], { type: "text/markdown;charset=utf-8" }), filename);
+  await downloadBlobFile(new Blob([text], { type: "text/markdown;charset=utf-8" }), filename);
 }
 
 /** Builds and saves diabetes-app-source.zip from the server-provided
@@ -177,5 +177,5 @@ export async function downloadSourcePackage(
     } catch { /* icons are optional in the package */ }
   }
   const zip = await buildZip(entries);
-  await saveBlob(zip, "diabetes-app-source.zip");
+  await downloadBlobFile(zip, "diabetes-app-source.zip");
 }

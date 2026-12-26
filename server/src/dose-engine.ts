@@ -112,7 +112,25 @@ export function calculateDose(
   s: DoseSettings,
   ctx: DoseContext,
 ): DoseResult {
-  const coefficient = s.coefficients[meal];
+  const coefficient = Object.prototype.hasOwnProperty.call(s.coefficients, meal)
+    ? s.coefficients[meal] : Number.NaN;
+  if (!Number.isFinite(coefficient) || coefficient <= 0
+    || !Number.isFinite(glucose) || !Number.isFinite(foodUnits)
+    || !Number.isFinite(s.roundingStep) || s.roundingStep <= 0
+    || !Number.isFinite(s.correctionDivisor) || s.correctionDivisor <= 0
+    || !Number.isFinite(s.threshold)) {
+    return {
+      outcome: "ask", suggestedUnits: 0, formulaUnits: 0,
+      learningSuggestion: null, normalFinalUnits: 0,
+      foodInsulin: 0, correction: 0, fatProteinExtraUnits: 0, raw: 0,
+      direction: "down", exactThreshold: false,
+      reasonFa: "وعده یا ضریب غذا مشخص نیست؛ از تیم درمان بپرس.",
+      activeInsulin: null, minutesSinceRapid: null,
+      duplicateWarning: false, ketoneAlert: false,
+      warningsFa: ["وعده یا ضریب غذا مشخص نیست؛ این حساب قابل اعتماد نیست."],
+      iobTrust: 1,
+    };
+  }
   const corrCoeff = s.correctionCoefficient ?? coefficient;
   const foodInsulin = foodUnits * coefficient;
   const correction = ctx.glucoseContextOnly ? 0
@@ -188,8 +206,19 @@ export function calculateDose(
       && minutesSinceRapid < s.snackRule.insulinDurationHours * 60) {
       warningsFa.push("هنوز از انسولین سریع قبلی اثر مانده است؛ دوز وعده طبق دستور پزشک است و اپ خودش کم نمی‌کند. اگر این وعده زودتر از معمول است از تیم درمان بپرس.");
     }
-    const duplicateWarning = normalFinalUnits > 0 && minutesSinceRapid !== null
-      && Math.abs(minutesSinceRapid) < s.duplicateHours * 60;
+    const recentMinutes = (ctx.recentRapids ?? [])
+      .filter((d) => d.units > 0)
+      .map((d) => (new Date(ctx.entryIso).getTime()
+        - new Date(d.atIso).getTime()) / 60000)
+      .filter(Number.isFinite);
+    const nearestRapidMinutes = minutesSinceRapid !== null
+      ? minutesSinceRapid
+      : recentMinutes.length
+        ? recentMinutes.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a))
+        : null;
+    const duplicateWarning = normalFinalUnits > 0
+      && nearestRapidMinutes !== null
+      && Math.abs(nearestRapidMinutes) < s.duplicateHours * 60;
     return {
       outcome: normalFinalUnits === 0 ? "no_separate" : "normal",
       suggestedUnits: normalFinalUnits, formulaUnits: normalFinalUnits,
@@ -258,8 +287,10 @@ export function calculateDose(
  *  is handled by callers as unknown, never passed here as zero. */
 export function labelFoodUnits(
   labelCarbsG: number, labelAmount: number, eatenAmount: number,
-): number {
-  if (!(labelAmount > 0) || labelCarbsG < 0 || eatenAmount < 0) return 0;
+): number | null {
+  if (!Number.isFinite(labelCarbsG) || !Number.isFinite(labelAmount)
+    || !Number.isFinite(eatenAmount)
+    || !(labelAmount > 0) || labelCarbsG < 0 || eatenAmount < 0) return null;
   return (labelCarbsG / 15) * (eatenAmount / labelAmount);
 }
 

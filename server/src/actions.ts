@@ -16,41 +16,68 @@ export const DEFAULT_SETTINGS = {
   // PLACEHOLDERS ONLY in this exported source: the family's doctor order
   // is medical data and was removed. The manager enters the real order in
   // manager settings; do not run a family log on these numbers.
-  childName: "", basalUnits: 0, basalTime: "00:00",
+  childName: "", childBirthdateJalali: "",
+  basalUnits: 0,
+  basalTime: "00:00",
   coefficients: { breakfast: 0, lunch: 0, dinner: 0, snack: 0 },
-  useFixedCoefficient: true, fixedCoefficient: 0,
+  useFixedCoefficient: true,
+  fixedCoefficient: 0,
   correctionCoefficient: null as number | null,
-  threshold: 150, correctionDivisor: 100, roundingStep: 1, penStepBasal: 1,
+  threshold: 150,
+  correctionDivisor: 100,
+  roundingStep: 1,
+  penStepBasal: 1,
   exactThresholdBehavior: "down" as "down" | "up",
   exactThresholdDoctorConfirmed: false,
-  hypoThreshold: 70, hypoMinutes: 15, hypoTreatment: "",
-  ketoneThreshold: 250, ketonePersistenceMinutes: 120,
-  ketoneTestOnFirstHigh: false, ketoneDoctorConfirmed: false,
-  askContactName: "", duplicateHours: 3, bedtimeTime: "22:00",
-  nightCheckEnabled: false, nightCheckTime: "03:00", twoHourMinutes: 120,
+  hypoThreshold: 70,
+  hypoMinutes: 15,
+  hypoTreatment: "",
+  childWeightKg: null as number | null,
+  glucagonDoseFa: "", glucagonExpiryDate: "",
+  sickDayPlanFa: "", exercisePlanFa: "", bedtimePlanFa: "",
+  ketoneThreshold: 250,
+  ketonePersistenceMinutes: 120,
+  ketoneTestOnFirstHigh: false,
+  ketoneDoctorConfirmed: false,
+  askContactName: "",
+  duplicateHours: 3,
+  bedtimeTime: "22:00",
+  nightCheckEnabled: false,
+  nightCheckTime: "03:00",
+  twoHourMinutes: 120,
   reminders: { basal: true, beforeMeal: true, twoHour: true, bedtime: true, night: false },
   doctorQuestions: "",
   snackRule: { ...DEFAULT_SNACK_RULE },
   fatProtein: { ...DEFAULT_FAT_PROTEIN },
-  learning: { enabled: true, applyToDose: false, doctorConfirmed: false,
+  learning: {
+    enabled: true, applyToDose: false, doctorConfirmed: false,
     resetAt: null as string | null, aiEnabled: false,
     aiConsentAt: null as string | null,
     dismissedSuggestionIds: [] as string[],
     aiPending: null as null | { requestedAt: string },
-    aiAnalysis: null as null | { atIso: string; summaryFa: string;
-      suggestions: { id: string; textFa: string; status: "pending" | "accepted" | "rejected" }[] } },
-  alarms: { sound: true, vibrate: true, repeatMinutes: 15,
+    aiAnalysis: null as null | {
+      atIso: string; summaryFa: string;
+      suggestions: { id: string; textFa: string; status: "pending" | "accepted" | "rejected" }[];
+    },
+  },
+  alarms: {
+    sound: true, vibrate: true, repeatMinutes: 15,
     fasting: { enabled: true, time: "07:30" },
     beforeLunch: { enabled: true, time: "12:30" },
     beforeSnack: { enabled: true, time: "16:30" },
     beforeDinner: { enabled: true, time: "19:00" },
     bedtime: { enabled: true, time: "22:00" },
     night: { enabled: false, time: "03:00" },
-    basal: { enabled: true }, twoHourAfterMeal: { enabled: true },
-    hypoRetest: { enabled: true } },
+    basal: { enabled: true },
+    twoHourAfterMeal: { enabled: true },
+    hypoRetest: { enabled: true },
+  },
   emergency: { doctorName: "", doctorPhone: "", parentPhone: "", hospital: "", notes: "" },
-  supplies: { rapidPens: 0, basalPens: 0, strips: 0, needles: 0,
-    lowStrips: 20, lowNeedles: 20, penOpenedDate: "", penExpiryDate: "", stripExpiryDate: "" },
+  supplies: {
+    rapidPens: 0, basalPens: 0, strips: 0, needles: 0,
+    lowStrips: 20, lowNeedles: 20,
+    penOpenedDate: "", penExpiryDate: "", stripExpiryDate: "", countedAt: "",
+  },
   settingsUpdatedAt: null as string | null,
 };
 
@@ -58,6 +85,27 @@ export const DEFAULT_SETTINGS = {
  *  order is medical data and is never sent to a public/wrong account. */
 const DENIED_SETTINGS = {
   ...DEFAULT_SETTINGS,
+  threshold: 0, correctionDivisor: 100, roundingStep: 1, penStepBasal: 1,
+  correctionCoefficient: null, exactThresholdBehavior: "down" as const,
+  exactThresholdDoctorConfirmed: false, hypoThreshold: 70, hypoMinutes: 15,
+  ketoneThreshold: 250, ketonePersistenceMinutes: 120,
+  ketoneTestOnFirstHigh: false, ketoneDoctorConfirmed: false,
+  duplicateHours: 3, bedtimeTime: "00:00", nightCheckEnabled: false,
+  nightCheckTime: "00:00", twoHourMinutes: 120,
+  reminders: { basal: false, beforeMeal: false, twoHour: false, bedtime: false, night: false },
+  alarms: {
+    sound: false, vibrate: false, repeatMinutes: 15,
+    fasting: { enabled: false, time: "00:00" },
+    beforeLunch: { enabled: false, time: "00:00" },
+    beforeSnack: { enabled: false, time: "00:00" },
+    beforeDinner: { enabled: false, time: "00:00" },
+    bedtime: { enabled: false, time: "00:00" },
+    night: { enabled: false, time: "00:00" },
+    basal: { enabled: false }, twoHourAfterMeal: { enabled: false },
+    hypoRetest: { enabled: false },
+  },
+  childWeightKg: null, glucagonDoseFa: "", glucagonExpiryDate: "",
+  sickDayPlanFa: "", exercisePlanFa: "", bedtimePlanFa: "",
   basalUnits: 0, basalTime: "00:00",
   coefficients: { breakfast: 0, lunch: 0, dinner: 0, snack: 0 },
   useFixedCoefficient: true, fixedCoefficient: 0,
@@ -68,7 +116,7 @@ const DENIED_SETTINGS = {
   emergency: { doctorName: "", doctorPhone: "", parentPhone: "", hospital: "", notes: "" },
   supplies: {
     rapidPens: 0, basalPens: 0, strips: 0, needles: 0,
-    lowStrips: 0, lowNeedles: 0, penOpenedDate: "", penExpiryDate: "", stripExpiryDate: "",
+    lowStrips: 0, lowNeedles: 0, penOpenedDate: "", penExpiryDate: "", stripExpiryDate: "", countedAt: "",
   },
 };
 
@@ -175,6 +223,7 @@ const settingsSchema = z.object({
     lowNeedles: z.number().int().min(0).max(1000),
     penOpenedDate: z.string().max(20), penExpiryDate: z.string().max(20),
     stripExpiryDate: z.string().max(20),
+    countedAt: z.string().max(40).default(""),
   }),
   settingsUpdatedAt: z.string().nullable(),
 });
@@ -317,15 +366,21 @@ export function familyAccess(ctx: Ctx, write: boolean): string | null {
     // A delegate acting for a peer connection carries that peer's role.
     const role = v.onBehalfOf?.role;
     if (role !== undefined) {
-      if (role !== "view" && role !== "use" && role !== "edit") {
+      if (role !== "view" && role !== "use" && role !== "edit"
+        && role !== "manager") {
         return "دسترسی تأیید نشده است.";
       }
       if (write && role === "view") return "دسترسی شما فقط خواندنی است.";
+      return null;
     }
+    // B13: a local session that is not the owner and carries no peer
+    // delegation is not a verified family viewer. Fail closed.
+    if (v.isOwner !== true) return "دسترسی تأیید نشده است.";
     return null;
   }
   if (v.source === "peer") {
-    if (v.role !== "view" && v.role !== "use" && v.role !== "edit") {
+    if (v.role !== "view" && v.role !== "use" && v.role !== "edit"
+      && v.role !== "manager") {
       return "دسترسی تأیید نشده است.";
     }
     if (write && v.role === "view") return "دسترسی شما فقط خواندنی است.";
@@ -435,8 +490,11 @@ async function validateMeal(
   if (glucose < hypoThreshold) return "قند زیر حد افت است؛ اول حالت افت قند.";
   if (foodUnits < 0 || foodUnits > 30) return "جمع واحد غذا غیرعادی است و ذخیره نمی‌شود.";
   const mealKey = typeof payload.meal === "string" ? payload.meal : "";
-  const expectedCoeff = (s.coefficients as Record<string, number>)[mealKey];
-  if (expectedCoeff === undefined) return "وعده غذا مشخص نیست.";
+  if (!["breakfast", "lunch", "dinner", "snack"].includes(mealKey)) {
+    return "وعده غذا مشخص نیست.";
+  }
+  const expectedCoeff = s.coefficients[mealKey as MealKey];
+  if (!Number.isFinite(expectedCoeff)) return "وعده غذا مشخص نیست.";
   // New entries must match the doctor's current settings exactly. Editing an
   // old entry re-checks against the settings snapshot stored with that meal,
   // so a later doctor-order change does not make history uneditable.
@@ -464,6 +522,10 @@ async function validateMeal(
     return "مرز یا فرمول اصلاحی با تنظیمات پزشک نمی‌خواند.";
   }
   if (!strictSettings && originalPayload) {
+    if (typeof originalPayload.meal === "string"
+      && payload.meal !== originalPayload.meal) {
+      return "وعده غذای ثبت‌شده در ویرایش عوض نمی‌شود.";
+    }
     // Editing history: regimen numbers must equal the snapshot stored
     // with the original entry, never fresh numbers from the payload.
     for (const key of ["coefficient", "correctionCoefficient", "threshold",
@@ -504,6 +566,9 @@ async function validateMeal(
   let unknownCount = 0;
   const fpItems: FatProteinItemInput[] = [];
   for (const raw of items) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return "مقدار یکی از غذاها غیرعادی است.";
+    }
     const it = raw as Record<string, unknown>;
     const foodId = typeof it.foodId === "string" ? it.foodId : "";
     const factor = num(it.factor);
@@ -607,9 +672,7 @@ async function validateMeal(
      still does. Unknown carbs are not zero. */
   const zeroCarbSnack = mealKey === "snack" && foodUnits === 0
     && unknownCount === 0;
-  const contextOnly = zeroCarbSnack
-    && (payload.glucoseContextOnly === true
-      || (num(payload.glucoseAgeMinutes) ?? 0) > 30);
+  let contextOnly = false;
   if (typeof payload.glucoseMeasuredAt === "string") {
     const measuredMs = new Date(payload.glucoseMeasuredAt).getTime();
     const occurredMs = new Date(occurredAtIso).getTime();
@@ -622,6 +685,15 @@ async function validateMeal(
         0, Math.round((occurredMs - measuredMs) / 60000));
     }
   }
+  /* B5: context-only is decided from the RECOMPUTED age of the
+     reading, never from a client flag alone: a fresh reading keeps
+     its correction even if the payload claims context-only. Without
+     a measured-at time, context-only is never granted. */
+  contextOnly = zeroCarbSnack
+    && typeof payload.glucoseMeasuredAt === "string"
+    && (num(payload.glucoseAgeMinutes) ?? 0) > 30;
+  if (contextOnly) payload.glucoseContextOnly = true;
+  else if (zeroCarbSnack) delete payload.glucoseContextOnly;
   /* Carb/unknown food calculated from a reading older than 30 minutes
      needs the manager override reason (PIN auth in applyOverrideAuth);
      a fresh test is the normal path. New entries only: editing
@@ -748,7 +820,8 @@ async function validateMeal(
       const rowMs = row.occurredAt.getTime();
       if (row.status === "pending"
         && Math.abs(rowMs - atMsCtx) < 6 * 3600000) pendingInsulin = true;
-      if (row.status === "no_insulin" && rowMs < atMsCtx
+      if ((row.status === "no_insulin" || row.status === "not_injected")
+        && rowMs < atMsCtx
         && rowMs > atMsCtx - 4 * 3600000) {
         recentZeroDoseCarbG += (num(pp.foodUnits) ?? 0) * 15;
       }
@@ -901,7 +974,8 @@ async function validateMeal(
     && snackSnapshot.outcome !== dose.outcome) {
     return "نتیجه قاعده میان‌وعده با سابقه تزریق در دفتر نمی‌خواند و ذخیره نمی‌شود.";
   }
-  if (Math.abs(expectedFinal - finalUnits) > 0.001) {
+  if (!Number.isFinite(expectedFinal) || !Number.isFinite(dose.normalFinalUnits)
+    || Math.abs(expectedFinal - finalUnits) > 0.001) {
     return "عدد نهایی با فرمول تنظیمات نمی‌خواند.";
   }
   if (finalUnits < 0 || finalUnits > MAX_RAPID_UNITS) return "عدد نهایی انسولین غیرعادی است.";
@@ -917,12 +991,23 @@ async function validateMeal(
 /** M1: an imported meal is trusted (learning / last-dose) only when its
  * regimen snapshot equals the CURRENT doctor settings. A doctored or
  * old-regimen backup meal is kept as «بازبینی‌نشده» instead. */
+export function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.keys(v as Record<string, unknown>).sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
 export function importRegimenMatchesCurrent(
   payload: Record<string, unknown>, s: Settings,
 ): boolean {
   const mealKey = typeof payload.meal === "string" ? payload.meal : "";
-  const coeff = (s.coefficients as Record<string, number>)[mealKey];
-  if (coeff === undefined) return false;
+  if (!["breakfast", "lunch", "dinner", "snack"].includes(mealKey)) return false;
+  const coeff = s.coefficients[mealKey as MealKey];
+  if (!Number.isFinite(coeff)) return false;
   const eq = (a: unknown, b: number) => num(a) !== null && Math.abs((num(a) as number) - b) < 1e-9;
   if (!eq(payload.coefficient, coeff)) return false;
   if (!eq(payload.correctionCoefficient, s.correctionCoefficient ?? coeff)) return false;
@@ -934,7 +1019,7 @@ export function importRegimenMatchesCurrent(
   const snap = (payload.snackRule && typeof payload.snackRule === "object")
     ? payload.snackRule as Record<string, unknown> : null;
   if (snap?.settings
-    && JSON.stringify(snap.settings) !== JSON.stringify(s.snackRule)) return false;
+    && canonicalJson(snap.settings) !== canonicalJson(s.snackRule)) return false;
   const snapLearning = (snap?.learning && typeof snap.learning === "object")
     ? snap.learning as Record<string, unknown> : null;
   if (snapLearning?.applyToDose === true && s.learning.applyToDose !== true) {
@@ -943,9 +1028,33 @@ export function importRegimenMatchesCurrent(
   const fp = (payload.fatProtein && typeof payload.fatProtein === "object")
     ? payload.fatProtein as Record<string, unknown> : null;
   if (fp?.settings
-    && JSON.stringify(fp.settings) !== JSON.stringify(s.fatProtein)) return false;
+    && canonicalJson(fp.settings) !== canonicalJson(s.fatProtein)) return false;
   if (!fp && (num(payload.fatProteinExtraUnits) ?? 0) > 0) return false;
   return true;
+}
+
+/** B2: the offline fallback may only trust a regimen snapshot that
+ *  provably was the doctor order: current settings, or a before/after
+ *  version recorded in settings_history. A self-made snapshot (e.g.
+ *  coefficient 5, snack rule disabled) is rejected, so the ask/recheck
+ *  manager gate cannot be bypassed by claiming old settings. */
+async function snapshotMatchesKnownSettings(
+  ctx: Ctx, payload: Record<string, unknown>, s: Settings,
+): Promise<boolean> {
+  if (importRegimenMatchesCurrent(payload, s)) return true;
+  const db = ctx.db<typeof schema>();
+  const hist = await db.select().from(schema.settingsHistory)
+    .orderBy(desc(schema.settingsHistory.id)).limit(100);
+  for (const h of hist) {
+    for (const text of [h.beforePayload, h.afterPayload]) {
+      try {
+        const parsed = settingsSchema.safeParse(mergeSettings(JSON.parse(text)));
+        if (parsed.success
+          && importRegimenMatchesCurrent(payload, parsed.data)) return true;
+      } catch { /* corrupt history row proves nothing */ }
+    }
+  }
+  return false;
 }
 
 function validateBasalUnits(payload: Record<string, unknown>, penStep = 0.5): string | null {
@@ -1216,15 +1325,23 @@ export async function overrideAuth(
 
 /** Idempotency: an offline-queue resend with the same key never creates a second record. */
 async function processedResult(
-  ctx: Ctx, mutationId: string | undefined,
-): Promise<{ resultId: number | null } | null> {
+  ctx: Ctx, mutationId: string | undefined, action?: string,
+): Promise<{ resultId: number | null; mismatch?: boolean } | null> {
   if (!mutationId) return null;
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.processedMutations)
     .where(eq(schema.processedMutations.mutationId, mutationId));
   const row = rows[0];
-  return row ? { resultId: row.resultId } : null;
+  if (!row) return null;
+  // B10: a key reused for a different action is an error, never a
+  // silent success that drops the new record.
+  if (action && row.action !== action) {
+    return { resultId: null, mismatch: true };
+  }
+  return { resultId: row.resultId };
 }
+const MUTATION_MISMATCH_MSG =
+  "کلید تکرارشونده برای ثبت دیگری استفاده شده است؛ دوباره ثبت کن.";
 async function recordProcessed(
   ctx: Ctx, mutationId: string | undefined, action: string, resultId: number | null,
 ): Promise<void> {
@@ -1515,8 +1632,17 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "addEntry");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
+      // B6: crash between insert and recordProcessed: the entry is
+      // already stored under this key; return it instead of
+      // revalidating against a log that now contains itself.
+      const existingByKey = await entryIdByMutation(ctx, args.clientMutationId);
+      if (existingByKey !== null) {
+        await recordProcessed(ctx, args.clientMutationId, "addEntry", existingByKey);
+        return { ok: true, id: existingByKey, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
+      }
       const occurredAt = new Date(args.occurredAt);
       const timeErr = validateOccurredAt(occurredAt);
       if (timeErr) return { ok: false, id: null, message: timeErr };
@@ -1542,9 +1668,12 @@ export const Actions = {
              other phone recorded a dose first): if the stored
              snapshot validates on its own, keep the record marked
              unverified instead of rejecting it forever (D2). */
-          const retryErr = await validateMeal(
-            ctx, { ...payload }, s, args.status, false, true,
-            args.occurredAt, 0, payload);
+          const knownSnapshot = await snapshotMatchesKnownSettings(ctx, payload, s);
+          const retryErr = knownSnapshot
+            ? await validateMeal(
+              ctx, { ...payload }, s, args.status, false, true,
+              args.occurredAt, 0, payload)
+            : "snapshot ناشناخته";
           if (!retryErr) {
             err = null;
             payload = { ...payload, unverifiedImport: true,
@@ -1593,7 +1722,8 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "updateEntry");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.entries).where(eq(schema.entries.id, args.id));
@@ -1604,6 +1734,31 @@ export const Actions = {
         return { ok: false, id: null, message: "تنظیمات پزشک خوانا نیست و ویرایش دوز ذخیره نمی‌شود. مدیر باید تنظیمات را دوباره ذخیره کند." };
       }
       const nextStatus = args.status ?? row.status;
+      // B3/L7: leaving an injected dose (status or time change) is
+      // owner-only, exactly like deleting it; otherwise a use-role
+      // peer could flip injected -> not_injected and then delete it.
+      const wasDose = row.kind === "basal"
+        || (row.kind === "meal" && (row.status === "injected"
+          || row.status === "pending"));
+      let storedDosePayload: Record<string, unknown> | null = null;
+      try {
+        const parsed = JSON.parse(row.payload) as unknown;
+        if (parsed && typeof parsed === "object") {
+          storedDosePayload = parsed as Record<string, unknown>;
+        }
+      } catch { storedDosePayload = null; }
+      const dosePayloadChanged = wasDose && storedDosePayload !== null
+        && ["actualUnits", "finalUnits", "units"].some((k) =>
+          JSON.stringify(args.payload?.[k] ?? null)
+            !== JSON.stringify(storedDosePayload?.[k] ?? null));
+      const leavingDose = wasDose && (nextStatus !== row.status
+        || dosePayloadChanged
+        || (args.occurredAt !== undefined
+          && new Date(args.occurredAt).getTime() !== row.occurredAt.getTime()));
+      if (leavingDose && ownerAccess(ctx)) {
+        return { ok: false, id: null,
+          message: "تغییر وضعیت یا زمان ثبت تزریق فقط با حساب مدیر ممکن است." };
+      }
       const statusErr = validateKindStatus(row.kind, nextStatus);
       if (statusErr) return { ok: false, id: null, message: statusErr };
       let storedPayload: Record<string, unknown> | null = null;
@@ -1702,15 +1857,27 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "deleteEntry");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.entries).where(eq(schema.entries.id, args.id));
       const row = rows[0];
       if (!row) return { ok: false, id: null, message: "این ثبت پیدا نشد." };
       // L7: deleting/restoring an injected dose record is owner-only.
+      let rowPayload: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(row.payload) as unknown;
+        if (parsed && typeof parsed === "object") {
+          rowPayload = parsed as Record<string, unknown>;
+        }
+      } catch { rowPayload = {}; }
       const isDose = row.kind === "basal"
-        || (row.kind === "meal" && row.status === "injected");
+        || (row.kind === "meal" && (row.status === "injected"
+          || row.status === "pending"
+          || ["ask", "recheck"].includes(
+            String((rowPayload.snackRule as { outcome?: unknown } | null)
+              ?.outcome ?? ""))));
       if (isDose && ownerAccess(ctx)) {
         return {
           ok: false, id: null,
@@ -1724,7 +1891,7 @@ export const Actions = {
       } catch { history = []; }
       if (args.clientMutationId
         && history.some((h) => h.clientMutationId === args.clientMutationId)) {
-        await recordProcessed(ctx, args.clientMutationId, "updateEntry", args.id);
+        await recordProcessed(ctx, args.clientMutationId, "deleteEntry", args.id);
         return { ok: true, id: args.id, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       }
       history.push({
@@ -1828,6 +1995,12 @@ export const Actions = {
           && coeffIn.lunch === coeffIn.dinner
           && coeffIn.dinner === coeffIn.snack
           ? coeffIn.breakfast : args.settings.fixedCoefficient);
+      if (args.settings.useFixedCoefficient && !(derivedFixed > 0)) {
+        return {
+          ok: false, id: null,
+          message: "ضریب ثابت صفر است؛ اول ضریب ثابت یا ضریب هر وعده را درست بنویس.",
+        };
+      }
       const ns = args.settings.useFixedCoefficient
         ? {
           ...args.settings,
@@ -1923,7 +2096,9 @@ export const Actions = {
         ctx.invalidateQueries();
         return { ok: true, favorite: args.desired };
       }
-      if (await processedResult(ctx, args.clientMutationId)) {
+      const favAlready = await processedResult(ctx, args.clientMutationId, "toggleFavorite");
+      if (favAlready?.mismatch) return { ok: false, favorite: !!rows[0] };
+      if (favAlready) {
         return { ok: true, favorite: !!rows[0] };
       }
       if (rows[0]) {
@@ -1949,7 +2124,8 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "saveUsualMeal");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       for (const it of args.items) {
         const foodId = typeof it.foodId === "string" ? it.foodId : "";
@@ -1986,7 +2162,8 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "deleteUsualMeal");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       const db = ctx.db<typeof schema>();
       await db.delete(schema.usualMeals).where(eq(schema.usualMeals.id, args.id));
@@ -2013,7 +2190,8 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "addCustomFood");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       // Zero only with the family's explicit confirmation that the label
       // itself says total carbohydrate 0 — missing carbs are unknown.
@@ -2073,7 +2251,8 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "deleteCustomFood");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       const db = ctx.db<typeof schema>();
       await db.delete(schema.customFoods)
@@ -2097,7 +2276,8 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "addUnknownFood");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       const db = ctx.db<typeof schema>();
       // One row per exact name: migrating the same phone-local list from
@@ -2128,7 +2308,8 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "updateUnknownFood");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       const db = ctx.db<typeof schema>();
       // L3: one atomic UPDATE; a same-name row on the other phone can
@@ -2164,7 +2345,8 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "deleteUnknownFood");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       const db = ctx.db<typeof schema>();
       await db.delete(schema.unknownFoods)
@@ -2182,7 +2364,8 @@ export const Actions = {
     async handler(ctx, args) {
       const denied = familyAccess(ctx, true);
       if (denied) return { ok: false, id: null, message: denied };
-      const already = await processedResult(ctx, args.clientMutationId);
+      const already = await processedResult(ctx, args.clientMutationId, "markEducation");
+      if (already?.mismatch) return { ok: false, id: null, message: MUTATION_MISMATCH_MSG };
       if (already) return { ok: true, id: already.resultId, message: "قبلاً ثبت شده بود؛ دوباره ساخته نشد." };
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.educationProgress)
@@ -2245,6 +2428,26 @@ export const Actions = {
           SELECT client_mutation_id FROM entries
           WHERE client_mutation_id IS NOT NULL`))
           .map((r) => r.client_mutation_id));
+      // B7/D6: rows without a mutation id dedupe by content fingerprint,
+      // so restoring the same old backup twice never duplicates them.
+      const fingerprint = (kind: string, status: string,
+        occurredMs: number, payload: Record<string, unknown>) => {
+        const clean = { ...payload };
+        delete clean.unverifiedImport;
+        delete clean.contextChangedWhileOffline;
+        delete clean.settingsChangedWhileOffline;
+        return `${kind}|${status}|${occurredMs}|${canonicalJson(clean)}`;
+      };
+      const existingFingerprints = new Set<string>();
+      for (const r of await db.all<{ kind: string; status: string;
+        occurred_at: number; payload: string }>(sql`
+          SELECT kind, status, occurred_at, payload FROM entries
+          WHERE client_mutation_id IS NULL`)) {
+        try {
+          existingFingerprints.add(fingerprint(r.kind, r.status,
+            r.occurred_at, JSON.parse(r.payload) as Record<string, unknown>));
+        } catch { /* corrupt row: no fingerprint */ }
+      }
       const injectedTimes = (await db.all<{ occurred_at: number }>(sql`
         SELECT occurred_at FROM entries
         WHERE kind = 'meal' AND status = 'injected' AND deleted_at IS NULL`))
@@ -2283,6 +2486,11 @@ export const Actions = {
           continue;
         }
         if (e.clientMutationId && existingMutationIds.has(e.clientMutationId)) {
+          skipped += 1; continue;
+        }
+        if (!e.clientMutationId && existingFingerprints.has(fingerprint(
+          e.kind, e.status, occurredAt.getTime(),
+          e.payload as Record<string, unknown>))) {
           skipped += 1; continue;
         }
         // Validate like a live entry (meal dose rebuilt from its stored
@@ -2336,6 +2544,8 @@ export const Actions = {
         }).onConflictDoNothing().returning();
         if (inserted.length === 0) { skipped += 1; continue; }
         if (e.clientMutationId) existingMutationIds.add(e.clientMutationId);
+        else existingFingerprints.add(fingerprint(
+          e.kind, e.status, occurredAt.getTime(), payload));
         if (e.kind === "meal" && e.status === "injected" && !err) {
           injectedTimes.push(occurredAt.getTime());
         }

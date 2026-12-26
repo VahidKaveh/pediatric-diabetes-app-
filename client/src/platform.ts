@@ -630,6 +630,15 @@ export function classifySyncError(error: unknown): {
       return { kind: "server", status: s, messageFa: syncHttpErrorMessage(s, "sync") };
     }
   }
+  /* D8: HTTP 200 with a non-JSON body (wrong endpoint / captive
+     portal) is a server-answer problem, not «no internet». */
+  if (error instanceof SyntaxError
+    || /unexpected token|not valid json|json.*parse|failed to parse/i.test(text)) {
+    return {
+      kind: "server",
+      messageFa: "سرور جواب داد ولی جوابش خوانا نبود؛ نشانی سرور (…/actions) را در تنظیمات بررسی کن.",
+    };
+  }
   return { kind: "network", messageFa: syncNetworkErrorMessage(error) };
 }
 
@@ -676,8 +685,11 @@ export function syncNetworkErrorMessage(error: unknown): string {
   }
   /* Keep the real native detail (sanitized, no codes/tokens) so a
      screenshot of the failure names the cause instead of hiding it. */
+  /* D17: mask any long token-like run, not only dashed/Bearer forms. */
   const detail = text.replace(/[A-Za-z0-9]{4,}-[A-Za-z0-9-]{4,}/g, "…")
-    .replace(/Bearer\s+\S+/gi, "Bearer …").slice(0, 140).trim();
+    .replace(/Bearer\s+\S+/gi, "Bearer …")
+    .replace(/[A-Za-z0-9_+/=-]{16,}/g,
+      (m) => (/\d/.test(m) ? "…" : m)).slice(0, 140).trim();
   return "به سرور وصل نشد؛ اینترنت گوشی و آدرس سرور را بررسی کن."
     + (detail && detail !== "Error" ? ` (جزئیات فنی: ${detail})` : "");
 }
@@ -1052,7 +1064,12 @@ export async function requestNativeAlarmPermission(): Promise<boolean> {
     const current = await plugin.checkPermissions();
     if (current.display === "granted") return true;
     const asked = await plugin.requestPermissions();
-    return asked.display === "granted";
+    const granted = asked.display === "granted";
+    /* D9: tell the app so native alarms reschedule immediately. */
+    if (granted) {
+      try { window.dispatchEvent(new Event("diabetes-perm-granted")); } catch { /* ignore */ }
+    }
+    return granted;
   } catch { return false; }
 }
 

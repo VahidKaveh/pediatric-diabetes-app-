@@ -110,7 +110,6 @@ const SNAPSHOT = {
   "manifest.webmanifest.txt": "public/manifest.webmanifest",
   "journal.json.txt": "drizzle/meta/_journal.json",
   "README-SOURCE-fa.md.txt": "docs/README-SOURCE-fa.md",
-  "PROJECT-STATE-fa.md.txt": "PROJECT-STATE-fa.md",
   "android-build.gradle.txt": "android/app/build.gradle",
   "android-manifest.xml.txt": "android/app/src/main/AndroidManifest.xml",
   "android-strings.xml.txt": "android/app/src/main/res/values/strings.xml",
@@ -119,6 +118,8 @@ const SNAPSHOT = {
   "android-styles-night.xml.txt": "android/app/src/main/res/values-night/styles.xml",
   "android-colors-night.xml.txt": "android/app/src/main/res/values-night/colors.xml",
   "sw.js.txt": "public/sw.js",
+  "repack-apk.py.txt": "scripts/repack-apk.py",
+  "check-apk-installable.py.txt": "scripts/check-apk-installable.py",
 };
 
 // H1: MainActivity lives under the app package, whose name differs

@@ -60,8 +60,8 @@ describe("zero-unit snack with stale context glucose", () => {
   });
 });
 
-describe("zero-unit snack with fresh context glucose", () => {
-  test("chicken 10 min after 190: previous reading never enters calculation", () => {
+describe("zero-unit snack glucose freshness (A5)", () => {
+  test("chicken 10 min after 190: FRESH reading enters correction", () => {
     const dose = calculateDose(190, 0, "snack", {
       coefficients: { breakfast: 1.2, lunch: 1.2, dinner: 1.2, snack: 1.2 },
       correctionCoefficient: null, threshold: 150, correctionDivisor: 100,
@@ -71,13 +71,12 @@ describe("zero-unit snack with fresh context glucose", () => {
       askContactName: "", duplicateHours: 3, bedtimeTime: "22:00",
       snackRule: { ...DEFAULT_SNACK_RULE, doctorConfirmed: true },
     }, {
-      entryIso: tehran("15:05"), glucoseContextOnly: true,
+      entryIso: tehran("15:05"), glucoseContextOnly: false,
       lastRapid: { units: 6, atIso: tehran("12:59") },
     });
-    expect(dose.suggestedUnits).toBe(0);
-    expect(dose.correction).toBe(0);
-    expect(dose.formulaUnits).toBe(0);
-    expect(dose.outcome).toBe("no_separate");
+    expect(dose.correction).toBeGreaterThan(0);
+    expect(dose.suggestedUnits).toBe(1);
+    expect(dose.outcome).toBe("normal");
   });
 });
 

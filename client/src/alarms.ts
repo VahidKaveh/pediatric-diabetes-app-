@@ -47,6 +47,7 @@ export const DEFAULT_ALARMS: AlarmSettings = {
 };
 
 export interface AlarmEntryLite {
+  readings?: { glucose: number; at: string }[];
   id?: number | string;
   clientMutationId?: string | null;
   kind: string; status: string; occurredAt: string; label?: string;
@@ -112,10 +113,16 @@ export function checkAlarms(input: {
      one fingerstick serves both purposes, never two sticks minutes
      apart. The meal's own pre-meal glucose cannot clear its own
      check (same entry key, and it is hours before due). */
-  const readings = entries
-    .filter((e) => (e.kind === "glucose" || e.kind === "meal")
-      && typeof e.glucose === "number" && e.glucoseContextOnly !== true)
-    .map((e) => ({ at: new Date(e.occurredAt).getTime(), key: entryKey(e) }));
+  const readings = [
+    ...entries
+      .filter((e) => (e.kind === "glucose" || e.kind === "meal")
+        && typeof e.glucose === "number" && e.glucoseContextOnly !== true)
+      .map((e) => ({ at: new Date(e.occurredAt).getTime(), key: entryKey(e) })),
+    /* Hypo-event readings clear checks too (final recheck included). */
+    ...entries.flatMap((e) => (e.readings ?? []).map((r) => ({
+      at: new Date(r.at).getTime(), key: entryKey(e),
+    }))),
+  ];
   const checkedAfter = (mealKey: string, fromMs: number) =>
     readings.some((r) => r.key !== mealKey && r.at >= fromMs);
 
@@ -184,25 +191,25 @@ export function checkAlarms(input: {
         });
       }
     }
-    const lowTimes = entries
-      .filter((x) => x.kind === "glucose" && typeof x.glucose === "number"
-        && x.glucose < hypoThreshold)
-      .map((x) => new Date(x.occurredAt).getTime())
-      .filter(Number.isFinite);
-    for (const e of entries) {
-      if (e.kind !== "glucose" || typeof e.glucose !== "number"
-        || e.glucose >= hypoThreshold) continue;
+    const lowReadings = [
+      ...entries
+        .filter((x) => x.kind === "glucose" && typeof x.glucose === "number"
+          && x.glucose < hypoThreshold)
+        .map((x) => ({ ms: new Date(x.occurredAt).getTime(), key: entryKey(x) })),
+      ...entries.flatMap((x) => (x.readings ?? [])
+        .filter((r) => r.glucose < hypoThreshold)
+        .map((r) => ({ ms: new Date(r.at).getTime(), key: entryKey(x) }))),
+    ].filter((r) => Number.isFinite(r.ms));
+    for (const low of lowReadings) {
       /* Closely spaced lows are one episode: only the latest retests. */
-      const thisMs = new Date(e.occurredAt).getTime();
-      if (lowTimes.some((t) => t > thisMs && t - thisMs <= 30 * 60000)) continue;
-      const atMs = new Date(e.occurredAt).getTime();
-      if (!Number.isFinite(atMs) || atMs < now.getTime() - 180 * 60000) continue;
-      const dueMs = atMs + hypoMinutes * 60000;
-      if (checkedAfter(entryKey(e), dueMs - 5 * 60000)) continue;
+      if (lowReadings.some((t) => t.ms > low.ms && t.ms - low.ms <= 30 * 60000)) continue;
+      if (low.ms < now.getTime() - 180 * 60000) continue;
+      const dueMs = low.ms + hypoMinutes * 60000;
+      if (checkedAfter(low.key, Math.max(dueMs - 5 * 60000, low.ms + 1))) continue;
       if (input.hypoStartedAt
-        && Math.abs(new Date(input.hypoStartedAt).getTime() - atMs) < 30 * 60000) continue;
+        && Math.abs(new Date(input.hypoStartedAt).getTime() - low.ms) < 30 * 60000) continue;
       out.push({
-        id: `hypoRetest:${entryKey(e)}`, kind: "hypoRetest",
+        id: `hypoRetest:${low.key}`, kind: "hypoRetest",
         titleFa: "وقت تست دوباره افت قند است.",
         action: "hypo", dueAt: new Date(dueMs),
       });
@@ -250,9 +257,13 @@ export function checkAlarms(input: {
       && typeof e.glucose === "number" && e.glucoseContextOnly !== true)
     .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime());
   const lastReading = sortedReadings[sortedReadings.length - 1];
+  const ketoneAfterHigh = lastReading !== undefined && ketoneEntries.some(
+    (e) => new Date(e.occurredAt).getTime()
+      >= new Date(lastReading.occurredAt).getTime());
   if (lastReading && typeof lastReading.glucose === "number"
     && lastReading.glucose >= ketoneThreshold
-    && !lastReading.ketoneResult && lastReading.sickDay !== true) {
+    && !lastReading.ketoneResult && !ketoneAfterHigh
+    && lastReading.sickDay !== true) {
     const dueMs = new Date(lastReading.occurredAt).getTime() + persistence * 60000;
     if (dueMs >= now.getTime() - 12 * 3600000) {
       out.push({ id: `highRecheck:${entryKey(lastReading)}`, kind: "highRecheck",
@@ -361,7 +372,7 @@ export function upcomingAlarms(input: {
     .filter((a) => a.dueAt.getTime() > input.now.getTime())
     .map((a) => ({
       id: a.id, titleFa: a.titleFa, at: a.dueAt,
-      urgent: a.kind === "hypoRetest",
+      urgent: a.kind === "hypoRetest" || a.kind === "ketoneRecheck",
     }));
   return mergeNearbyAlarms([...daily, ...checks]);
 }
@@ -396,10 +407,17 @@ export function dueAlarms(input: {
     const [y = 2026, m = 1, d = 1] = today.split("-").map(Number);
     return new Date(Date.UTC(y, m - 1, d, 0, minutes - 210));
   };
-  const glucoseAfter = (minutes: number, grace = 30) => entries.some((e) =>
-    (e.kind === "glucose" || (e.kind === "meal" && typeof e.glucose === "number"))
-    && tehranDay(new Date(e.occurredAt)) === today
-    && tehranMinutes(new Date(e.occurredAt)) >= minutes - grace);
+  /* D5: elapsed-based so a 23:30 slot still works at 00:10 and a
+     reading just after midnight clears yesterday's slot. */
+  const glucoseAfter = (minutes: number, grace = 30) => {
+    const elapsed = (nowMin - minutes + 1440) % 1440;
+    const fromMs = now.getTime() - (elapsed + grace) * 60000;
+    return entries.some((e) =>
+      ((e.kind === "glucose" || (e.kind === "meal" && typeof e.glucose === "number"))
+        && e.glucoseContextOnly !== true
+        && new Date(e.occurredAt).getTime() >= fromMs)
+      || (e.readings ?? []).some((r) => new Date(r.at).getTime() >= fromMs));
+  };
 
   const slots: [string, AlarmSlot, string, string][] = [
     ["fasting", alarms.fasting, "وقت تست قند ناشتاست.", "glucose:ناشتا / قبل صبحانه"],
@@ -413,21 +431,20 @@ export function dueAlarms(input: {
     if (!slot.enabled) continue;
     if (id === "night" && input.nightCheckEnabled === false) continue;
     const t = toMin(slot.time);
-    // Night slot wraps past midnight: due in the small hours only.
-    const inWindow = id === "night"
-      ? nowMin >= t && nowMin < t + 180
-      : nowMin >= t && nowMin < t + 240;
+    const elapsed = (nowMin - t + 1440) % 1440;
+    const inWindow = elapsed < (id === "night" ? 180 : 240);
     if (inWindow && !glucoseAfter(t, id === "night" ? 60 : 30)) {
       push(id, title, action, slotAt(t));
     }
   }
 
-  if (alarms.basal.enabled && nowMin >= toMin(input.basalTime)
-    && !entries.some((e) => {
-      if (e.kind !== "basal" || tehranDay(new Date(e.occurredAt)) !== today) return false;
-      return tehranMinutes(new Date(e.occurredAt)) >= toMin(input.basalTime) - 240;
-    })) {
-    push("basal", "انسولین پایه هنوز ثبت نشده است.", "home", slotAt(toMin(input.basalTime)));
+  const basalElapsed = (nowMin - toMin(input.basalTime) + 1440) % 1440;
+  if (alarms.basal.enabled && basalElapsed < 720
+    && !entries.some((e) => e.kind === "basal"
+      && new Date(e.occurredAt).getTime()
+        >= now.getTime() - (basalElapsed + 240) * 60000)) {
+    push("basal", "انسولین پایه هنوز ثبت نشده است.", "home",
+      new Date(now.getTime() - basalElapsed * 60000));
   }
 
   // Staleness guard: alarms derived from entries cannot fire when
@@ -435,7 +452,7 @@ export function dueAlarms(input: {
   // last reading is itself an alarm.
   const lastReadingMs = entries
     .filter((e) => (e.kind === "glucose" || e.kind === "meal")
-      && typeof e.glucose === "number")
+      && typeof e.glucose === "number" && e.glucoseContextOnly !== true)
     .reduce((max, e) => Math.max(max, new Date(e.occurredAt).getTime()), 0);
   const staleMs = Math.max(5 * 3600000,
     input.twoHourMinutes * 60000 + 30 * 60000);
@@ -463,4 +480,24 @@ export function dueAlarms(input: {
   return [...rest, ...merged]
     .sort((a, b) => a.at.getTime() - b.at.getTime())
     .map(({ at: _at, urgent: _urgent, ...alarm }) => alarm);
+}
+
+/** D1: native repeat times for a check alarm. Repeats run from the
+ *  due time through the whole due horizon (hypo 180 min, other checks
+ *  240 min) — reopening the app late still schedules future repeats
+ *  instead of five repeats all in the past. */
+export function nativeCheckRepeatTimes(input: {
+  dueAt: Date; now: Date; repeatMinutes: number; kind: string;
+}): Date[] {
+  const horizonMin = input.kind === "hypoRetest" ? 180 : 240;
+  const step = Math.max(1, input.repeatMinutes) * 60000;
+  const out: Date[] = [];
+  for (let at = input.dueAt.getTime();
+    at <= input.dueAt.getTime() + horizonMin * 60000; at += step) {
+    if (at > input.now.getTime()) out.push(new Date(at));
+  }
+  return out;
+}
+export function nativeCheckRepeatCount(repeatMinutes: number): number {
+  return Math.floor(240 / Math.max(1, repeatMinutes)) + 1;
 }

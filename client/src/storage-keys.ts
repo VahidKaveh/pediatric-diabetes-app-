@@ -36,6 +36,7 @@ export const STORAGE_KEYS = {
   appearanceSeen: "diabetes-app-appearance-seen",
   deviceName: "diabetes-app-device-name",
   analysisSeen: "diabetes-app-analysis-seen",
+  settingsDraft: "diabetes-app-settings-draft",
 } as const;
 
 /** Backup-file identifier; restore also accepts the legacy form. */

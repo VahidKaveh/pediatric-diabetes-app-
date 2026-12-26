@@ -1,0 +1,252 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+/* Vazirmatn (Fontsource build, arabic + latin subsets, owned files in
+   client/src/assets/; copies in public/fonts/ for the APK/PWA shell). */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/vazirmatn-400.woff2") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/vazirmatn-700.woff2") format("woff2");
+  font-weight: 700; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/vazirmatn-latin-400.woff2") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/vazirmatn-latin-700.woff2") format("woff2");
+  font-weight: 700; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F;
+}
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 17px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 25px;
+  --text-lg: 17px;
+  --text-lg--line-height: 26px;
+  --text-xl: 19px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 22px;
+  --text-2xl--line-height: 31px;
+  --text-3xl: 26px;
+  --text-3xl--line-height: 35px;
+  --text-4xl: 32px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 44px;
+  --text-5xl--line-height: 50px;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #f4f8f6;
+  --surface: #ffffff;
+  --surface2: #e9f2ee;
+  --text: #17211e;
+  --dim: #42544a;
+  --border: #d7e3dd;
+  --accent: #0b6e63;
+  --accent-soft: #e0f0ea;
+  --on-accent: #ffffff;
+  --warn: #92400e;
+  --on-warn: #ffffff;
+  --on-danger: #ffffff;
+  --warn-soft: #fdf0dd;
+  --danger: #b91c1c;
+  --danger-soft: #fde8e8;
+  --radius: 18px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0d1512;
+    --surface: #16211c;
+    --surface2: #1d2c25;
+    --text: #eef5f1;
+    --dim: #b9ccc0;
+    --border: #2b3d34;
+    --accent: #2dd4bf;
+    --accent-soft: #123a33;
+    --on-accent: #042f2a;
+    --warn: #fbbf24;
+    --on-warn: #451a03;
+    --on-danger: #450a0a;
+    --warn-soft: #3a2c10;
+    --danger: #f87171;
+    --danger-soft: #3d1515;
+  }
+}
+
+.night {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --surface: #131e33;
+  --surface2: #1a2947;
+  --text: #e8eefc;
+  --dim: #9db1d6;
+  --border: #26365c;
+  --accent: #7dd3fc;
+  --accent-soft: #16304a;
+  --on-accent: #082f49;
+  --warn: #fcd34d;
+  --on-warn: #451a03;
+  --on-danger: #450a0a;
+  --warn-soft: #453410;
+  --danger: #fca5a5;
+  --danger-soft: #4a1a1a;
+}
+
+@layer base {
+  html { direction: rtl; }
+  body {
+    font-family: "Vazirmatn", Tahoma, system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    /* App UI, not a document: long-press / select-all must not paint the
+       whole screen as one selected block (on the phone that rendered as
+       a big white frame hiding the page). Text stays selectable inside
+       fields, where select-all is actually wanted. */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Every editable field, not only numeric ones: native selection
+     must not start anywhere in this app (settings text, time/date,
+     search, notes, pairing). Typing/deleting/caret are unaffected;
+     keyboard clipboard paste still works. The Android Activity
+     additionally refuses the selection action mode natively. */
+  input, textarea, select, [contenteditable="true"] {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+    -webkit-touch-callout: none;
+  }
+  /* Numeric fields: native selection is off entirely. On the family
+     phone select-all inside a settings number painted an opaque white
+     frame over the whole page (still on 1.7.0, after the native
+     textColorHighlight fix), so the selection must never start.
+     Typing, deleting and caret placement are unaffected; paste is
+     handled in numeric-input.tsx. The settings screen opts its other
+     fields in with .no-native-selection for the same reason. */
+  input.numeric-no-select,
+  .no-native-selection input,
+  .no-native-selection textarea {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+    -webkit-touch-callout: none;
+  }
+  input.numeric-no-select::selection,
+  .no-native-selection input::selection,
+  .no-native-selection textarea::selection {
+    background: transparent;
+    color: inherit;
+  }
+  /* Explicit selection colours in both themes: the WebView default
+     rendered selected text as an opaque white box on the dark page. */
+  /* Translucent selection highlight: a solid block hid the digits
+     under it (and in the Android WebView the native highlight painted
+     an opaque white frame over the whole field — the native theme in
+     android/.../values/colors.xml now paints the same translucent
+     teal). Text stays readable while selected; copy/paste untouched. */
+  ::selection {
+    background: rgba(11, 110, 99, 0.32);
+    color: inherit;
+  }
+  ::-moz-selection {
+    background: rgba(11, 110, 99, 0.32);
+    color: inherit;
+  }
+  @media (prefers-color-scheme: dark) {
+    ::selection { background: rgba(45, 212, 191, 0.38); }
+    ::-moz-selection { background: rgba(45, 212, 191, 0.38); }
+  }
+  .night ::selection { background: rgba(125, 211, 252, 0.38); }
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 3rem;
+  }
+  input, select, textarea { font: inherit; }
+  /* Native date/time/select fields rendered white-on-white on the
+     family phone (19:27 report): pin text/background to the theme in
+     BOTH modes, including the WebView shadow parts, and keep the
+     picker icon visible. color-scheme above follows the same mode so
+     the native picker popup matches too. */
+  input:not([type="checkbox"], [type="radio"]), select, textarea {
+    color: var(--text);
+    background-color: var(--surface);
+    caret-color: var(--accent);
+  }
+  input[type="date"], input[type="time"], select {
+    min-height: 3.5rem;
+    font-weight: 700;
+  }
+  input[type="date"]::-webkit-datetime-edit,
+  input[type="time"]::-webkit-datetime-edit,
+  input[type="date"]::-webkit-datetime-edit-fields-wrapper,
+  input[type="time"]::-webkit-datetime-edit-fields-wrapper,
+  input[type="date"]::-webkit-datetime-edit-text,
+  input[type="time"]::-webkit-datetime-edit-text,
+  input[type="date"]::-webkit-datetime-edit-month-field,
+  input[type="date"]::-webkit-datetime-edit-day-field,
+  input[type="date"]::-webkit-datetime-edit-year-field,
+  input[type="time"]::-webkit-datetime-edit-hour-field,
+  input[type="time"]::-webkit-datetime-edit-minute-field {
+    color: var(--text);
+    background: transparent;
+  }
+  input::placeholder, textarea::placeholder {
+    color: var(--dim);
+    opacity: 1;
+  }
+  @media (prefers-color-scheme: dark) {
+    input[type="date"]::-webkit-calendar-picker-indicator,
+    input[type="time"]::-webkit-calendar-picker-indicator {
+      filter: invert(1);
+      opacity: 0.85;
+    }
+  }
+  .night input[type="date"]::-webkit-calendar-picker-indicator,
+  .night input[type="time"]::-webkit-calendar-picker-indicator {
+    filter: invert(1);
+    opacity: 0.85;
+  }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+  /* Focus ring hugs the field itself with soft theme colours; the
+     default sharp rectangle around label+field+hint looked like a
+     selection frame on the phone. */
+  input:focus-visible, textarea:focus-visible, select:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  button:focus-visible, summary:focus-visible, a:focus-visible {
+    outline: 3px solid var(--accent-soft);
+    outline-offset: 2px;
+  }
+  /* The shell stylesheet outlines the whole <label> when its input is
+     focused — a sharp rectangle around label+field+hint that read as a
+     selection frame. The field's own soft ring above replaces it. */
+  label:has(> input:focus-visible), label[data-hatch-focus-visible="1"] {
+    outline: none;
+  }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}

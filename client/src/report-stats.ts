@@ -92,7 +92,9 @@ export const JALALI_MONTHS = ["فروردین", "اردیبهشت", "خرداد"
   "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
 export function formatJalali(iso: string): string {
   const { jy, jm, jd } = jalaliOf(iso);
-  return `${jd} ${JALALI_MONTHS[jm - 1] ?? ""} ${jy}`;
+  const fa = (n: number) => String(n).replace(/[0-9]/g,
+    (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)] ?? d);
+  return `${fa(jd)} ${JALALI_MONTHS[jm - 1] ?? ""} ${fa(jy)}`;
 }
 /** Start-of-day instant (Tehran) for a Jalali date, or null if invalid. */
 export function jalaliDayStartIso(jy: number, jm: number, jd: number): string | null {

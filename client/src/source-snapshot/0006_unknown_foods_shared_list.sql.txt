@@ -1,0 +1,9 @@
+CREATE TABLE unknown_foods (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_key TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL UNIQUE,
+  eaten REAL NOT NULL,
+  unit_fa TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);

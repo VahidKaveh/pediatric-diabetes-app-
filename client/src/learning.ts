@@ -1048,7 +1048,8 @@ export function computeLearning(
     lateEpisodes: lateCertainEps.length, lateHighCount, tipStats,
     activityBias, illnessBias,
     correctionSensitivity: shrunkCorrection, correctionEpisodes,
-    fasting, bedtime, night, similarHigh,
+    fasting, bedtime, night,
+    similarHigh: opts.settings.enabled ? similarHigh : null,
     suggestions: opts.settings.enabled ? suggestions : [], foodPatterns,
     dataState, morningRise, hypoCount14d, basalTiming,
   };

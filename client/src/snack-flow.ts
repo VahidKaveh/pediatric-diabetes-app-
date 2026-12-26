@@ -8,9 +8,10 @@
  * The mother could not tell whether a fresh test was needed or not.
  *
  * This pure function decides the single state the UI renders:
- * - zero_carb: the food needs no insulin; the previous reading is
- *   recorded for information only and never enters the calculation.
- *   No glucose field, one save button.
+ * - zero_carb: the food needs no food insulin. A STALE previous
+ *   reading is information only and never enters the calculation;
+ *   a FRESH reading above the correction threshold still gets the
+ *   doctor-order correction (and ketone guidance).
  * - carb_needs_fresh: carb (or unknown-carb) food and the last reading
  *   is older than 30 minutes, or there is none. One message, an EMPTY
  *   glucose field, no use-the-old-one button (manager override stays
@@ -93,7 +94,9 @@ export function snackFlowMessageFa(state: SnackFlowState): string {
       return `این خوراکی انسولین غذا نمی‌خواهد، ولی قند قبلی ${faDigits(state.lastGlucose.value)} ساعت ${faTime(state.lastGlucose.measuredAtIso)} بالا بوده است؛ قند تازه بگیر تا اصلاحی حساب شود.`;
     }
     return state.lastGlucose
-      ? "این خوراکی انسولین نمی‌خواهد؛ با همان قند قبلی فقط برای اطلاع ثبت می‌شود و در محاسبه اعمال نمی‌شود."
+      ? ((state.ageMinutes ?? 999) <= GLUCOSE_FRESH_MINUTES
+        ? "این خوراکی انسولین غذا نمی‌خواهد؛ قند تازه اگر بالای مرز باشد اصلاحی دستور پزشک حساب می‌شود."
+        : "این خوراکی انسولین نمی‌خواهد؛ قند قبلی کهنه فقط برای اطلاع ثبت می‌شود و در محاسبه اعمال نمی‌شود.")
       : "این خوراکی انسولین غذا نمی‌خواهد؛ قند الان را بنویس تا اگر بالا بود اصلاحی حساب شود.";
   }
   if (state.kind === "carb_needs_fresh") {
