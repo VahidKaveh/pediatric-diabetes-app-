@@ -1,0 +1,8 @@
+{
+  "description": "اپ فارسی موبایل برای ثبت قند، غذا و انسولین کودک مبتلا به دیابت نوع ۱، با بانک غذای ایرانی، محاسبه شفاف بر اساس تنظیمات پزشک، حالت افت قند و گزارش روزانه.",
+  "entry": "client/dist/index.html",
+  "name": "اپ دیابت کودک",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "diabetes-app"
+}

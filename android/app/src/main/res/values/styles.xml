@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Base application theme. textColorHighlight is defined
+         explicitly (translucent teal, see colors.xml): without it the
+         WebView text selection fell back to an opaque near-white
+         highlight that covered the whole field on select-all and hid
+         the digits under it (owner phone evidence, 1.6.0).
+         forceDarkAllowed=false stops Android's algorithmic darkening
+         from repainting the page (and its selection) behind our back;
+         the web UI owns its own light/dark/night themes. -->
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.DarkActionBar">
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:textColorHighlight">@color/textHighlight</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:textColorHighlight">@color/textHighlight</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <!-- Bright window background: before the WebView first frame (and
+             if it ever fails), the user sees the app's light background,
+             never a black window. MainActivity repaints it to match the
+             phone's day/night mode once the WebView exists. -->
+        <item name="android:windowBackground">#f4f8f6</item>
+        <item name="android:background">#f4f8f6</item>
+    </style>
+
+    <!-- Launch/splash theme: bright splash, then hand over to the
+         no-action-bar theme explicitly (postSplashScreenTheme), so the
+         splash can never stick over the WebView. -->
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="android:background">@drawable/splash</item>
+        <item name="android:windowBackground">#f4f8f6</item>
+        <item name="windowSplashScreenBackground">#f4f8f6</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:textColorHighlight">@color/textHighlight</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>
