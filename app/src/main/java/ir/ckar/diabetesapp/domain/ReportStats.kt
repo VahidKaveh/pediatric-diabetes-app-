@@ -218,11 +218,14 @@ fun rangeStats(
     } else null
     val days = max(1, round((toMs - fromMs) / 86400000.0).toInt())
 
+    /* Continuous bands: a decimal reading (69.5 / 180.5, e.g. from
+       another phone) must land in exactly one band, never vanish
+       from the counts while staying in the average. */
     val bandDefs: List<Pair<String, (Double) -> Boolean>> = listOf(
         "زیر ۵۴" to { v -> v < 54 },
-        "۵۴ تا ۶۹" to { v -> v in 54.0..69.0 },
+        "۵۴ تا ۶۹" to { v -> v >= 54 && v < 70 },
         "۷۰ تا ۱۸۰" to { v -> v in 70.0..180.0 },
-        "۱۸۱ تا ۲۵۰" to { v -> v in 181.0..250.0 },
+        "۱۸۱ تا ۲۵۰" to { v -> v > 180 && v <= 250 },
         "بالای ۲۵۰" to { v -> v > 250 },
     )
     val bandCounts = bandDefs.map { (_, f) -> values.count(f) }
@@ -341,11 +344,16 @@ fun rangeStats(
                 }
             }
             EntryKind.BASAL -> {
-                val uRaw = e.basalUnits
-                if (uRaw == null) unknownInsulinEntries += 1
-                val u = max(0.0, uRaw ?: 0.0)
-                basalUnits += u
-                d.basal += u
+                /* Only a DONE basal was injected. A missed/pending
+                   basal row carries the planned units; counting it
+                   overstates the doctor report by a full day's basal. */
+                if (e.status == "done") {
+                    val uRaw = e.basalUnits
+                    if (uRaw == null) unknownInsulinEntries += 1
+                    val u = max(0.0, uRaw ?: 0.0)
+                    basalUnits += u
+                    d.basal += u
+                }
             }
             else -> Unit
         }
@@ -572,13 +580,17 @@ fun entriesCsv(entries: List<LogEntry>): String {
         val hypoStart = hypoReadings.firstOrNull()
         val contextOnly = e.isContextOnly
         val eaten = e.deletedAtMs == null &&
-            (e.kind != EntryKind.MEAL || e.status in EATEN)
+            (e.kind != EntryKind.MEAL || e.status in EATEN) &&
+            (e.kind != EntryKind.BASAL || e.status == "done")
         val flags = mutableListOf<String>()
         if (e.kind == EntryKind.MEAL && e.status == "pending") {
             flags += "تأییدنشده (pending)؛ در مجموع‌ها نیست"
         }
         if (e.kind == EntryKind.MEAL && e.status == "not_injected") {
             flags += "تزریق‌نشده؛ در مجموع‌ها نیست"
+        }
+        if (e.kind == EntryKind.BASAL && e.status != "done") {
+            flags += "انسولین پایه زده نشده؛ در مجموع‌ها نیست"
         }
         if (contextOnly) flags += "قند قبلی (context-only)؛ تست تازه نیست"
         if (e.hasUnknownCarbs) {

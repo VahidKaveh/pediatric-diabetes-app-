@@ -165,6 +165,21 @@ class SyncProtocolPairingAndPagingTest {
         assertEquals(1, calls)
     }
 
+    @Test fun getStatePageWithoutOkFieldIsAccepted() {
+        // Live family-server shape: bare state, no ok field at all.
+        assertTrue(GetStatePager.isStatePage(mapOf(
+            "entries" to emptyList<Any?>(), "hasMoreEntries" to false,
+            "settings" to emptyMap<String, Any?>(),
+        )))
+        assertTrue(GetStatePager.isStatePage(mapOf(
+            "ok" to true, "entries" to emptyList<Any?>(),
+        )))
+        assertTrue(!GetStatePager.isStatePage(mapOf(
+            "ok" to false, "entries" to emptyList<Any?>(),
+        )))
+        assertTrue(!GetStatePager.isStatePage(mapOf("ok" to true)))
+    }
+
     @Test fun getStatePagerFollowsCursorUntilLastPage() {
         fun page(hasMore: Boolean, vararg ids: Int): Map<String, Any?> = mapOf(
             "hasMoreEntries" to hasMore,

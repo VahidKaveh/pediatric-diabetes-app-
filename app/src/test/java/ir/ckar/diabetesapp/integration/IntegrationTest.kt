@@ -1,6 +1,7 @@
 package ir.ckar.diabetesapp.integration
 
 import ir.ckar.diabetesapp.domain.DoctorDefaults
+import ir.ckar.diabetesapp.domain.FoodBank
 import ir.ckar.diabetesapp.domain.MealKey
 import ir.ckar.diabetesapp.sync.ActionOutcome
 import ir.ckar.diabetesapp.sync.MutationQueue
@@ -479,5 +480,183 @@ class IntegrationTest {
         c.saveGlucose("280", listOf("تب دارد"), "small"); settle()
         assertEquals("small", store.rows.last().payload["ketoneResult"])
         assertEquals(true, store.rows.last().payload["sickDay"])
+    }
+
+    /* ---------- food picker: paging + smart search + learning ---------- */
+
+    private fun seedMeal(
+        store: FakeStore, localId: Long, status: String,
+        foodId: String, daysAgo: Long,
+    ) {
+        store.rows += StoredEntry(
+            localId = localId, clientMutationId = "seed-$localId",
+            kind = "meal", status = status,
+            occurredAtIso = "2026-01-01T00:00:00Z",
+            occurredAtMs = clock - daysAgo * 86_400_000L,
+            payload = mapOf(
+                "meal" to "snack",
+                "items" to listOf(mapOf<String, Any?>(
+                    "name" to foodId, "foodId" to foodId,
+                    "factor" to 1.0,
+                )),
+            ),
+        )
+    }
+
+    @Test fun foodPickerPagesSixAtATimeUntilEnd() = runBlocking {
+        val c = controller()
+        c.start(); settle()
+        c.startMeal(MealKind.SNACK)
+        var meal = c.state.value.meal
+        assertEquals(6, meal.foods.size)
+        assertTrue(meal.hasMoreFoods)
+        assertTrue(meal.moreFoodsLabelFa!!.contains("نمایش بیشتر"))
+        assertEquals("barley-bread", meal.foods.first().id)
+        var previous = meal.foods.map { it.id }
+        var taps = 0
+        while (meal.hasMoreFoods) {
+            c.showMoreFoods()
+            meal = c.state.value.meal
+            taps++
+            val current = meal.foods.map { it.id }
+            assertTrue(current.size - previous.size in 1..6)
+            assertEquals(previous, current.take(previous.size))
+            assertEquals(current.size, current.toSet().size)
+            previous = current
+            assertTrue(taps < 60)
+        }
+        assertEquals(249, meal.foods.size)
+        assertNull(meal.moreFoodsLabelFa)
+        // Extra taps at the end are harmless.
+        c.showMoreFoods()
+        assertEquals(249, c.state.value.meal.foods.size)
+    }
+
+    @Test fun foodSearchExactDerivativePagingAndEmpty() = runBlocking {
+        val c = controller()
+        c.start(); settle()
+        c.startMeal(MealKind.SNACK)
+        c.searchFood("شیر")
+        var meal = c.state.value.meal
+        assertEquals(6, meal.foods.size)
+        assertEquals("milk", meal.foods.first().id)
+        assertTrue(meal.hasMoreFoods)
+        assertTrue(meal.foodCountLabelFa!!.contains("۶"))
+        while (meal.hasMoreFoods) {
+            c.showMoreFoods()
+            meal = c.state.value.meal
+        }
+        val ids = meal.foods.map { it.id }
+        assertTrue(ids.size > 12)
+        assertEquals(ids.size, ids.toSet().size)
+        assertTrue(ids.indexOf("chocolate-milk") <
+            ids.indexOf("banana-milk"))
+        // A new search starts again from the first page.
+        c.searchFood("شیرموز")
+        meal = c.state.value.meal
+        assertEquals("banana-milk", meal.foods.first().id)
+        assertTrue(meal.foods.size <= 6)
+        assertTrue(!meal.hasMoreFoods)
+        // Arabic keyboard + glued spelling find the same food.
+        c.searchFood("شيركاكائو")
+        assertEquals("chocolate-milk", c.state.value.meal.foods.first().id)
+        // Hopeless query: empty, no button.
+        c.searchFood("ززززز")
+        meal = c.state.value.meal
+        assertTrue(meal.foods.isEmpty())
+        assertTrue(!meal.hasMoreFoods)
+        // Empty query: back to frequent/seed browsing, one page.
+        c.searchFood("")
+        meal = c.state.value.meal
+        assertEquals(6, meal.foods.size)
+        assertEquals("barley-bread", meal.foods.first().id)
+        assertEquals("", meal.queryFa)
+    }
+
+    @Test fun foodCategoryBrowseAndModeSwitch() = runBlocking {
+        val c = controller()
+        c.start(); settle()
+        c.startMeal(MealKind.SNACK)
+        c.selectCategory("لبنیات")
+        var meal = c.state.value.meal
+        val dairyIds = FoodBank.ITEMS
+            .filter { it.categoryFa == "لبنیات" }.map { it.id }.toSet()
+        assertEquals(6, meal.foods.size)
+        assertTrue(meal.foods.all { it.id in dairyIds })
+        assertTrue(meal.hasMoreFoods)
+        c.showMoreFoods()
+        meal = c.state.value.meal
+        assertEquals(12, meal.foods.size)
+        assertTrue(!meal.hasMoreFoods)
+        // Typing a search looks in ALL foods; the chip resets so
+        // nothing is hidden by the earlier category.
+        c.searchFood("شیرموز")
+        meal = c.state.value.meal
+        assertNull(meal.selectedCategoryFa)
+        assertEquals("banana-milk", meal.foods.first().id)
+        // Picking a category clears the search text.
+        c.selectCategory("میوه")
+        meal = c.state.value.meal
+        assertEquals("", meal.queryFa)
+        assertEquals("میوه", meal.selectedCategoryFa)
+        assertEquals(6, meal.foods.size)
+        // «همه» back to browsing everything, first page.
+        c.selectCategory(null)
+        meal = c.state.value.meal
+        assertNull(meal.selectedCategoryFa)
+        assertEquals(6, meal.foods.size)
+        assertEquals("barley-bread", meal.foods.first().id)
+    }
+
+    @Test fun foodLearningFromHistory() = runBlocking {
+        val store = FakeStore()
+        var id = 1L
+        repeat(8) { seedMeal(store, id++, "injected", "cream-biscuit", 1) }
+        repeat(5) { seedMeal(store, id++, "injected", "egg", 1) }
+        // Pending meals were not eaten: they must not teach.
+        repeat(20) { seedMeal(store, id++, "pending", "milk", 1) }
+        val c = controller(store = store)
+        c.start(); settle()
+        c.startMeal(MealKind.SNACK)
+        var meal = c.state.value.meal
+        assertEquals(6, meal.foods.size)
+        assertEquals("cream-biscuit", meal.foods[0].id)
+        assertEquals("egg", meal.foods[1].id)
+        assertTrue(meal.foods.none { it.id == "milk" })
+        // Next بیسکویت search: the frequent pick leads.
+        c.searchFood("بیسکویت")
+        assertEquals(
+            "cream-biscuit", c.state.value.meal.foods.first().id)
+        // Exact شیر still leads its search.
+        c.searchFood("شیر")
+        assertEquals("milk", c.state.value.meal.foods.first().id)
+    }
+
+    @Test fun selectedFoodPinnedWithinPage() = runBlocking {
+        val c = controller()
+        c.start(); settle()
+        c.startMeal(MealKind.SNACK)
+        c.searchFood("شیر")
+        c.showMoreFoods(); c.showMoreFoods()
+        assertEquals(18, c.state.value.meal.foods.size)
+        c.changeQuantity("banana-milk", 1.0)
+        var meal = c.state.value.meal
+        assertEquals(18, meal.foods.size)
+        assertEquals("banana-milk", meal.foods.first().id)
+        // Searching elsewhere hides the row but keeps the pick.
+        c.searchFood("نان")
+        meal = c.state.value.meal
+        assertEquals(6, meal.foods.size)
+        assertTrue(meal.foods.none { it.id == "banana-milk" })
+        assertTrue(meal.selectedSummaryFa!!.contains("شیرموز"))
+        // Clearing the search pins the pick on the first page.
+        c.searchFood("")
+        meal = c.state.value.meal
+        assertEquals(6, meal.foods.size)
+        assertEquals("banana-milk", meal.foods.first().id)
+        // Unpicking restores the usual first page.
+        c.changeQuantity("banana-milk", 0.0)
+        assertEquals(
+            "barley-bread", c.state.value.meal.foods.first().id)
     }
 }

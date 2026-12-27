@@ -80,6 +80,10 @@ fun checkAlarms(
     ketonePersistenceMinutes: Int =
         DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
 ): List<CheckAlarm> {
+    /* Deleted / unverified / queue-failed rows drive nothing: a
+       deleted meal must not create its two-hour alarm (header
+       contract) and a deleted reading must not clear one. */
+    val entries = entries.filter { it.trusted && it.deletedAtMs == null }
     val out = mutableListOf<CheckAlarm>()
     /* Every REAL fingerstick: top-level glucose/meal readings (never
        context-only) plus hypo-event readings. Future stamps clear
@@ -425,6 +429,9 @@ fun dueAlarms(
     ketonePersistenceMinutes: Int =
         DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
 ): List<DueAlarm> {
+    /* Same contract as checkAlarms: deleted/unverified rows neither
+       clear a due slot/basal nor count as the last reading. */
+    val entries = entries.filter { it.trusted && it.deletedAtMs == null }
     val nowMin = tehranMinutesOfDay(nowMs)
     data class Pending(
         val id: String, val titleFa: String, val action: String,

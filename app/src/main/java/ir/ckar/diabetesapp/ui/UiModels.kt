@@ -73,7 +73,16 @@ data class MealUiState(
     val meal: MealKind = MealKind.SNACK,
     val categoriesFa: List<String> = emptyList(),
     val selectedCategoryFa: String? = null,
+    /** Search text as the controller holds it (single truth: picking
+     *  a category or adding a food clears the field too). */
+    val queryFa: String = "",
+    /** One page only (6 foods); «نمایش بیشتر» reveals the next. */
     val foods: List<FoodUiItem> = emptyList(),
+    val hasMoreFoods: Boolean = false,
+    /** e.g. «نمایش بیشتر (۲۰ خوراکی دیگر)» when hasMoreFoods. */
+    val moreFoodsLabelFa: String? = null,
+    /** e.g. «از ۲۶ خوراکی، ۶ تا اینجاست» while searching/filtering. */
+    val foodCountLabelFa: String? = null,
     val selectedSummaryFa: String? = null,
     val canContinue: Boolean = false,
     val errorFa: String? = null,

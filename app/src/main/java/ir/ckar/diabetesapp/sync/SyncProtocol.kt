@@ -332,6 +332,16 @@ class SyncClient(
  * pull must loop until [nextPageArgs] returns null.
  */
 object GetStatePager {
+    /**
+     * The family server's getState answer is the bare state object and
+     * carries NO ok field (verified live 2026-12-27: entries/settings/
+     * hasMoreEntries, ok absent). Requiring ok=true rejected every
+     * successful pull after pairing. Accept a page when it is not an
+     * explicit ok=false and it carries the entries list.
+     */
+    fun isStatePage(page: Map<String, Any?>): Boolean =
+        page["ok"] != false && page.list("entries") != null
+
     const val PAGE_SIZE = 1000
     /** Hard stop so a misbehaving server cannot loop the pull forever. */
     const val MAX_PAGES = 50

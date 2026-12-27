@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -59,6 +60,9 @@ class BottomBarInsetsTest {
         val pair = composeRule.onNodeWithText("این گوشی را جفت کن")
         val back = composeRule.onNodeWithText("برگرد")
         pair.assertIsDisplayed()
+        // Pair button must not look dead-grey with empty fields: it
+        // stays enabled and explains what is missing on tap.
+        pair.assertIsEnabled()
         back.assertIsDisplayed()
         val rootBottom = composeRule.onRoot().getBoundsInRoot().bottom
         assertTrue("pair button cut off", pair.getBoundsInRoot().bottom <= rootBottom)
@@ -68,6 +72,9 @@ class BottomBarInsetsTest {
         composeRule.onRoot().captureRoboImage(
             File(out, "32-pairing-small-large-font.png")
         )
+        pair.performClick()
+        composeRule.onNodeWithText("اول آدرس سرور خانواده را بنویس.")
+            .assertIsDisplayed()
         back.performClick()
         assertTrue(backClicked)
     }

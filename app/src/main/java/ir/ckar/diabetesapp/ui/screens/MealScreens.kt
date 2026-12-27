@@ -62,8 +62,8 @@ fun MealFoodScreen(
     onAddCustomFood: (String, String, String, String, Boolean, Boolean) -> Unit =
         { _, _, _, _, _, _ -> },
     onContextChange: (Boolean, Boolean) -> Unit = { _, _ -> },
+    onShowMore: () -> Unit = {},
 ) {
-    var query by remember { mutableStateOf("") }
     var showCustom by remember { mutableStateOf(false) }
     var customName by remember { mutableStateOf("") }
     var customCarbs by remember { mutableStateOf("") }
@@ -94,8 +94,8 @@ fun MealFoodScreen(
             "اول خوراکی را انتخاب کن.",
         )
         OutlinedTextField(
-            value = query,
-            onValueChange = { query = it; onSearch(it) },
+            value = state.queryFa,
+            onValueChange = onSearch,
             label = { Text("جست‌وجوی خوراکی") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
@@ -120,9 +120,28 @@ fun MealFoodScreen(
         }
         state.errorFa?.let { InfoCard(it, Tone.DANGER) }
         if (state.foods.isEmpty()) {
-            InfoCard("خوراکی پیدا نشد. اسمش را ساده‌تر بنویس یا از دسته‌ها انتخاب کن.", Tone.PLAIN)
+            InfoCard(
+                if (state.queryFa.isNotBlank()) {
+                    "خوراکی پیدا نشد. اسمش را ساده‌تر بنویس یا از دسته‌ها انتخاب کن."
+                } else {
+                    "در این دسته هنوز خوراکی نیست."
+                },
+                Tone.PLAIN,
+            )
+        }
+        state.foodCountLabelFa?.let {
+            Text(
+                it, style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         state.foods.forEach { food -> FoodRow(food, onQuantityChange) }
+        if (state.hasMoreFoods) {
+            SecondaryButton(
+                state.moreFoodsLabelFa ?: "نمایش بیشتر",
+                iconRes = R.drawable.ic_chevron_down,
+            ) { onShowMore() }
+        }
         state.selectedSummaryFa?.let { InfoCard(it, Tone.ACCENT, titleFa = "انتخاب تو") }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = state.illness,

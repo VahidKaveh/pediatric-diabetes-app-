@@ -40,6 +40,11 @@ import ir.ckar.diabetesapp.domain.lastMeasuredReading
 import ir.ckar.diabetesapp.domain.learningDoseInput
 import ir.ckar.diabetesapp.domain.parseDecimalInput
 import ir.ckar.diabetesapp.domain.rangeStats
+import ir.ckar.diabetesapp.domain.FOOD_PAGE_SIZE
+import ir.ckar.diabetesapp.domain.browseFoods
+import ir.ckar.diabetesapp.domain.foodUsageStats
+import ir.ckar.diabetesapp.domain.nextShowCount
+import ir.ckar.diabetesapp.domain.paginateFoods
 import ir.ckar.diabetesapp.domain.searchFoods
 import ir.ckar.diabetesapp.domain.selectedEffectiveFoodUnits
 import ir.ckar.diabetesapp.domain.snackFlowMessageFa
@@ -141,6 +146,10 @@ class AppController(
     private var mealKind: MealKind = MealKind.SNACK
     private var foodQuery = ""
     private var foodCategory: String? = null
+    /* One page of foods at a time; «نمایش بیشتر» adds a page. Any
+     * new search/category starts again from the first page. */
+    private var foodShowCount = FOOD_PAGE_SIZE
+    private var foodTotalCount = 0
     private val quantities = LinkedHashMap<String, Double>()
     private var customFoodItems: List<FoodItem> = emptyList()
     private val unknownFoodIds = LinkedHashSet<String>()
@@ -827,6 +836,7 @@ class AppController(
             unknownFoodIds += item.id
             quantities[item.id] = eatenUnknown
             foodQuery = ""; foodCategory = null
+            foodShowCount = FOOD_PAGE_SIZE
             refreshAll()
             return
         }
@@ -873,28 +883,43 @@ class AppController(
                 scope.launch { syncNowInternal(pull = false) }
             }
             foodQuery = ""; foodCategory = "خوراکی‌های من"
+            foodShowCount = FOOD_PAGE_SIZE
             refreshAll()
         }
     }
 
     private fun mealUiState(): MealUiState {
         val all = allFoodItems()
-        val base = when {
-            foodQuery.isNotBlank() -> searchFoods(all, foodQuery)
-            foodCategory != null ->
-                all.filter { it.categoryFa == foodCategory }
-            else -> all
+        /* Learning: foods she actually picked before rank higher
+         * inside their match class / at the top of browsing. */
+        val usage = foodUsageStats(logEntries())
+        val searching = foodQuery.isNotBlank()
+        val base = if (searching) {
+            searchFoods(all, foodQuery, usage, now())
+        } else {
+            browseFoods(all, foodCategory, usage)
         }
         val selectedIds = quantities.filterValues { it > 0 }.keys
-        val visible = (base.filter { it.id in selectedIds } +
-            base.filter { it.id !in selectedIds }).take(30)
+        val page = paginateFoods(base, foodShowCount, selectedIds)
+        foodTotalCount = page.totalCount
         val sel = selectedFoods()
         val totals = selectedEffectiveFoodUnits(sel)
         return MealUiState(
             meal = mealKind,
             categoriesFa = listOf("خوراکی‌های من") + FoodBank.CATEGORIES_FA,
             selectedCategoryFa = foodCategory,
-            foods = visible.map { food ->
+            queryFa = foodQuery,
+            hasMoreFoods = page.hasMore,
+            moreFoodsLabelFa = if (page.hasMore) {
+                "نمایش بیشتر (${faNum(page.remainingCount)} خوراکی دیگر)"
+            } else null,
+            foodCountLabelFa = if ((searching || foodCategory != null) &&
+                page.totalCount > 0
+            ) {
+                "از ${faNum(page.totalCount)} خوراکی، " +
+                    "${faNum(page.visible.size)} تا اینجاست"
+            } else null,
+            foods = page.visible.map { food ->
                 FoodUiItem(
                     id = food.id, nameFa = food.nameFa,
                     portionFa = food.referenceLabelFa,
@@ -1402,6 +1427,7 @@ class AppController(
         }
         mealKind = kind
         quantities.clear(); unknownFoodIds.clear(); foodQuery = ""; foodCategory = null
+        foodShowCount = FOOD_PAGE_SIZE
         mealIllness = false; mealActivity = false; warningsAck = false
         decisionEntryId = null
         update {
@@ -1409,9 +1435,25 @@ class AppController(
         }
         refreshAll()
     }
-    fun searchFood(query: String) { foodQuery = query; refreshAll() }
+    fun searchFood(query: String) {
+        /* One mode at a time, always truthful on screen: typing a
+         * search looks in ALL foods (chip back to «همه»), so a food
+         * is never hidden by a category picked earlier. */
+        if (query.isNotBlank()) foodCategory = null
+        if (query != foodQuery) foodShowCount = FOOD_PAGE_SIZE
+        foodQuery = query
+        refreshAll()
+    }
     fun selectCategory(category: String?) {
-        foodCategory = category; refreshAll()
+        foodCategory = category
+        foodQuery = ""
+        foodShowCount = FOOD_PAGE_SIZE
+        refreshAll()
+    }
+    /** «نمایش بیشتر»: reveal the next page, until the end. */
+    fun showMoreFoods() {
+        foodShowCount = nextShowCount(foodShowCount, foodTotalCount)
+        refreshAll()
     }
     fun changeQuantity(foodId: String, quantity: Double) {
         if (quantity <= 0) quantities.remove(foodId)
@@ -2220,6 +2262,7 @@ class AppController(
                 fixedCoefficient = coeff,
                 dose = settings.dose.copy(
                     coefficients = MealKey.entries.associateWith { coeff },
+                    correctionCoefficient = coeff,
                     threshold = thresh, basalUnits = basal,
                     basalTime = time,
                 ),
@@ -2587,7 +2630,7 @@ class AppController(
                 incompleteFa = "دفتر کامل از سرور نیامد؛ همگام‌سازی کامل نشد. دوباره تلاش کن."
                 break
             }
-            if (outcome.result["ok"] != true) {
+            if (!ir.ckar.diabetesapp.sync.GetStatePager.isStatePage(outcome.result)) {
                 if (firstPage == null) {
                     return PullResult(false, errorFa =
                         outcome.result.str("message")

@@ -33,6 +33,7 @@
             android:name=".platform.WidgetConfigActivity"
             android:exported="true"
             android:label="@string/widget_label"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.DiabetesApp">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />

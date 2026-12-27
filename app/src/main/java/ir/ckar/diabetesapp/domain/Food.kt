@@ -1,5 +1,6 @@
 package ir.ckar.diabetesapp.domain
 
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
@@ -69,9 +70,16 @@ data class FoodItem(
         )
 }
 
-/* ---------- paging ---------- */
+/* ---------- paging ----------
+ * The picker never shows the whole bank at once: one page of
+ * [FOOD_PAGE_SIZE] foods, «نمایش بیشتر» adds one more page, until
+ * the end. Selected foods are pinned to the top INSIDE the page
+ * budget, so a chosen food is never buried and the visible count
+ * still grows by exactly one page per tap. The only exception is
+ * selecting more foods than one page holds: every selected food
+ * stays visible (its +/- must remain reachable). */
 
-const val FOOD_PAGE_SIZE = 5
+const val FOOD_PAGE_SIZE = 6
 
 fun nextShowCount(current: Int, total: Int): Int {
     val cur = if (current > 0) current else FOOD_PAGE_SIZE
@@ -79,17 +87,26 @@ fun nextShowCount(current: Int, total: Int): Int {
     return min(tot, max(FOOD_PAGE_SIZE, cur) + FOOD_PAGE_SIZE)
 }
 
-/** First [showCount] plus any selected food beyond the page, selected
- *  pinned to the top so a chosen food is never buried. */
-fun visibleFoodPage(
+data class FoodPage(
+    val visible: List<FoodItem>,
+    val totalCount: Int,
+    val hasMore: Boolean,
+    val remainingCount: Int,
+)
+
+fun paginateFoods(
     foods: List<FoodItem>, showCount: Int, selectedIds: Set<String>,
-): List<FoodItem> {
-    val page = foods.take(max(FOOD_PAGE_SIZE, showCount))
-    val inPage = page.map { it.id }.toSet()
-    val extraSelected = foods.filter { it.id in selectedIds && it.id !in inPage }
-    val selectedInPage = page.filter { it.id in selectedIds }
-    val rest = page.filter { it.id !in selectedIds }
-    return extraSelected + selectedInPage + rest
+): FoodPage {
+    val budget = max(FOOD_PAGE_SIZE, showCount)
+    val selected = foods.filter { it.id in selectedIds }
+    val rest = foods.filter { it.id !in selectedIds }
+    val visible = selected + rest.take(max(0, budget - selected.size))
+    return FoodPage(
+        visible = visible,
+        totalCount = foods.size,
+        hasMore = visible.size < foods.size,
+        remainingCount = foods.size - visible.size,
+    )
 }
 
 /* ---------- household amount ---------- */
@@ -252,7 +269,7 @@ fun selectedEffectiveFoodUnits(items: List<SelectedFood>): SelectedUnits {
 
 fun normalizeFa(s: String): String {
     val base = s
-        .replace(Regex("[يى]"), "ی").replace('ك', 'ک').replace('ة', 'ه')
+        .replace(Regex("[يىئ]"), "ی").replace('ك', 'ک').replace('ة', 'ه')
         .replace('ؤ', 'و').replace(Regex("[إأآ]"), "ا").replace('ۀ', 'ه')
         .replace(Regex("[ً-ٰٟ]"), "").replace("ـ", "")
         .replace(Regex("[‌‍]"), " ")
@@ -443,19 +460,117 @@ fun foodSearchRank(food: FoodItem, queryNorm: String): Double {
     return best
 }
 
-/** Ranked matches for a raw query, best first. */
-fun searchFoods(foods: List<FoodItem>, rawQuery: String): List<FoodItem> {
+/* ---------- learning from previous picks ----------
+ * How often each food was actually eaten (trusted meal entries
+ * that were injected or needed no insulin). Deleted entries and
+ * post-meal correction doses never teach the picker. This only
+ * reorders comparable matches; it never changes a dose. */
+
+data class FoodUsage(
+    val count: Int,
+    val lastAtMs: Long,
+    val lastFactor: Double = 1.0,
+)
+
+fun foodUsageStats(entries: List<LogEntry>): Map<String, FoodUsage> {
+    val byId = LinkedHashMap<String, FoodUsage>()
+    for (e in entries.sortedByDescending { it.occurredAtMs }) {
+        if (e.kind != EntryKind.MEAL) continue
+        /* A pending / not-injected meal was not eaten. */
+        if (e.status != "injected" && e.status != "no_insulin") continue
+        if (!e.trusted || e.deletedAtMs != null) continue
+        if (e.isPostMealCorrection) continue
+        val seenInMeal = mutableSetOf<String>()
+        for (item in e.items) {
+            val foodId = item.foodId ?: continue
+            if (foodId.isEmpty() || foodId.startsWith("unknown:")) continue
+            if (!seenInMeal.add(foodId)) continue
+            val cur = byId[foodId]
+            byId[foodId] = if (cur != null) {
+                cur.copy(count = cur.count + 1)
+            } else {
+                val factor = if (item.factor.isFinite() &&
+                    item.factor > 0
+                ) item.factor else 1.0
+                FoodUsage(1, e.occurredAtMs, factor)
+            }
+        }
+    }
+    return byId
+}
+
+/** Bounded so learning reorders comparable matches but can never
+ *  push a derivative above the exact food (see tiers below). */
+private fun usageBoost(usage: FoodUsage?, nowMs: Long): Double {
+    if (usage == null || usage.count <= 0) return 0.0
+    var boost = 0.32 * ln(1.0 + usage.count)
+    if (nowMs > 0 && usage.lastAtMs > 0) {
+        val ageDays = (nowMs - usage.lastAtMs) / 86_400_000.0
+        if (ageDays in 0.0..7.0) boost += 0.18
+        else if (ageDays in 0.0..30.0) boost += 0.09
+    }
+    return min(0.9, boost)
+}
+
+/* Match classes, best first. Learning only reorders inside one
+ * class: شیر always stays above شیر کاکائو, which stays above
+ * شیرموز, which stays above شیرینی — but the family's frequent
+ * pick rises to the top of its own class. */
+private fun searchTier(rank: Double): Int = when {
+    rank < -6 -> 0 // exact / preferred / glued-exact (شیر، شیرموز)
+    rank < 0 -> 1 // starts with the query as a word (شیر کاکائو)
+    rank < 3 -> 2 // glued derivative (شیرموز for شیر)
+    else -> 3 // word elsewhere / derivative suffix (شیرینی) / category
+}
+
+/** Ranked matches for a raw query, best first: exact match, then
+ *  derivatives, frequent previous picks higher inside each class. */
+fun searchFoods(
+    foods: List<FoodItem>,
+    rawQuery: String,
+    usage: Map<String, FoodUsage> = emptyMap(),
+    nowMs: Long = 0,
+): List<FoodItem> {
     val q = normalizeFa(rawQuery)
     if (q.isEmpty()) return emptyList()
     return foods
         .map { it to foodSearchRank(it, q) }
         .filter { it.second.isFinite() }
         .sortedWith(
-            compareBy<Pair<FoodItem, Double>> { it.second }
+            compareBy<Pair<FoodItem, Double>> { searchTier(it.second) }
+                .thenBy {
+                    it.second - usageBoost(usage[it.first.id], nowMs)
+                }
+                .thenByDescending { usage[it.first.id]?.count ?: 0 }
+                .thenByDescending { usage[it.first.id]?.lastAtMs ?: 0L }
                 .thenBy { it.first.nameFa.length }
                 .thenBy { it.first.nameFa },
         )
         .map { it.first }
+}
+
+/** Empty-query browsing (all foods or one category): frequent
+ *  previous picks first, then the family's usual seeds, then
+ *  bank order. The first page is what she actually eats. */
+fun browseFoods(
+    foods: List<FoodItem>,
+    categoryFa: String?,
+    usage: Map<String, FoodUsage> = emptyMap(),
+): List<FoodItem> {
+    val pool = if (categoryFa == null) foods
+    else foods.filter { it.categoryFa == categoryFa }
+    val seedRank = FREQUENT_SEED_IDS.withIndex()
+        .associate { it.value to it.index }
+    return pool.withIndex()
+        .sortedWith(
+            compareByDescending<IndexedValue<FoodItem>> {
+                usage[it.value.id]?.count ?: 0
+            }
+                .thenByDescending { usage[it.value.id]?.lastAtMs ?: 0L }
+                .thenBy { seedRank[it.value.id] ?: Int.MAX_VALUE }
+                .thenBy { it.index },
+        )
+        .map { it.value }
 }
 
 /* ---------- frequent foods ---------- */
@@ -470,34 +585,15 @@ val FREQUENT_SEED_IDS = listOf(
     "cucumber", "mixed-nuts", "egg", "plain-cheese",
 )
 
-fun frequentFoods(entries: List<LogEntry>, limit: Int = 8): List<FrequentFood> {
-    val byId = LinkedHashMap<String, FrequentFood>()
-    val sorted = entries.sortedByDescending { it.occurredAtMs }
-    for (e in sorted) {
-        if (e.kind != EntryKind.MEAL) continue
-        /* A pending / not-injected meal was not eaten. */
-        if (e.status != "injected" && e.status != "no_insulin") continue
-        if (!e.trusted) continue
-        val seenInMeal = mutableSetOf<String>()
-        for (item in e.items) {
-            val foodId = item.foodId ?: continue
-            if (foodId.isEmpty() || foodId.startsWith("unknown:")) continue
-            if (!seenInMeal.add(foodId)) continue
-            val factor = if (item.factor.isFinite() && item.factor > 0) {
-                item.factor
-            } else 1.0
-            val cur = byId[foodId]
-            byId[foodId] = if (cur != null) {
-                cur.copy(count = cur.count + 1)
-            } else {
-                FrequentFood(foodId, factor, 1, e.occurredAtMs)
-            }
-        }
-    }
-    val ranked = byId.values.sortedWith(
-        compareByDescending<FrequentFood> { it.count }
-            .thenByDescending { it.lastAtMs },
-    )
+fun frequentFoods(
+    entries: List<LogEntry>, limit: Int = FOOD_PAGE_SIZE,
+): List<FrequentFood> {
+    val ranked = foodUsageStats(entries)
+        .map { (id, u) -> FrequentFood(id, u.lastFactor, u.count, u.lastAtMs) }
+        .sortedWith(
+            compareByDescending<FrequentFood> { it.count }
+                .thenByDescending { it.lastAtMs },
+        )
     val out = ranked.take(limit).toMutableList()
     for (id in FREQUENT_SEED_IDS) {
         if (out.size >= limit) break
@@ -541,7 +637,7 @@ fun fillingSnackSuggestions(
     nowMinutes: Int,
     bedtimeTime: String = DoctorDefaults.BEDTIME_TIME,
     basisFa: String = "",
-    limit: Int = 8,
+    limit: Int = FOOD_PAGE_SIZE,
 ): SnackSuggestions {
     if (glucose != null && glucose < hypoThreshold) {
         return SnackSuggestions(

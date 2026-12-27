@@ -41,6 +41,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             saveGlucose = c::saveGlucose,
             searchFood = c::searchFood,
             selectCategory = c::selectCategory,
+            showMoreFoods = c::showMoreFoods,
             changeQuantity = c::changeQuantity,
             addCustomFood = c::addCustomFood,
             mealContinue = c::mealContinue,

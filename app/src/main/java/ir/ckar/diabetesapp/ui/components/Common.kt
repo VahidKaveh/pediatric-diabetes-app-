@@ -11,9 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,31 +70,33 @@ fun Page(
     consumeNavigationBarInsets: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier.fillMaxSize().then(
+            if (consumeNavigationBarInsets) Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+            else Modifier
+        )
+    ) {
         Column(
             modifier = Modifier
                 .weight(1f)
+
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) { content() }
         if (bottomBar != null) {
-            // Edge-to-edge (targetSdk 35): without consuming the
-            // navigation-bar + IME insets here, the sticky bar slides
-            // under the translucent system/keyboard layer at the bottom
-            // of the phone and its buttons look glassy and cannot be
-            // tapped (real-phone defect 2026-12-27, test4). The bar is
-            // opaque and always sits fully above both insets.
+            // adjustResize already shrinks the activity window above
+            // the keyboard. Adding IME padding here counted the
+            // keyboard twice: content stuck to the top and a keyboard-
+            // sized blank area remained under the buttons (real-phone
+            // defect 2026-12-27, test7). Only the navigation bar is
+            // padded, and only outside the app Scaffold.
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 3.dp,
                 shadowElevation = 8.dp,
-                modifier = Modifier.windowInsetsPadding(
-                    if (consumeNavigationBarInsets)
-                        WindowInsets.navigationBars.union(WindowInsets.ime)
-                    else WindowInsets.ime
-                ),
+modifier = Modifier,
             ) {
                 Column {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))

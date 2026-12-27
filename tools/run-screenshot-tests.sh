@@ -9,7 +9,8 @@ TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$HOME/workspace/tools/android-toolchain}"
 if [ ! -x "$TOOLCHAIN_DIR/jdk/bin/java" ]; then
   exec ./gradlew --no-daemon :app:testDebugUnitTest \
     --tests "ir.ckar.diabetesapp.ScreenshotTest" \
-    --tests "ir.ckar.diabetesapp.ui.AccordionUiTest"
+    --tests "ir.ckar.diabetesapp.ui.AccordionUiTest" \
+    --tests "ir.ckar.diabetesapp.ui.FoodPickerUiTest"
 fi
 ./build.sh :app:compileDebugUnitTestKotlin \
   :app:packageDebugUnitTestForUnitTest --console=plain
@@ -109,6 +110,7 @@ cd app
   org.junit.runner.JUnitCore \
   ir.ckar.diabetesapp.ui.AccordionUiTest \
   ir.ckar.diabetesapp.ui.BottomBarInsetsTest \
+  ir.ckar.diabetesapp.ui.FoodPickerUiTest \
   ir.ckar.diabetesapp.ScreenshotTest
 echo "screenshots: app/build/screenshots"
 ls build/screenshots

@@ -50,13 +50,13 @@ fun titrationProposals(
     val fasting = readings(entries, setOf("ناشتا / قبل صبحانه", "ناشتا", "قبل صبحانه"))
         .groupBy { dayOf(it.occurredAtMs) }.values.map { it.last() }
         .sortedBy { it.occurredAtMs }
-        .filter { nowMs - it.occurredAtMs <= 3L * 24 * 3600 * 1000 }
+        .filter { it.occurredAtMs <= nowMs && nowMs - it.occurredAtMs <= 3L * 24 * 3600 * 1000 }
     val latestFasting = fasting.lastOrNull()
     if (latestFasting != null && dayOf(latestFasting.occurredAtMs) == dayOf(nowMs) &&
         latestFasting.glucose!! < rule.targetLow &&
         dose.basalUnits > rule.basalStepUnits
     ) {
-        val key = "basal-down:${latestFasting.key}:${dayOf(latestFasting.occurredAtMs)}:${dose.basalUnits}->${dose.basalUnits - rule.basalStepUnits}"
+        val key = "basal-down:${latestFasting.key}:${dayOf(latestFasting.occurredAtMs)}"
         if (key !in rule.appliedKeys) out += TitrationProposal(
             TitrationKind.BASAL_DOWN, key, dose.basalUnits,
             dose.basalUnits - rule.basalStepUnits,
@@ -68,7 +68,7 @@ fun titrationProposals(
         if (dayOf(last.occurredAtMs) == dayOf(prev.occurredAtMs).plusDays(1) &&
             prev.glucose!! > rule.targetHigh && last.glucose!! > rule.targetHigh
         ) {
-            val key = "basal-up:${prev.key}:${last.key}:${dose.basalUnits}->${dose.basalUnits + rule.basalStepUnits}"
+            val key = "basal-up:${prev.key}:${last.key}"
             if (key !in rule.appliedKeys) out += TitrationProposal(
                 TitrationKind.BASAL_UP, key, dose.basalUnits,
                 dose.basalUnits + rule.basalStepUnits,
@@ -79,7 +79,7 @@ fun titrationProposals(
     // Two separate meals, recent evidence only: readings minutes
     // apart are one meal, months-old pairs are stale.
     val postAll = readings(entries, setOf("دو ساعت بعد غذا"))
-        .filter { nowMs - it.occurredAtMs <= 7L * 24 * 3600 * 1000 }
+        .filter { it.occurredAtMs <= nowMs && nowMs - it.occurredAtMs <= 7L * 24 * 3600 * 1000 }
     val post = mutableListOf<LogEntry>()
     for (r in postAll) {
         if (post.isEmpty() ||
@@ -93,7 +93,7 @@ fun titrationProposals(
         if (next != null && prev.glucose!! > rule.targetHigh &&
             last.glucose!! > rule.targetHigh
         ) {
-            val key = "coeff-up:${prev.key}:${last.key}:${fixedCoefficient}->$next"
+            val key = "coeff-up:${prev.key}:${last.key}"
             if (key !in rule.appliedKeys) out += TitrationProposal(
                 TitrationKind.COEFFICIENT_UP, key, fixedCoefficient, next,
                 "قند دو ساعت بعد غذا دو بار پشت سر هم بالای ${faNum(rule.targetHigh)} بوده (${faNum(prev.glucose)} و ${faNum(last.glucose)})؛ طبق دستور پزشک ضریب غذا و اصلاحی از ${faNum(fixedCoefficient, 1)} به ${faNum(next, 1)} برسد.",

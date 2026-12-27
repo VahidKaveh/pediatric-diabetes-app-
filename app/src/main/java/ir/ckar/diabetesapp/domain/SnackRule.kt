@@ -155,6 +155,7 @@ fun nextMealUnlogged(entries: List<LogEntry>, entryMs: Long): Boolean {
     return meals.any { (meal, m) ->
         m - nowMin in 1..120 && entries.none {
             it.kind == EntryKind.MEAL && it.trusted &&
+                it.deletedAtMs == null &&
                 !it.isPostMealCorrection && it.meal == meal &&
                 tehranDayKey(it.occurredAtMs) == today
         }

@@ -250,6 +250,7 @@ fun PairingScreen(
     var deviceName by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var pairingValidationFa by remember { mutableStateOf<String?>(null) }
     Page(
         bottomBar = {
             if (state.connected) {
@@ -261,10 +262,19 @@ fun PairingScreen(
             } else {
                 BigButton(
                     if (state.busy) "در حال جفت‌سازی…" else "این گوشی را جفت کن",
-                    enabled = address.isNotBlank() && deviceName.isNotBlank() &&
-                        code.isNotBlank() && !state.busy, loading = state.busy,
+                    enabled = !state.busy, loading = state.busy,
                     iconRes = R.drawable.ic_sync,
-                ) { onPair(address.trim(), alternateAddress.trim(), deviceName.trim(), code) }
+                ) {
+                    pairingValidationFa = when {
+                        address.isBlank() -> "اول آدرس سرور خانواده را بنویس."
+                        deviceName.isBlank() -> "نام این گوشی را بنویس."
+                        code.isBlank() -> "کد یک‌بارمصرف جفت‌سازی را بنویس."
+                        else -> null
+                    }
+                    if (pairingValidationFa == null) {
+                        onPair(address.trim(), alternateAddress.trim(), deviceName.trim(), code)
+                    }
+                }
             }
             SecondaryButton("برگرد", iconRes = R.drawable.ic_back) { onBack() }
         },
@@ -275,6 +285,7 @@ fun PairingScreen(
                 titleFa = "در حال همگام‌سازی…")
         }
         state.errorFa?.let { InfoCard(it, Tone.DANGER, titleFa = "همگام‌سازی نشد") }
+        pairingValidationFa?.let { InfoCard(it, Tone.WARN, titleFa = "یک چیز کم است") }
         state.messageFa?.let {
             if (!state.busy) InfoCard(it, Tone.GOOD, titleFa = "وضعیت همگام‌سازی")
         }

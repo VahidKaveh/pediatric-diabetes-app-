@@ -49,7 +49,9 @@ private val MEAL_WINDOWS = listOf(
 
 fun decideNextStep(input: NextStepInput): NextStepDecision {
     val nowMs = input.nowMs
-    val entries = input.entries
+    /* A deleted row is gone: it must not clear basal/bedtime/night,
+       create a two-hour due, or block today's meal-start card. */
+    val entries = input.entries.filter { it.deletedAtMs == null }
     val nowMin = tehranMinutesOfDay(nowMs)
     val today = tehranDayKey(nowMs)
     fun minutesOf(e: LogEntry) = tehranMinutesOfDay(e.occurredAtMs)
@@ -71,6 +73,7 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         .map { it.occurredAtMs to (it.occurredAtMs.toString() + it.kind.wire) }
     val twoHourDue = input.remindTwoHour && entries.any { e ->
         if (e.kind != EntryKind.MEAL || !e.trusted ||
+            e.deletedAtMs != null ||
             e.isPostMealCorrection) return@any false
         if (e.status !in listOf("injected", "no_insulin",
                 "not_injected")) return@any false
@@ -153,7 +156,7 @@ fun smartMealDefault(
     if (clockMeal == MealKey.SNACK) return MealKey.SNACK
     val today = tehranDayKey(nowMs)
     val logged = entries.any {
-        it.kind == EntryKind.MEAL && it.trusted &&
+        it.kind == EntryKind.MEAL && it.trusted && it.deletedAtMs == null &&
             !it.isPostMealCorrection && it.meal == clockMeal &&
             tehranDayKey(it.occurredAtMs) == today
     }
@@ -169,7 +172,8 @@ fun smartGlucoseLabel(
     val meal = entries
         .filter {
             it.kind == EntryKind.MEAL && it.status != "pending" &&
-                it.trusted && !it.isPostMealCorrection &&
+                it.trusted && it.deletedAtMs == null &&
+                !it.isPostMealCorrection &&
                 it.meal in setOf(MealKey.BREAKFAST, MealKey.LUNCH, MealKey.DINNER)
         }
         .maxByOrNull { it.occurredAtMs } ?: return clockLabel
@@ -224,6 +228,7 @@ fun decideBedtimeCheck(
        this is (same instant, carb) does not. Future meals don't. */
     val carbMealAfter = entries.any { e ->
         if (e.kind != EntryKind.MEAL || !e.trusted ||
+            e.deletedAtMs != null ||
             e.isPostMealCorrection) return@any false
         val t = e.occurredAtMs
         if (t > nowMs + 5 * 60000) return@any false
@@ -233,6 +238,7 @@ fun decideBedtimeCheck(
 
     val mergedDue = entries.any { e ->
         if (e.kind != EntryKind.MEAL || !e.trusted ||
+            e.deletedAtMs != null ||
             e.isPostMealCorrection) return@any false
         if (e.status !in listOf("injected", "no_insulin",
                 "not_injected")) return@any false

@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -103,6 +108,7 @@ class AppCallbacks(
     val saveGlucose: (String, List<String>, String?) -> Unit = { _, _, _ -> },
     val searchFood: (String) -> Unit = {},
     val selectCategory: (String?) -> Unit = {},
+    val showMoreFoods: () -> Unit = {},
     val changeQuantity: (String, Double) -> Unit = { _, _ -> },
     val addCustomFood: (String, String, String, String, Boolean, Boolean) -> Unit =
         { _, _, _, _, _, _ -> },
@@ -167,6 +173,7 @@ class AppCallbacks(
  * Home. The card can never again fill the screen and trap its
  * buttons half-visible (real-phone defect 2026-12-27).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
     // System back goes to the parent page, never exits mid-decision.
@@ -177,15 +184,21 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
     val showTabs = state.destination in setOf(
         Destination.HOME, Destination.MEAL, Destination.LOG, Destination.MORE,
     ) && !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT)
+    val imeVisible = WindowInsets.isImeVisible
     val showMigrationActions =
         state.migrationWarningFa != null && state.destination == Destination.HOME
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        // Bottom padding comes only from bottomBar; status-bar top
+        // padding is kept. Default systemBars insets left a blank
+        // strip above the keyboard when tabs hid (test7 audit).
+        contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
         bottomBar = {
-            // Same edge-to-edge guard as Page's sticky bar: migration
-            // actions and tabs must never sit under the translucent
-            // system navigation / keyboard layer.
+            // adjustResize shrinks the window above the keyboard, so
+            // IME padding must not be added again here (test7 blank
+            // area). NavigationBar pads itself; migration actions only
+            // need navigation-bar padding when tabs are hidden.
             Column(
                 Modifier.windowInsetsPadding(
                     if (showTabs) WindowInsets.ime
@@ -228,7 +241,7 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
                         }
                     }
                 }
-                if (showTabs) {
+                if (showTabs && !imeVisible) {
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                         TabItem("خانه", R.drawable.ic_home, state.destination == Destination.HOME) {
                             callbacks.navigate(Destination.HOME)
@@ -247,14 +260,20 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
             }
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             if (state.busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             state.noticeFa?.takeIf { state.destination != Destination.RESULT &&
                 !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT) }?.let { notice ->
+                val noticeIsProblem = listOf("نشد", "لغو", "نیست", "اول ", "باز نشد", "نمی‌شود")
+                    .any { notice.contains(it) }
                 Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                    InfoCard(notice, Tone.GOOD, titleFa = "انجام شد")
+                    InfoCard(
+                        notice,
+                        if (noticeIsProblem) Tone.WARN else Tone.GOOD,
+                        titleFa = if (noticeIsProblem) "توجه" else "انجام شد",
+                    )
                 }
                 Box(Modifier.padding(start = 16.dp, end = 16.dp)) {
                     SecondaryButton("فهمیدم") { callbacks.dismissNotice() }
@@ -291,6 +310,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 state.meal, callbacks.searchFood, callbacks.selectCategory,
                 callbacks.changeQuantity, callbacks.mealContinue, callbacks.back,
                 callbacks.addCustomFood, callbacks.setMealContext,
+                callbacks.showMoreFoods,
             )
             MealStep.GLUCOSE_NEED -> MealGlucoseScreen(
                 state.glucoseNeed, state.mealGlucoseErrorFa, state.busy,
