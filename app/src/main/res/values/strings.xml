@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">دفتر قند و انسولین</string>
+    <string name="widget_label">قدم بعدی</string>
+    <string name="shortcut_glucose_short">ثبت قند</string>
+    <string name="shortcut_glucose_long">ثبت قند تازه</string>
+    <string name="shortcut_meal_short">غذا</string>
+    <string name="shortcut_meal_long">غذا و میان‌وعده</string>
+    <string name="shortcut_hypo_short">افت قند</string>
+    <string name="shortcut_hypo_long">شروع حالت افت قند</string>
+</resources>

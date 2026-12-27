@@ -1,0 +1,119 @@
+package ir.example.diabetesapp.platform
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Exact alarms with a persisted registry, so BootReceiver / time-change
+ * can restore every future alarm after reboot without the data layer.
+ * The domain layer decides WHAT and WHEN; this class only delivers.
+ */
+data class ScheduledAlarm(
+    val id: String,
+    val kind: String,           // basal/twoHour/bedtime/night/hypoRetest/confirmInsulin/...
+    val triggerAtMillis: Long,
+    val titleFa: String,
+    val bodyFa: String,
+    val destination: String,    // Destination.name to open on tap
+)
+
+object AlarmScheduler {
+    private const val PREFS = "platform_alarms"
+    private const val KEY = "registry_json"
+    const val EXTRA_ID = "alarm_id"
+    const val EXTRA_KIND = "alarm_kind"
+    const val EXTRA_TITLE = "alarm_title"
+    const val EXTRA_BODY = "alarm_body"
+    const val EXTRA_DESTINATION = "destination"
+
+    fun canScheduleExact(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(AlarmManager::class.java) ?: return false
+        return am.canScheduleExactAlarms()
+    }
+
+    /** Returns true when an exact alarm was set, false on inexact fallback. */
+    fun schedule(context: Context, alarm: ScheduledAlarm): Boolean {
+        NotificationChannels.ensure(context)
+        val am = context.getSystemService(AlarmManager::class.java) ?: return false
+        val pending = pendingIntent(context, alarm)
+        val exact = if (canScheduleExact(context)) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAtMillis, pending)
+            true
+        } else {
+            // Never silently drop a medical reminder: inexact is better
+            // than nothing, and the UI permission card explains the delay.
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.triggerAtMillis, pending)
+            false
+        }
+        save(context, load(context).filter { it.id != alarm.id } + alarm)
+        return exact
+    }
+
+    fun cancel(context: Context, id: String) {
+        val am = context.getSystemService(AlarmManager::class.java)
+        val existing = load(context).firstOrNull { it.id == id }
+        if (am != null && existing != null) am.cancel(pendingIntent(context, existing))
+        save(context, load(context).filter { it.id != id })
+    }
+
+    fun cancelKind(context: Context, kind: String) {
+        load(context).filter { it.kind == kind }.forEach { cancel(context, it.id) }
+    }
+
+    /** Re-arm all future alarms (boot, app update, clock/timezone change). */
+    fun rescheduleAll(context: Context) {
+        val now = System.currentTimeMillis()
+        val future = load(context).filter { it.triggerAtMillis > now }
+        save(context, future)
+        future.forEach { schedule(context, it) }
+    }
+
+    fun scheduled(context: Context): List<ScheduledAlarm> = load(context)
+
+    private fun pendingIntent(context: Context, alarm: ScheduledAlarm): PendingIntent {
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            action = "ir.example.diabetesapp.action.ALARM"
+            putExtra(EXTRA_ID, alarm.id)
+            putExtra(EXTRA_KIND, alarm.kind)
+            putExtra(EXTRA_TITLE, alarm.titleFa)
+            putExtra(EXTRA_BODY, alarm.bodyFa)
+            putExtra(EXTRA_DESTINATION, alarm.destination)
+        }
+        return PendingIntent.getBroadcast(
+            context, alarm.id.hashCode(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun load(context: Context): List<ScheduledAlarm> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                ScheduledAlarm(
+                    id = o.getString("id"), kind = o.getString("kind"),
+                    triggerAtMillis = o.getLong("at"), titleFa = o.getString("title"),
+                    bodyFa = o.getString("body"), destination = o.getString("dest"),
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun save(context: Context, alarms: List<ScheduledAlarm>) {
+        val arr = JSONArray()
+        alarms.forEach { a ->
+            arr.put(JSONObject().apply {
+                put("id", a.id); put("kind", a.kind); put("at", a.triggerAtMillis)
+                put("title", a.titleFa); put("body", a.bodyFa); put("dest", a.destination)
+            })
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+    }
+}

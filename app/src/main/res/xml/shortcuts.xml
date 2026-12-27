@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="glucose"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_glucose_short"
+        android:shortcutLongLabel="@string/shortcut_glucose_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.example.diabetesapp"
+            android:targetClass="ir.example.diabetesapp.MainActivity">
+            <extra android:name="destination" android:value="GLUCOSE" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="meal"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_meal_short"
+        android:shortcutLongLabel="@string/shortcut_meal_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.example.diabetesapp"
+            android:targetClass="ir.example.diabetesapp.MainActivity">
+            <extra android:name="destination" android:value="MEAL" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="hypo"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_hypo_short"
+        android:shortcutLongLabel="@string/shortcut_hypo_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.example.diabetesapp"
+            android:targetClass="ir.example.diabetesapp.MainActivity">
+            <extra android:name="destination" android:value="HYPO" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
