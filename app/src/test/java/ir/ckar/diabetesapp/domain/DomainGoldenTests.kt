@@ -521,6 +521,42 @@ fun main() {
     check("smart next step is 03:00 night check",
         DueKind.NIGHT in nightStep.due)
 
+    /* test9 golden: bedtime 319 at 23:40 after a 22:28 dinner dose
+       must not leave a 00:28 two-hour alarm; next step is 03:00. */
+    val bedtimeMergeEntries = listOf(
+        LogEntry(
+            id = "b-bed", kind = EntryKind.BASAL, status = "done",
+            occurredAtMs = t("2027-01-10T11:00"), basalUnits = 10.0,
+        ),
+        meal(
+            "d-bed", t("2027-01-10T22:28"), meal = MealKey.DINNER,
+            glucose = 279.0, foodUnits = 0.0, actualUnits = 2.0,
+        ),
+        glucoseEntry("g-bed319", t("2027-01-10T23:40"), 319.0, "قبل خواب"),
+    )
+    val bedtimeMergeAlarms = upcomingAlarms(
+        t("2027-01-10T23:41"), AlarmSettings(), "11:00", 120,
+        bedtimeMergeEntries,
+    )
+    check("bedtime merge: no 00:28 two-hour alarm",
+        bedtimeMergeAlarms.none { it.id.startsWith("twoHour:") })
+    check("bedtime merge: no duplicate high recheck before 03:00",
+        bedtimeMergeAlarms.none { it.id.startsWith("highRecheck:") })
+    eq("bedtime merge: next alarm is 03:00 night check",
+        bedtimeMergeAlarms.first().atMs, t("2027-01-11T03:00"))
+    val bedtimeMergeStep = decideNextStep(
+        NextStepInput(
+            nowMs = t("2027-01-10T23:41"), entries = bedtimeMergeEntries,
+            basalTime = "11:00", bedtimeTime = "22:00",
+            twoHourMinutes = 120, nightCheckEnabled = true,
+            nextAlarms = bedtimeMergeAlarms,
+        ),
+    )
+    check("bedtime merge: nothing due at 23:41",
+        bedtimeMergeStep.due.isEmpty())
+    eq("bedtime merge: next step 03:00",
+        bedtimeMergeStep.futureAtMs, t("2027-01-11T03:00"))
+
     /* Doctor order: two hours after a main meal, glucose >150 gets a
        fresh rapid correction with the current coefficient. */
     val doctorDose = DoseSettings()

@@ -340,6 +340,10 @@ class AppController(
             nightCheckTime = settings.nightCheckTime,
             remindNight = settings.remindNight,
             nextAlarm = alarms.firstOrNull { it.atMs > nowMs },
+            nextAlarms = alarms,
+            hypoThreshold = settings.dose.hypoThreshold,
+            hypoRetestEnabled = settings.alarms.hypoRetestEnabled,
+            ketoneThreshold = settings.dose.ketoneThreshold,
         ))
         val nextUi: NextStepUi = when {
             decision.due.isNotEmpty() -> {

@@ -66,6 +66,85 @@ private data class AlarmReading(
     val glucose: Double, val entry: LogEntry,
 )
 
+/* ---------- bedtime merge (test9) ----------
+ * Once a bedtime glucose is recorded, the child is going to sleep:
+ * a post-meal two-hour check for a meal eaten BEFORE that reading,
+ * due during the sleep window, is the same wake-up twice. It merges
+ * into the bedtime reading and the next step becomes the doctor's
+ * night check (03:00) — e.g. bedtime 319 at 23:40 must not leave a
+ * 00:28 «two hours after dinner» alarm behind.
+ *
+ * Never merged away: hypo retest, ketone recheck, sick-day recheck,
+ * late fat/protein check (explicit «keep the late alarm» guidance),
+ * a pending-insulin confirmation, and any check for food eaten
+ * AFTER the bedtime reading. A high bedtime recheck merges into the
+ * night check only when that night check is enabled; with no night
+ * check in settings the high recheck stays. Illness/symptoms or a
+ * large ketone result block merging entirely. */
+
+/** Latest bedtime glucose that can anchor the merge: explicitly
+ *  labelled «قبل خواب» (early bedtime counts), or an unlabelled
+ *  evening reading at/after the bedtime slot (server-synced rows may
+ *  carry no label). Within the last 14 h, never future-stamped. */
+fun bedtimeAnchorEntry(
+    entries: List<LogEntry>, nowMs: Long, bedtimeMinutes: Int,
+): LogEntry? = entries
+    .filter { e ->
+        e.trusted && e.deletedAtMs == null &&
+            e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
+            e.glucose != null && e.glucose.isFinite() &&
+            e.occurredAtMs <= nowMs + 5 * 60000 &&
+            e.occurredAtMs >= nowMs - 14 * 3600000 &&
+            (e.label == "قبل خواب" ||
+                (bedtimeMinutes in 18 * 60..23 * 60 + 59 &&
+                    tehranMinutesOfDay(e.occurredAtMs) >=
+                    bedtimeMinutes - 30))
+    }
+    .maxByOrNull { it.occurredAtMs }
+
+/** Illness, symptoms or a large ketone result: keep every check. */
+fun bedtimeMergeBlocked(
+    anchor: LogEntry, entries: List<LogEntry>,
+): Boolean {
+    if (anchor.sickDay || anchor.symptoms.isNotEmpty() ||
+        anchor.ketoneResult == "large"
+    ) return true
+    return entries.any { e ->
+        e.trusted && e.deletedAtMs == null &&
+            e.occurredAtMs <= anchor.occurredAtMs + 5 * 60000 &&
+            ((e.sickDay || e.symptoms.isNotEmpty()) &&
+                e.occurredAtMs >= anchor.occurredAtMs - 12 * 3600000 ||
+                e.ketoneResult == "large" &&
+                e.occurredAtMs >= anchor.occurredAtMs - 4 * 3600000)
+    }
+}
+
+/** First daily slot (Tehran minutes-of-day) strictly after [fromMs]. */
+fun nextSlotAfterMs(fromMs: Long, minutesOfDay: Int): Long {
+    val at = tehranSlotMs(fromMs, minutesOfDay)
+    return if (at > fromMs) at else at + 86400000
+}
+
+/** True when a two-hour check due at [dueMs] for a meal at [mealMs]
+ *  is covered by the bedtime reading: meal before the reading, due
+ *  after it, and due no later than [boundaryMs] (the night check,
+ *  or the morning fasting slot when no night check is enabled). */
+fun twoHourMergedIntoBedtime(
+    anchor: LogEntry?, blocked: Boolean,
+    mealMs: Long, dueMs: Long, boundaryMs: Long,
+    hypoThreshold: Double, hypoRetestEnabled: Boolean,
+): Boolean {
+    if (anchor == null || blocked) return false
+    if (mealMs > anchor.occurredAtMs) return false
+    if (dueMs <= anchor.occurredAtMs || dueMs > boundaryMs) return false
+    /* A low bedtime reading with the hypo retest disabled keeps the
+       two-hour check as its safety net. */
+    if ((anchor.glucose ?: Double.MAX_VALUE) < hypoThreshold &&
+        !hypoRetestEnabled
+    ) return false
+    return true
+}
+
 /** Follow-up check alarms derived from the log itself. */
 fun checkAlarms(
     nowMs: Long,
@@ -79,11 +158,34 @@ fun checkAlarms(
     ketoneThreshold: Double = DoctorDefaults.KETONE_THRESHOLD,
     ketonePersistenceMinutes: Int =
         DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
+    nightCheckEnabled: Boolean = true,
 ): List<CheckAlarm> {
     /* Deleted / unverified / queue-failed rows drive nothing: a
        deleted meal must not create its two-hour alarm (header
        contract) and a deleted reading must not clear one. */
     val entries = entries.filter { it.trusted && it.deletedAtMs == null }
+    /* Bedtime merge anchor + sleep-window boundary (see above). */
+    val bedtimeAnchor = bedtimeAnchorEntry(
+        entries, nowMs, timeToMinutes(alarms.bedtime.time) ?: 22 * 60,
+    )
+    val bedtimeBlocked = bedtimeAnchor != null &&
+        bedtimeMergeBlocked(bedtimeAnchor, entries)
+    val nightMs = if (bedtimeAnchor != null && nightCheckEnabled &&
+        alarms.night.enabled
+    ) {
+        nextSlotAfterMs(
+            bedtimeAnchor.occurredAtMs,
+            timeToMinutes(alarms.night.time) ?: 3 * 60,
+        )
+    } else null
+    val sleepBoundaryMs = if (bedtimeAnchor == null) Long.MAX_VALUE
+    else minOf(
+        nightMs ?: Long.MAX_VALUE,
+        if (alarms.fasting.enabled) nextSlotAfterMs(
+            bedtimeAnchor.occurredAtMs,
+            timeToMinutes(alarms.fasting.time) ?: 7 * 60 + 30,
+        ) else bedtimeAnchor.occurredAtMs + 8 * 3600000,
+    )
     val out = mutableListOf<CheckAlarm>()
     /* Every REAL fingerstick: top-level glucose/meal readings (never
        context-only) plus hypo-event readings. Future stamps clear
@@ -125,6 +227,14 @@ fun checkAlarms(
             if (checkedAfter(e.key, dueMs - 30 * 60000, e.occurredAtMs)) {
                 continue
             }
+            /* Covered by the bedtime reading: no duplicate wake-up
+               between bedtime and the night check. */
+            if (twoHourMergedIntoBedtime(
+                    bedtimeAnchor, bedtimeBlocked,
+                    e.occurredAtMs, dueMs, sleepBoundaryMs,
+                    hypoThreshold, alarms.hypoRetestEnabled,
+                )
+            ) continue
             val mealFa = e.meal?.fa ?: "غذا"
             out += CheckAlarm(
                 id = "twoHour:${e.key}", kind = CheckAlarmKind.TWO_HOUR,
@@ -270,7 +380,17 @@ fun checkAlarms(
         !ketoneAfterHigh && !lastReading.entry.sickDay
     ) {
         val dueMs = lastReading.atMs + ketonePersistenceMinutes * 60000L
-        if (dueMs >= nowMs - 12 * 3600000) {
+        /* A high BEDTIME reading rechecks at the doctor's night
+           check instead of waking the family twice — only when the
+           night check is enabled and nothing blocks the merge
+           (illness/symptoms/large ketone keep this recheck, and a
+           positive ketone keeps its own ketone recheck above).
+           With no night check in settings this recheck stays. */
+        val mergedIntoNight = bedtimeAnchor != null && !bedtimeBlocked &&
+            lastReading.key == bedtimeAnchor.key &&
+            lastReading.atMs == bedtimeAnchor.occurredAtMs &&
+            nightMs != null && dueMs <= nightMs
+        if (!mergedIntoNight && dueMs >= nowMs - 12 * 3600000) {
             out += CheckAlarm(
                 id = "highRecheck:${lastReading.key}",
                 kind = CheckAlarmKind.HIGH_RECHECK,
@@ -382,13 +502,40 @@ fun upcomingAlarms(
     ketonePersistenceMinutes: Int =
         DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
 ): List<TimedAlarm> {
+    /* A bedtime/night slot already satisfied tonight (early bedtime
+       reading, early night check) moves to tomorrow instead of
+       waking the family for a check already recorded. */
+    val trusted = entries.filter { it.trusted && it.deletedAtMs == null }
+    val anchor = bedtimeAnchorEntry(
+        trusted, nowMs, timeToMinutes(alarms.bedtime.time) ?: 22 * 60,
+    )
+    val nightMin = timeToMinutes(alarms.night.time) ?: 3 * 60
     val daily = upcomingDailyAlarms(
         alarms, basalTime, nowMs, nightCheckEnabled,
-    )
+    ).map { slot ->
+        val satisfied = when (slot.id) {
+            "bedtime" -> anchor != null &&
+                slot.atMs - anchor.occurredAtMs in
+                0..(if (anchor.label == "قبل خواب") 120 else 30) *
+                60000L
+            "night" -> trusted.any { e ->
+                e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
+                    e.glucose != null &&
+                    e.occurredAtMs <= nowMs + 5 * 60000 &&
+                    slot.atMs - e.occurredAtMs in 0..180 * 60000L &&
+                    (e.label == "۳ بامداد" || e.label == "چک شب" ||
+                        kotlin.math.abs(
+                            tehranMinutesOfDay(e.occurredAtMs) - nightMin,
+                        ) <= 90)
+            }
+            else -> false
+        }
+        if (satisfied) slot.copy(atMs = slot.atMs + 86400000) else slot
+    }
     val checks = checkAlarms(
         nowMs, alarms, twoHourMinutes, entries, hypoMinutes,
         hypoThreshold, fatProtein, hypoStartedAtMs, ketoneThreshold,
-        ketonePersistenceMinutes,
+        ketonePersistenceMinutes, nightCheckEnabled,
     ).filter { it.dueAtMs > nowMs }.map {
         TimedAlarm(
             it.id, it.titleFa, it.dueAtMs,
@@ -486,7 +633,17 @@ fun dueAlarms(
         val t = timeToMinutes(slot.time) ?: continue
         val elapsed = (nowMin - t + 1440) % 1440
         val inWindow = elapsed < if (id == "night") 180 else 240
-        if (inWindow && !glucoseAfter(t, if (id == "night") 60 else 30)) {
+        /* An early labelled bedtime reading (up to 2 h before the
+           slot) already satisfies tonight's bedtime slot. */
+        val earlyBedtimeDone = id == "bedtime" && entries.any { e ->
+            e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
+                e.glucose != null && e.label == "قبل خواب" &&
+                e.occurredAtMs >= slotAt(t) - 120 * 60000 &&
+                e.occurredAtMs <= nowMs + 5 * 60000
+        }
+        if (inWindow && !earlyBedtimeDone &&
+            !glucoseAfter(t, if (id == "night") 60 else 30)
+        ) {
             push(id, title, action, slotAt(t))
         }
     }
@@ -543,7 +700,7 @@ fun dueAlarms(
     for (alarm in checkAlarms(
         nowMs, alarms, twoHourMinutes, entries, hypoMinutes,
         hypoThreshold, fatProtein, hypoStartedAtMs, ketoneThreshold,
-        ketonePersistenceMinutes,
+        ketonePersistenceMinutes, nightCheckEnabled,
     )) {
         if (alarm.dueAtMs <= nowMs) {
             push(

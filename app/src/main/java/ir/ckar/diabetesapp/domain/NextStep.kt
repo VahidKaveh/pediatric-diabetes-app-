@@ -27,6 +27,13 @@ data class NextStepInput(
     val remindBeforeMeal: Boolean = true,
     /* Earliest future alarm, already excluding a done basal. */
     val nextAlarm: TimedAlarm? = null,
+    /* Full upcoming list (preferred): merged-away alarms are skipped
+       here too, so a stale caller list can never resurrect the
+       duplicate post-meal wake-up after a bedtime reading. */
+    val nextAlarms: List<TimedAlarm> = emptyList(),
+    val hypoThreshold: Double = DoctorDefaults.HYPO_THRESHOLD,
+    val hypoRetestEnabled: Boolean = true,
+    val ketoneThreshold: Double = DoctorDefaults.KETONE_THRESHOLD,
 )
 
 enum class DueKind { BASAL, NIGHT, TWO_HOUR, BEDTIME }
@@ -65,6 +72,27 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     }
     val basalDue = input.remindBasal && !basalToday && nowMin >= basalMin
 
+    /* Bedtime merge (test9): a recorded bedtime glucose covers the
+       post-meal two-hour check of a meal eaten before it when that
+       check falls in the sleep window; the next step is then the
+       night check. See Alarms.kt for the full rule and exemptions. */
+    val bedtimeMin = timeToMinutes(input.bedtimeTime) ?: 22 * 60
+    val bedtimeAnchor = bedtimeAnchorEntry(entries, nowMs, bedtimeMin)
+    val bedtimeBlocked = bedtimeAnchor != null &&
+        bedtimeMergeBlocked(bedtimeAnchor, entries)
+    val nightBoundaryMs = if (bedtimeAnchor != null &&
+        input.nightCheckEnabled
+    ) {
+        nextSlotAfterMs(
+            bedtimeAnchor.occurredAtMs,
+            timeToMinutes(input.nightCheckTime) ?: 3 * 60,
+        )
+    } else null
+    /* Without a night check the merge still ends the duplicate
+       wake-up; a high reading keeps its own recheck alarm, which
+       the caller passes in nextAlarms. */
+    val sleepBoundaryMs = nightBoundaryMs ?: Long.MAX_VALUE
+
     val readings = entries
         .filter {
             (it.kind == EntryKind.GLUCOSE || it.kind == EntryKind.MEAL) &&
@@ -81,6 +109,13 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
             return@any false
         }
         val dueMs = e.occurredAtMs + input.twoHourMinutes * 60000L
+        /* Covered by the bedtime reading: never due again tonight. */
+        if (twoHourMergedIntoBedtime(
+                bedtimeAnchor, bedtimeBlocked,
+                e.occurredAtMs, dueMs, sleepBoundaryMs,
+                input.hypoThreshold, input.hypoRetestEnabled,
+            )
+        ) return@any false
         if (nowMs < dueMs - 20 * 60000) return@any false
         if (nowMs > dueMs + 240 * 60000) return@any false
         /* A future-stamped reading cannot cover the check. */
@@ -90,14 +125,14 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         }
     }
 
-    val bedtimeMin = timeToMinutes(input.bedtimeTime) ?: 22 * 60
     val bedtimeDone = entries.any {
         it.kind == EntryKind.GLUCOSE && it.trusted && !it.isContextOnly &&
             dayOf(it) == today &&
             it.occurredAtMs <= nowMs + 5 * 60000 &&
             ((it.label == "قبل خواب" && minutesOf(it) >= bedtimeMin - 120) ||
                 minutesOf(it) >= bedtimeMin - 30)
-    }
+    } || (bedtimeAnchor?.label == "قبل خواب" &&
+        nowMs - bedtimeAnchor.occurredAtMs <= 12 * 3600000)
     val bedtimeDue = input.remindBedtime && nowMin >= bedtimeMin &&
         !bedtimeDone
 
@@ -122,7 +157,12 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     }
 
     var mealStart: MealKey? = null
-    if (input.remindBeforeMeal) {
+    /* After tonight's bedtime reading there is no meal-start card:
+       the next step is the night check (food eaten after bedtime is
+       logged manually and drives its own two-hour check). */
+    val sleptTonight = bedtimeAnchor != null &&
+        nowMs - bedtimeAnchor.occurredAtMs in 0..6 * 3600000
+    if (input.remindBeforeMeal && !sleptTonight) {
         for ((meal, from, until) in MEAL_WINDOWS) {
             if (nowMin < from || nowMin >= until) continue
             val logged = entries.any {
@@ -138,8 +178,31 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         return NextStepDecision(due, mealStart, null, null, false)
     }
 
-    val next = input.nextAlarm
-    if (next != null && next.atMs > nowMs) {
+    val candidates = input.nextAlarms.ifEmpty {
+        listOfNotNull(input.nextAlarm)
+    }.filter { it.atMs > nowMs }.sortedBy { it.atMs }
+    val next = candidates.firstOrNull { alarm ->
+        if (bedtimeAnchor == null || bedtimeBlocked) return@firstOrNull true
+        val ids = alarm.id.split("+")
+        /* Skip alarms the bedtime reading already covers, even if a
+           caller handed us a list computed before it was recorded.
+           Urgent alarms (hypo/ketone/confirm) are never skipped. */
+        if (alarm.urgent) return@firstOrNull true
+        val mergedTwoHour = ids.any { it.startsWith("twoHour:") } &&
+            alarm.atMs > bedtimeAnchor.occurredAtMs &&
+            alarm.atMs <= sleepBoundaryMs &&
+            !((bedtimeAnchor.glucose ?: Double.MAX_VALUE) <
+                input.hypoThreshold && !input.hypoRetestEnabled)
+        val mergedHigh = ids.any { it.startsWith("highRecheck:") } &&
+            nightBoundaryMs != null && alarm.atMs <= nightBoundaryMs &&
+            (bedtimeAnchor.glucose ?: 0.0) >= input.ketoneThreshold
+        val satisfiedBedtime = ids.contains("bedtime") &&
+            alarm.atMs - bedtimeAnchor.occurredAtMs in
+            0..(if (bedtimeAnchor.label == "قبل خواب") 120 else 30) *
+            60000L
+        !mergedTwoHour && !mergedHigh && !satisfiedBedtime
+    }
+    if (next != null) {
         return NextStepDecision(
             due, null, next.titleFa, next.atMs,
             tehranDayKey(next.atMs) != today,

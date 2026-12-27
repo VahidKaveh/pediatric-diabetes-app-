@@ -53,7 +53,22 @@ fun StoredEntry.toLogEntry(): LogEntry {
         unverifiedImport = p.bool("unverifiedImport") == true || corrupt,
         queueFailed = syncState == "FAILED",
         meal = MealKey.fromWire(p.str("meal")),
-        label = p.str("label") ?: "",
+        /* Server/legacy rows may carry a machine context instead of
+           the Persian label; without this a synced bedtime reading
+           is invisible to bedtime logic. An explicit label wins. */
+        label = p.str("label")?.takeIf { it.isNotBlank() }
+            ?: when (p.str("context")) {
+                "bedtime", "beforeSleep" -> "قبل خواب"
+                "twoHoursAfterBreakfast", "twoHoursAfterLunch",
+                "twoHoursAfterDinner", "twoHoursAfterSnack",
+                "twoHoursAfterMeal" -> "دو ساعت بعد غذا"
+                "fasting", "beforeBreakfast" -> "ناشتا / قبل صبحانه"
+                "beforeLunch" -> "قبل ناهار"
+                "beforeSnack" -> "قبل میان‌وعده"
+                "beforeDinner" -> "قبل شام"
+                "night", "nightCheck", "threeAm" -> "۳ بامداد"
+                else -> ""
+            },
         glucose = p.num("glucose"),
         glucoseMeasuredAtMs = p.num("glucoseMeasuredAtMs")?.toLong()
             ?: p.str("glucoseMeasuredAt")?.let { parseIsoMs(it) },
