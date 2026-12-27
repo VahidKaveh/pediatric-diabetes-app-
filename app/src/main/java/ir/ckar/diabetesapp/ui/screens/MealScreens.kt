@@ -42,6 +42,7 @@ import ir.ckar.diabetesapp.ui.components.Page
 import ir.ckar.diabetesapp.ui.components.ScreenTitle
 import ir.ckar.diabetesapp.ui.components.SecondaryButton
 import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.components.TodayAccordion
 import ir.ckar.diabetesapp.ui.faNumber
 import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 
@@ -93,6 +94,7 @@ fun MealFoodScreen(
             if (state.meal == MealKind.SNACK) "میان‌وعده چه می‌خورد؟" else "${state.meal.labelFa} چه می‌خورد؟",
             "اول خوراکی را انتخاب کن.",
         )
+        TodayAccordion("غذاهای امروز", state.todayFoodsFa)
         OutlinedTextField(
             value = state.queryFa,
             onValueChange = onSearch,
@@ -363,6 +365,8 @@ fun DoseResultScreen(
     onRecheck: () -> Unit,
     onWarningsAck: (Boolean) -> Unit = {},
     onAskSaveNoInsulin: () -> Unit = {},
+    todayInjectionsFa: List<String> = emptyList(),
+    injectionWarningFa: String? = null,
 ) {
     var ack by remember(decision) { mutableStateOf(false) }
     var actual by remember(decision) { mutableStateOf("") }
@@ -430,6 +434,7 @@ fun DoseResultScreen(
                 InfoCard(decision.reasonFa, Tone.WARN, titleFa = "اول قند را دوباره بگیر", alwaysExpanded = true)
             }
         }
+        TodayAccordion("تزریق‌های امروز", todayInjectionsFa, injectionWarningFa)
         if (warnings.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = ack, onCheckedChange = {
@@ -465,6 +470,8 @@ fun ConfirmPendingScreen(
     warningsFa: List<String> = emptyList(),
     duplicateWarning: Boolean = false,
     onWarningsAck: (Boolean) -> Unit = {},
+    todayInjectionsFa: List<String> = emptyList(),
+    injectionWarningFa: String? = null,
 ) {
     var actual by remember(detailFa) { mutableStateOf("") }
     var duplicateReason by remember(detailFa) { mutableStateOf("") }
@@ -494,6 +501,7 @@ fun ConfirmPendingScreen(
     ) {
         ScreenTitle("انسولین را زدی؟")
         InfoCard(detailFa, Tone.WARN, alwaysExpanded = true)
+        TodayAccordion("تزریق‌های امروز", todayInjectionsFa, injectionWarningFa)
         warningsFa.forEach {
             InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
         }

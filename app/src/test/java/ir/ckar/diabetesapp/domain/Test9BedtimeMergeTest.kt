@@ -2,6 +2,7 @@ package ir.ckar.diabetesapp.domain
 
 import ir.ckar.diabetesapp.integration.StoredEntry
 import ir.ckar.diabetesapp.integration.toLogEntry
+import ir.ckar.diabetesapp.integration.normalizeGlucoseLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -108,6 +109,51 @@ class Test9BedtimeMergeTest {
         val alarms = upcoming("2027-01-10T23:41", entries)
         assertEquals("night", alarms.first().id)
         assertEquals(t("2027-01-11T03:00"), alarms.first().atMs)
+    }
+
+    /* Stale bedtime prompt card clears when the reading arrives,
+       with Persian label and with server context=bedtime alike. */
+    @Test fun staleBedtimePromptClearsForBothLabels() {
+        val prompt = "قند را اندازه بگیر و بعد بخواب"
+        val fa = listOf(glucose("bed", "2027-01-10T23:40", 319.0, "قبل خواب"))
+        assertTrue(staleBedtimePromptSatisfied(
+            fa, t("2027-01-10T23:41"), 22 * 60, prompt))
+        val server = listOf(StoredEntry(
+            clientMutationId = "bed", kind = "glucose", status = "done",
+            occurredAtIso = isoOf(t("2027-01-10T23:40")),
+            occurredAtMs = t("2027-01-10T23:40"),
+            payload = mapOf("glucose" to 319.0, "context" to "bedtime"),
+        ).toLogEntry())
+        assertTrue(staleBedtimePromptSatisfied(
+            server, t("2027-01-10T23:41"), 22 * 60,
+            "قبل خواب قند را بگیر و ثبت کن."))
+        val alarms = upcoming("2027-01-10T23:41", server)
+        assertTrue(alarms.none {
+            it.id == "bedtime" && it.atMs < t("2027-01-11T03:00")
+        })
+        assertEquals(t("2027-01-11T03:00"), alarms.first().atMs)
+        /* Safety advice is not cleared by this rule. */
+        assertTrue(!staleBedtimePromptSatisfied(
+            fa, t("2027-01-10T23:41"), 22 * 60,
+            "قند قبل خواب پایین است؛ تست بگیر و بدون بالا آمدن قند نخوابد."))
+    }
+
+    @Test fun serverContextVariantsNormalize() {
+        for (ctx in listOf("bedtime", "beforeSleep", "before_sleep",
+            "before-sleep", "BedTime")) {
+            assertEquals("قبل خواب", normalizeGlucoseLabel(null, ctx))
+        }
+        assertEquals("قبل خواب", normalizeGlucoseLabel("قبل از خواب", null))
+        assertEquals("۳ بامداد", normalizeGlucoseLabel(null, "night_check"))
+        assertEquals("دو ساعت بعد غذا",
+            normalizeGlucoseLabel(null, "two_hours_after_dinner"))
+        assertEquals("", normalizeGlucoseLabel(null, "unknownThing"))
+    }
+
+    @Test fun newerReadingSupersedesOldAdvice() {
+        val entries = listOf(glucose("g", "2027-01-10T23:40", 319.0, "قبل خواب"))
+        assertTrue(glucoseAdviceSuperseded(entries, t("2027-01-10T23:00")))
+        assertTrue(!glucoseAdviceSuperseded(entries, t("2027-01-10T23:41")))
     }
 
     /* Late dinner, ordinary bedtime value. */

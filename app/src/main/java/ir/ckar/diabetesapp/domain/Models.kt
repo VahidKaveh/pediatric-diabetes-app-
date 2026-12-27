@@ -122,10 +122,12 @@ data class LogEntry(
     val key: String get() = clientMutationId ?: id
 
     val isPostMealCorrection: Boolean
-        get() = dosePurpose == POST_MEAL_CORRECTION_PURPOSE
+        get() = dosePurpose == POST_MEAL_CORRECTION_PURPOSE ||
+            dosePurpose == STANDALONE_CORRECTION_PURPOSE
 
     companion object {
         const val POST_MEAL_CORRECTION_PURPOSE = "post_meal_correction"
+        const val STANDALONE_CORRECTION_PURPOSE = "standalone_correction"
     }
 }
 

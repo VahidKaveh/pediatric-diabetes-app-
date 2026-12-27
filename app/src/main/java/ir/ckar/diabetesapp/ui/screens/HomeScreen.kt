@@ -42,6 +42,7 @@ fun HomeScreen(
     showMainAction: Boolean = true,
     onBedtimeSoon: () -> Unit = {},
     onDismissGlucoseAdvice: () -> Unit = {},
+    onDismissDailyTip: () -> Unit = {},
 ) {
     Page(
         bottomBar = if (!showMainAction) null else {
@@ -101,8 +102,14 @@ fun HomeScreen(
         state.alarmWarningFa?.let {
             InfoCard(it, Tone.WARN, titleFa = "آلارم‌ها", summaryFa = "یک اجازه آلارم کامل نیست؛ روی «بیشتر بخوان» بزن.")
         }
-        state.syncWarningFa?.let {
-            InfoCard(it, Tone.PLAIN, titleFa = "همگام‌سازی")
+        if (!state.hypoInProgress && state.pendingConfirmFa == null &&
+            state.titrationFa == null && state.alarmWarningFa == null &&
+            state.basalReturnFa == null && state.glucoseAdviceFa == null
+        ) {
+            state.dailyTipFa?.let {
+                InfoCard(it, Tone.PLAIN, titleFa = "نکته امروز", alwaysExpanded = true)
+                SecondaryButton("دیدم") { onDismissDailyTip() }
+            }
         }
         state.basalReturnFa?.let {
             InfoCard(it, Tone.WARN, titleFa = "برگرداندن انسولین پایه",

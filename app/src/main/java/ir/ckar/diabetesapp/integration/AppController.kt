@@ -4,6 +4,10 @@ import ir.ckar.diabetesapp.data.migration.buildBackupJson
 import ir.ckar.diabetesapp.data.migration.entryFingerprint
 import ir.ckar.diabetesapp.data.migration.planRestore
 import ir.ckar.diabetesapp.domain.DoseOutcome
+import ir.ckar.diabetesapp.domain.dailyTipFa
+import ir.ckar.diabetesapp.domain.staleBedtimePromptSatisfied
+import ir.ckar.diabetesapp.domain.glucoseAdviceSuperseded
+import ir.ckar.diabetesapp.domain.timeToMinutes
 import ir.ckar.diabetesapp.domain.EntryKind
 import ir.ckar.diabetesapp.domain.FoodBank
 import ir.ckar.diabetesapp.domain.FoodItem
@@ -27,6 +31,8 @@ import ir.ckar.diabetesapp.domain.computeLearning
 import ir.ckar.diabetesapp.domain.decideKetone
 import ir.ckar.diabetesapp.domain.decideNextStep
 import ir.ckar.diabetesapp.domain.decidePostMealCorrection
+import ir.ckar.diabetesapp.domain.decideStandaloneCorrection
+import ir.ckar.diabetesapp.domain.todaySummary
 import ir.ckar.diabetesapp.domain.entriesCsv
 import ir.ckar.diabetesapp.domain.faNum
 import ir.ckar.diabetesapp.domain.formatJalaliFa
@@ -141,6 +147,8 @@ class AppController(
     private var pinFailures = 0
     private var pinLockUntilMs: Long = 0
     private var reportDays = 14
+    private var dailyTipDismissedDay: String? = null
+    private var seenTransientNoticeKey: String? = null
 
     // Meal draft
     private var mealKind: MealKind = MealKind.SNACK
@@ -181,9 +189,8 @@ class AppController(
             update { it.copy(busy = true) }
             try { block() } catch (e: Exception) {
                 update {
-                    it.copy(home = it.home.copy(
-                        syncWarningFa = "یک خطا پیش آمد؛ ثبت‌های روی گوشی سر جایشان هستند. دوباره تلاش کن.",
-                    ))
+                    it.copy(noticeFa =
+                        "یک خطا پیش آمد؛ ثبت‌های روی گوشی سر جایشان هستند. دوباره تلاش کن.")
                 }
             } finally {
                 busyGuard.set(false)
@@ -263,6 +270,8 @@ class AppController(
         val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
         queuePending = counts.first; queueFailed = counts.second
         restoreHypoSession()
+        dailyTipDismissedDay = prefs.blob(DAILY_TIP_KEY)
+        seenTransientNoticeKey = prefs.blob(TRANSIENT_NOTICE_KEY)
         loaded = true
         refreshAll()
     }
@@ -416,6 +425,18 @@ class AppController(
         if (glucoseAdviceFa != null &&
             nowMs - glucoseAdviceAtMs > 6 * 3600_000L
         ) glucoseAdviceFa = null
+        val bedtimeMinutes = timeToMinutes(settings.dose.bedtimeTime) ?: 1320
+        if (staleBedtimePromptSatisfied(
+                logs, nowMs, bedtimeMinutes, glucoseAdviceFa,
+            )
+        ) glucoseAdviceFa = null
+        if (staleBedtimePromptSatisfied(
+                logs, nowMs, bedtimeMinutes, _state.value.noticeFa,
+            )
+        ) update { it.copy(noticeFa = null) }
+        if (glucoseAdviceSuperseded(logs, glucoseAdviceAtMs)) {
+            glucoseAdviceFa = null
+        }
         val basalReturnFa = run {
             val applied = settings.doctorTitration.appliedKeys
                 .lastOrNull { it.startsWith("basal-down:") }
@@ -455,7 +476,7 @@ class AppController(
             },
             pendingConfirmFa = pending?.let { pendingDetail(it) },
             hypoInProgress = hypoStartedAtMs != null,
-            syncWarningFa = syncWarn,
+            dailyTipFa = dailyTipFa(today, dailyTipDismissedDay),
             titrationFa = proposals.firstOrNull()?.reasonFa,
             titrationTitleFa = when (proposals.firstOrNull()?.kind) {
                 TitrationKind.BASAL_DOWN -> "قانون کاهش پایه پزشک"
@@ -466,6 +487,22 @@ class AppController(
             basalReturnFa = basalReturnFa,
             glucoseAdviceFa = glucoseAdviceFa,
         )
+        val currentNotice = _state.value.noticeFa
+        if (syncWarn == null && currentNotice != null &&
+            currentNotice == seenTransientNoticeKey
+        ) {
+            // The condition resolved (e.g. sync succeeded): the
+            // transient notice must not outlive it.
+            seenTransientNoticeKey = null
+            scope.launch { prefs.putBlob(TRANSIENT_NOTICE_KEY, null) }
+            update { it.copy(noticeFa = null) }
+        } else if (syncWarn != null && syncWarn != seenTransientNoticeKey &&
+            (currentNotice == null || currentNotice == seenTransientNoticeKey)
+        ) {
+            seenTransientNoticeKey = syncWarn
+            scope.launch { prefs.putBlob(TRANSIENT_NOTICE_KEY, syncWarn) }
+            update { it.copy(noticeFa = syncWarn) }
+        }
         val lastSyncMs = syncConfig.lastSyncAtMs
         platform.updateWidget(
             ir.ckar.diabetesapp.platform.WidgetSnapshot(
@@ -577,7 +614,10 @@ class AppController(
                 pendingDetailFa = pending?.let { pendingDetail(it) }
                     ?: st.pendingDetailFa,
                 hypo = hypoUiState(st.hypo),
+                todayInjectionsFa = todaySummary(logs, nowMs).injectionLinesFa,
+                injectionWarningFa = todaySummary(logs, nowMs).injectionWarningFa,
                 glucose = st.glucose.copy(
+                    todayGlucoseFa = todaySummary(logs, nowMs).glucoseLinesFa,
                     // Simple caregiver screen: symptom/ketone chips only
                     // when the last reading was high or illness is on.
                     showSymptoms = (last?.value ?: 0.0) >= settings.dose.ketoneThreshold ||
@@ -637,6 +677,12 @@ class AppController(
         glucoseAdviceAtMs = now()
     }
     fun dismissGlucoseAdvice() { glucoseAdviceFa = null; refreshAll() }
+    fun dismissDailyTip() {
+        val day = tehranDayKey(now())
+        dailyTipDismissedDay = day
+        scope.launch { prefs.putBlob(DAILY_TIP_KEY, day) }
+        refreshAll()
+    }
     fun setWarningsAck(ack: Boolean) {
         warningsAck = ack
         // Only an Inject decision creates a pending row on tick.
@@ -941,6 +987,7 @@ class AppController(
                 } + " — جمع ${faNum(totals.units, 1)} واحد غذا",
             canContinue = sel.isNotEmpty(),
             illness = mealIllness, activity = mealActivity,
+            todayFoodsFa = todaySummary(logEntries(), now()).foodLinesFa,
         )
     }
 
@@ -1154,14 +1201,23 @@ class AppController(
                 symptoms = symptoms,
                 doctorPlanFa = settings.standards.sickDayPlanFa,
             ))
-            val correctionDecision = decidePostMealCorrection(
+            val postMealDecision = decidePostMealCorrection(
                 glucose, nowMs, logEntries(), settings.dose,
                 settings.twoHourMinutes,
+            )
+            val standalone = postMealDecision.outcome ==
+                PostMealCorrectionOutcome.NONE
+            val correctionDecision = if (!standalone) postMealDecision
+            else decideStandaloneCorrection(
+                glucose, nowMs, logEntries(), settings.dose,
+                settings.dose.correctionCoefficient
+                    ?: settings.fixedCoefficient,
+                glucoseLabel(nowMs),
             )
             val payload = linkedMapOf<String, Any?>(
                 "glucose" to glucose,
                 "label" to if (
-                    correctionDecision.outcome !=
+                    !standalone && correctionDecision.outcome !=
                         PostMealCorrectionOutcome.NONE
                 ) "دو ساعت بعد غذا" else glucoseLabel(nowMs),
                 "symptoms" to symptoms.map { it.wire },
@@ -1224,7 +1280,7 @@ class AppController(
                 val warnings = ketoneAdvice.filter { it.isNotBlank() }
                 val correctionPayload = linkedMapOf<String, Any?>(
                     "meal" to mealKey.wire,
-                    "label" to "اصلاحی دو ساعت بعد ${mealKey.fa}",
+                    "label" to if (standalone) "اصلاحی مستقل" else "اصلاحی دو ساعت بعد ${mealKey.fa}",
                     "glucose" to glucose,
                     "glucoseMeasuredAtMs" to nowMs,
                     "glucoseContextOnly" to false,
@@ -1235,7 +1291,7 @@ class AppController(
                     // zero-unit placeholder is labelled as no food in
                     // the visible name/description, never as eaten food.
                     "items" to listOf(mapOf<String, Any?>(
-                        "name" to "اصلاحی دو ساعت بعد غذا (بدون خوراکی)",
+                        "name" to if (standalone) "اصلاحی مستقل (بدون خوراکی)" else "اصلاحی دو ساعت بعد غذا (بدون خوراکی)",
                         "description" to
                             "بدون خوراکی؛ فقط اصلاحی طبق دستور پزشک",
                         "foodId" to "water",
@@ -1301,8 +1357,10 @@ class AppController(
                                 fatProteinSettingsMap(settings.dose.fatProtein),
                         )
                     },
-                    "dosePurpose" to
+                    "dosePurpose" to if (standalone)
                         ir.ckar.diabetesapp.domain.LogEntry
+                            .STANDALONE_CORRECTION_PURPOSE
+                    else ir.ckar.diabetesapp.domain.LogEntry
                             .POST_MEAL_CORRECTION_PURPOSE,
                     "correctionForEntryKey" to
                         correctionDecision.mealEntryKey,
@@ -1316,7 +1374,8 @@ class AppController(
                     "previousRapidAt" to
                         correctionDecision.previousRapidAtMs?.let { isoOf(it) },
                     "duplicateReason" to
-                        "اصلاحی دو ساعت بعد ${mealKey.fa} طبق دستور پزشک؛ " +
+                        (if (standalone) "اصلاحی مستقل طبق دستور پزشک؛ "
+                        else "اصلاحی دو ساعت بعد ${mealKey.fa} طبق دستور پزشک؛ ") +
                         "دوز قبلی و زمانش در همین ثبت آمده و برای این وعده " +
                         "فقط یک اصلاحی داده می‌شود.",
                     "note" to correctionDecision.reasonFa,
@@ -1396,8 +1455,8 @@ class AppController(
     /* ---------- basal ---------- */
     fun recordBasal(done: Boolean) {
         if (settings.dose.basalUnits <= 0) {
-            update { it.copy(home = it.home.copy(syncWarningFa =
-                "دستور انسولین پایه هنوز در تنظیمات مدیر وارد نشده؛ اول دستور پزشک را وارد کن.")) }
+            update { it.copy(noticeFa =
+                "دستور انسولین پایه هنوز در تنظیمات مدیر وارد نشده؛ اول دستور پزشک را وارد کن.") }
             return
         }
         launchBusy {
@@ -2196,8 +2255,7 @@ class AppController(
                             it.copy(
                                 destination = destAfter,
                                 manager = ManagerUiState(unlocked = true),
-                                home = it.home.copy(syncWarningFa =
-                                    "رمز مدیر روی این گوشی ثبت شد؛ آن را نگه دار."),
+                                noticeFa = "رمز مدیر روی این گوشی ثبت شد؛ آن را نگه دار.",
                             )
                         }
                     } else {
@@ -3025,5 +3083,7 @@ class AppController(
 
     companion object {
         private const val HYPO_KEY = "hypo-session-json"
+        private const val DAILY_TIP_KEY = "daily-tip-dismissed-day"
+        private const val TRANSIENT_NOTICE_KEY = "transient-notice-seen"
     }
 }

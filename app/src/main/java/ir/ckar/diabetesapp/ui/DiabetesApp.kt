@@ -27,10 +27,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -96,8 +102,10 @@ data class AppUiState(
     /** First-run legacy-data warning; null when resolved/dismissed. */
     val migrationWarningFa: String? = null,
     val busy: Boolean = false,
-    /** Short success/info message shown on every page until dismissed. */
+    /** Transient success/info message: Snackbar, auto-dismisses. */
     val noticeFa: String? = null,
+    val todayInjectionsFa: List<String> = emptyList(),
+    val injectionWarningFa: String? = null,
 )
 
 /** Every user action, implemented by the ViewModel/data layer. */
@@ -159,6 +167,7 @@ class AppCallbacks(
     val applyBackupSettings: () -> Unit = {},
     val openFullScreenSettings: () -> Unit = {},
     val dismissGlucoseAdvice: () -> Unit = {},
+    val dismissDailyTip: () -> Unit = {},
 )
 
 
@@ -185,10 +194,28 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
         Destination.HOME, Destination.MEAL, Destination.LOG, Destination.MORE,
     ) && !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT)
     val imeVisible = WindowInsets.isImeVisible
+    val snackbarHostState = remember { SnackbarHostState() }
+    val transientNotice = state.noticeFa?.takeIf {
+        state.destination != Destination.RESULT &&
+            !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT)
+    }
+    LaunchedEffect(transientNotice) {
+        if (transientNotice != null) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = transientNotice,
+                actionLabel = "دیدم",
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            callbacks.dismissNotice()
+        }
+    }
     val showMigrationActions =
         state.migrationWarningFa != null && state.destination == Destination.HOME
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
         // Bottom padding comes only from bottomBar; status-bar top
         // padding is kept. Default systemBars insets left a blank
@@ -264,21 +291,6 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
             if (state.busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            state.noticeFa?.takeIf { state.destination != Destination.RESULT &&
-                !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT) }?.let { notice ->
-                val noticeIsProblem = listOf("نشد", "لغو", "نیست", "اول ", "باز نشد", "نمی‌شود")
-                    .any { notice.contains(it) }
-                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                    InfoCard(
-                        notice,
-                        if (noticeIsProblem) Tone.WARN else Tone.GOOD,
-                        titleFa = if (noticeIsProblem) "توجه" else "انجام شد",
-                    )
-                }
-                Box(Modifier.padding(start = 16.dp, end = 16.dp)) {
-                    SecondaryButton("فهمیدم") { callbacks.dismissNotice() }
-                }
-            }
             state.migrationWarningFa?.let { warning ->
                 Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     InfoCard(
@@ -303,6 +315,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             showMainAction = state.migrationWarningFa == null,
             onBedtimeSoon = callbacks.bedtimeSoon,
             onDismissGlucoseAdvice = callbacks.dismissGlucoseAdvice,
+            onDismissDailyTip = callbacks.dismissDailyTip,
         )
         Destination.GLUCOSE -> GlucoseScreen(state.glucose, callbacks.saveGlucose, callbacks.back)
         Destination.MEAL -> when (state.mealStep) {
@@ -320,6 +333,8 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             MealStep.RESULT -> DoseResultScreen(
                 state.decision, state.busy, callbacks.injected, callbacks.notInjected,
                 callbacks.saveNoInsulin, callbacks.askDone,
+                todayInjectionsFa = state.todayInjectionsFa,
+                injectionWarningFa = state.injectionWarningFa,
                 onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
                 onWarningsAck = callbacks.setWarningsAck,
                 onAskSaveNoInsulin = callbacks.askSaveNoInsulin,
@@ -328,12 +343,16 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         Destination.RESULT -> DoseResultScreen(
             state.decision, state.busy, callbacks.injected, callbacks.notInjected,
             callbacks.saveNoInsulin, callbacks.askDone,
+            todayInjectionsFa = state.todayInjectionsFa,
+            injectionWarningFa = state.injectionWarningFa,
             onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
             onWarningsAck = callbacks.setWarningsAck,
             onAskSaveNoInsulin = callbacks.askSaveNoInsulin,
         )
         Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
             state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,
+            todayInjectionsFa = state.todayInjectionsFa,
+            injectionWarningFa = state.injectionWarningFa,
             onStillNotYet = { callbacks.navigate(Destination.HOME) },
             warningsFa = state.pendingWarningsFa,
             duplicateWarning = state.pendingDuplicateWarning,

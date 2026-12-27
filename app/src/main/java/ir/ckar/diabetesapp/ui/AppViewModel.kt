@@ -91,6 +91,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             applyBackupSettings = c::applyBackupSettings,
             openFullScreenSettings = openFullScreenSettings,
             dismissGlucoseAdvice = c::dismissGlucoseAdvice,
+            dismissDailyTip = c::dismissDailyTip,
         )
     }
 }

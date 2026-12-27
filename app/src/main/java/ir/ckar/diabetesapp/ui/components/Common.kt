@@ -329,3 +329,66 @@ fun ScreenTitle(titleFa: String, subtitleFa: String? = null) {
         }
     }
 }
+
+/** Collapsed-by-default «today» accordion: one tap opens the list. */
+@Composable
+fun TodayAccordion(titleFa: String, linesFa: List<String>, warningFa: String? = null) {
+    var expanded by rememberSaveable(titleFa) { mutableStateOf(false) }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .semantics {
+                        contentDescription =
+                            if (expanded) "بستن $titleFa" else "باز کردن $titleFa"
+                        stateDescription = if (expanded) "باز است" else "بسته است"
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "$titleFa (${linesFa.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (expanded) "بستن" else "بیشتر بخوان",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Icon(
+                    painterResource(
+                        if (expanded) R.drawable.ic_chevron_up
+                        else R.drawable.ic_chevron_down
+                    ),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (linesFa.isEmpty()) {
+                        Text("امروز هنوز چیزی ثبت نشده.",
+                            style = MaterialTheme.typography.bodyLarge)
+                    } else linesFa.forEach {
+                        Text(it, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    warningFa?.let {
+                        Text(it, style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            if (!expanded && warningFa != null) {
+                Text(warningFa, style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}

@@ -39,7 +39,7 @@ data class HomeUiState(
     val pendingConfirmFa: String? = null,
     val hypoInProgress: Boolean = false,
     val alarmWarningFa: String? = null,
-    val syncWarningFa: String? = null,
+    val dailyTipFa: String? = null,
     val glucoseAdviceFa: String? = null,
     val titrationFa: String? = null,
     val titrationTitleFa: String = "قانون پلکانی پزشک",
@@ -54,6 +54,7 @@ data class GlucoseUiState(
     val symptomOptionsFa: List<String> = emptyList(),
     val showKetone: Boolean = false,
     val saving: Boolean = false,
+    val todayGlucoseFa: List<String> = emptyList(),
 )
 
 /** Food-first selection row. unitsFa is domain-computed display text. */
@@ -88,6 +89,7 @@ data class MealUiState(
     val errorFa: String? = null,
     val illness: Boolean = false,
     val activity: Boolean = false,
+    val todayFoodsFa: List<String> = emptyList(),
 )
 
 /**

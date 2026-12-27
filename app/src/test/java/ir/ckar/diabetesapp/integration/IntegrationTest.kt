@@ -444,11 +444,12 @@ class IntegrationTest {
         val c = controller(store = store)
         c.start(); settle()
         c.saveGlucose("200", emptyList(), null); settle()
-        val id = c.state.value.logEntries.first().id
+        val id = c.state.value.logEntries.first { it.titleFa.contains("قند") }.id
         c.editEntry(id)
         c.saveLogEdit("180", "عدد اشتباه خوانده شد"); settle()
-        assertEquals(180.0, store.rows.last().payload["glucose"])
-        assertEquals(1, store.rows.last().history.size)
+        val edited = store.rows.first { it.history.isNotEmpty() }
+        assertEquals(180.0, edited.payload["glucose"])
+        assertEquals(1, edited.history.size)
     }
 
     @Test fun customLabelFoodAndUnknownCarbs() = runBlocking {

@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -72,10 +73,56 @@ composeRule.onRoot().captureRoboImage(File(out, "$name.png"))
         lastGlucoseFa = "۱۱۶", lastGlucoseTimeFa = "۱۲:۳۰",
         lastRapidFa = "۱ واحد — ساعت ۱۲:۳۵",
         basalTodayFa = "ثبت شده — ساعت ۱۱:۰۰",
+        dailyTipFa = "قبل تست قند، دست‌ها را بشور و کامل خشک کن تا عدد اشتباه نشود.",
     )
 
     @Test fun home() = shot("01-home") {
         DiabetesApp(AppUiState(home = homeState()), AppCallbacks())
+    }
+
+    @Test fun homeTransientNotice() {
+        out.mkdirs()
+        composeRule.setContent {
+            DiabetesTheme {
+                DiabetesApp(
+                    AppUiState(home = homeState(), noticeFa = "همگام شد."),
+                    AppCallbacks(),
+                )
+            }
+        }
+        composeRule.onNodeWithText("همگام شد.").assertExists()
+        assert(composeRule.onAllNodesWithText("دیدم").fetchSemanticsNodes().size >= 2)
+        composeRule.onRoot().captureRoboImage(File(out, "01b-home-snackbar.png"))
+    }
+
+    @Test fun todayAccordions() {
+        out.mkdirs()
+        composeRule.setContent {
+            DiabetesTheme {
+                GlucoseScreen(
+                    GlucoseUiState(
+                        contextLabelFa = "قبل خواب",
+                        todayGlucoseFa = listOf(
+                            "ساعت ۰۹:۴۲ — قند ۲۴۹ (ناشتا / قبل صبحانه)",
+                            "ساعت ۲۲:۲۶ — قند ۲۷۹ (دو ساعت بعد غذا)",
+                        ),
+                    ), { _, _, _ -> }, {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("قندهای امروز (2)").performClick()
+        composeRule.onRoot().captureRoboImage(File(out, "01c-today-glucose.png"))
+    }
+
+    @Test fun todayInjections() = shot("01d-today-injections") {
+        DoseResultScreen(
+            DoseDecisionUi.Inject("۲", "اصلاحی مستقل طبق دستور پزشک."),
+            false, { _, _ -> }, {}, {}, {}, {},
+            todayInjectionsFa = listOf(
+                "ساعت ۲۰:۲۴ — نوورپید ۸ واحد",
+                "ساعت ۲۲:۲۸ — نوورپید ۲ واحد (اصلاحی)",
+            ),
+        )
     }
 
     @Test fun migrationCollapsed() = shot("02-migration-collapsed") {

@@ -102,6 +102,32 @@ fun bedtimeAnchorEntry(
     }
     .maxByOrNull { it.occurredAtMs }
 
+/** A stale «take bedtime glucose» card is satisfied by tonight's
+ * bedtime reading, however it arrived (local label or server
+ * context mapped to «قبل خواب»). Safety advice after a low/high
+ * reading is not this exact prompt and is never cleared here. */
+fun staleBedtimePromptSatisfied(
+    entries: List<LogEntry>, nowMs: Long, bedtimeMinutes: Int,
+    adviceFa: String?,
+): Boolean {
+    val advice = adviceFa ?: return false
+    val stalePrompt = advice.contains("قبل خواب قند را بگیر") ||
+        advice.contains("قند را اندازه بگیر و بعد بخواب") ||
+        advice.contains("قبل خواب قند را اندازه بگیر")
+    return stalePrompt &&
+        bedtimeAnchorEntry(entries, nowMs, bedtimeMinutes) != null
+}
+
+/** Any glucose advice is superseded by a newer trusted reading:
+ * a card written for an older value must never survive sync. */
+fun glucoseAdviceSuperseded(
+    entries: List<LogEntry>, adviceAtMs: Long,
+): Boolean = adviceAtMs > 0 && entries.any { e ->
+    e.trusted && e.deletedAtMs == null && e.kind == EntryKind.GLUCOSE &&
+        !e.isContextOnly && e.glucose != null && e.glucose.isFinite() &&
+        e.occurredAtMs > adviceAtMs
+}
+
 /** Illness, symptoms or a large ketone result: keep every check. */
 fun bedtimeMergeBlocked(
     anchor: LogEntry, entries: List<LogEntry>,

@@ -26,6 +26,7 @@ import ir.ckar.diabetesapp.ui.components.Page
 import ir.ckar.diabetesapp.ui.components.ScreenTitle
 import ir.ckar.diabetesapp.ui.components.SecondaryButton
 import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.components.TodayAccordion
 import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 
 /**
@@ -65,6 +66,7 @@ fun GlucoseScreen(
         },
     ) {
         ScreenTitle(state.labelFa, state.contextLabelFa)
+        TodayAccordion("قندهای امروز", state.todayGlucoseFa)
         BigNumberField(
             value = glucose, onValueChange = { glucose = it },
             labelFa = "عدد قند",

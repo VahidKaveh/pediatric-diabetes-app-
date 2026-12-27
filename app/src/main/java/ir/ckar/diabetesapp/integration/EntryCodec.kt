@@ -56,19 +56,7 @@ fun StoredEntry.toLogEntry(): LogEntry {
         /* Server/legacy rows may carry a machine context instead of
            the Persian label; without this a synced bedtime reading
            is invisible to bedtime logic. An explicit label wins. */
-        label = p.str("label")?.takeIf { it.isNotBlank() }
-            ?: when (p.str("context")) {
-                "bedtime", "beforeSleep" -> "قبل خواب"
-                "twoHoursAfterBreakfast", "twoHoursAfterLunch",
-                "twoHoursAfterDinner", "twoHoursAfterSnack",
-                "twoHoursAfterMeal" -> "دو ساعت بعد غذا"
-                "fasting", "beforeBreakfast" -> "ناشتا / قبل صبحانه"
-                "beforeLunch" -> "قبل ناهار"
-                "beforeSnack" -> "قبل میان‌وعده"
-                "beforeDinner" -> "قبل شام"
-                "night", "nightCheck", "threeAm" -> "۳ بامداد"
-                else -> ""
-            },
+        label = normalizeGlucoseLabel(p.str("label"), p.str("context")),
         glucose = p.num("glucose"),
         glucoseMeasuredAtMs = p.num("glucoseMeasuredAtMs")?.toLong()
             ?: p.str("glucoseMeasuredAt")?.let { parseIsoMs(it) },
@@ -177,3 +165,30 @@ fun addEntryArgs(e: StoredEntry): Map<String, Any?> = linkedMapOf(
     "occurredAt" to e.occurredAtIso,
     "payload" to e.payload,
 )
+
+/** One canonical label for local, server and legacy rows. Explicit
+ * Persian variants and machine contexts (camelCase, snake_case,
+ * kebab-case) all mean the same check; unknown stays unknown. */
+fun normalizeGlucoseLabel(label: String?, context: String?): String {
+    when (label?.trim()) {
+        "قبل خواب", "قبل از خواب", "پیش از خواب" -> return "قبل خواب"
+        "۳ بامداد", "3 بامداد", "سه بامداد", "چک شب" -> return "۳ بامداد"
+        "دو ساعت بعد غذا", "۲ ساعت بعد غذا" -> return "دو ساعت بعد غذا"
+    }
+    if (!label.isNullOrBlank()) return label.trim()
+    val key = context.orEmpty().lowercase()
+        .replace("_", "").replace("-", "").replace(" ", "")
+    return when (key) {
+        "bedtime", "beforesleep", "beforebed" -> "قبل خواب"
+        "twohoursafterbreakfast", "twohoursafterlunch",
+        "twohoursafterdinner", "twohoursaftersnack",
+        "twohoursaftermeal", "postmeal", "2haftermeal" ->
+            "دو ساعت بعد غذا"
+        "fasting", "beforebreakfast" -> "ناشتا / قبل صبحانه"
+        "beforelunch" -> "قبل ناهار"
+        "beforesnack" -> "قبل میان‌وعده"
+        "beforedinner" -> "قبل شام"
+        "night", "nightcheck", "threeam", "3am" -> "۳ بامداد"
+        else -> ""
+    }
+}
