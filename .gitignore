@@ -1,0 +1,23 @@
+# هرگز منتشر نشود: مسیرهای محلی، خروجی ساخت، کلید و راز
+local.properties
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+keystore.properties
+.env
+.env.*
+*.log
+.kotlin/
+.idea/
+*.iml
+captures/
+hs_err_pid*.log
+google-services.json
+*.csv
+*.pdf
+backup*.json
+screenshots/
