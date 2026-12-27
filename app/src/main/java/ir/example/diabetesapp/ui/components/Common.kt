@@ -1,10 +1,18 @@
 package ir.example.diabetesapp.ui.components
 
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -12,35 +20,93 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import ir.example.diabetesapp.R
+import ir.example.diabetesapp.ui.cardSummaryFa
+import ir.example.diabetesapp.ui.isLongCardText
 import ir.example.diabetesapp.ui.normalizeDigits
 
-/** Scrollable page: one decision, generous spacing, nothing clipped. */
+/**
+ * Scrollable page with an optional sticky action bar pinned to the
+ * bottom (above the navigation bar). Content always scrolls, so no
+ * card — however long, however large the system font — can push the
+ * main buttons off the screen or trap them half-visible.
+ */
 @Composable
-fun Page(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) { content() }
+fun Page(
+    bottomBar: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) { content() }
+        if (bottomBar != null) {
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) { bottomBar() }
+                }
+            }
+        }
+    }
 }
 
 enum class Tone { PLAIN, ACCENT, GOOD, WARN, DANGER }
 
+private fun toneIcon(tone: Tone): Int = when (tone) {
+    Tone.DANGER, Tone.WARN -> R.drawable.ic_warning
+    Tone.GOOD -> R.drawable.ic_check_circle
+    Tone.ACCENT, Tone.PLAIN -> R.drawable.ic_info
+}
+
+/**
+ * Information / warning card. Short text shows in full. Long text
+ * becomes an accordion: title + short summary + a clear
+ * «بیشتر بخوان» control; tapping opens the full text and the control
+ * becomes «بستن». The whole header is the tap target (min 56dp) and
+ * TalkBack announces expanded/collapsed. Pass [summaryFa] for a
+ * hand-written one-line summary and [alwaysExpanded] only for an
+ * immediate safety instruction that must never be hidden.
+ */
 @Composable
-fun InfoCard(textFa: String, tone: Tone = Tone.PLAIN, titleFa: String? = null) {
+fun InfoCard(
+    textFa: String,
+    tone: Tone = Tone.PLAIN,
+    titleFa: String? = null,
+    summaryFa: String? = null,
+    alwaysExpanded: Boolean = false,
+) {
     val colors = when (tone) {
         Tone.PLAIN -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         Tone.ACCENT -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -48,32 +114,125 @@ fun InfoCard(textFa: String, tone: Tone = Tone.PLAIN, titleFa: String? = null) {
         Tone.WARN -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         Tone.DANGER -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
     }
+    val expandable = !alwaysExpanded && isLongCardText(textFa)
+    var expanded by rememberSaveable(titleFa, textFa) { mutableStateOf(false) }
+    val summary = remember(textFa, summaryFa) { cardSummaryFa(textFa, summaryFa) }
+    val heading = titleFa ?: summary
+
     Card(modifier = Modifier.fillMaxWidth(), colors = colors) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (titleFa != null) Text(titleFa, style = MaterialTheme.typography.titleLarge)
-            Text(textFa, style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = if (expandable) 56.dp else 0.dp)
+                    .then(
+                        if (expandable) Modifier
+                            .clickable(role = Role.Button) { expanded = !expanded }
+                            .semantics {
+                                contentDescription =
+                                    if (expanded) "بستن توضیح: $heading" else "باز کردن توضیح: $heading"
+                                stateDescription = if (expanded) "باز است" else "بسته است"
+                            }
+                        else Modifier
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(toneIcon(tone)),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    heading,
+                    style = if (titleFa != null) MaterialTheme.typography.titleLarge
+                    else MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                if (expandable) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (expanded) "بستن" else "بیشتر بخوان",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(
+                        painterResource(
+                            if (expanded) R.drawable.ic_chevron_up
+                            else R.drawable.ic_chevron_down
+                        ),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+            if (titleFa != null && expandable && !expanded) {
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            AnimatedVisibility(visible = (titleFa != null && !expandable) || expanded) {
+                Text(
+                    // When there is no title, the heading already shows
+                    // the summary; the body is the full text.
+                    textFa,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
     }
 }
 
-/** The one primary action of a screen. Minimum 64dp tall. */
+/** The one primary action of a screen. Icon + clear Persian label. */
 @Composable
-fun BigButton(labelFa: String, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
+fun BigButton(
+    labelFa: String,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    @DrawableRes iconRes: Int? = null,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onClick: () -> Unit,
+) {
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-        colors = if (danger) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error) else ButtonDefaults.buttonColors(),
-    ) { Text(labelFa, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+        modifier = modifier.heightIn(min = 56.dp),
+        colors = if (danger) ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        ) else ButtonDefaults.buttonColors(),
+    ) {
+        if (iconRes != null) {
+            Icon(painterResource(iconRes), contentDescription = null, Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(labelFa, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+    }
 }
 
 @Composable
-fun SecondaryButton(labelFa: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun SecondaryButton(
+    labelFa: String,
+    enabled: Boolean = true,
+    @DrawableRes iconRes: Int? = null,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onClick: () -> Unit,
+) {
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-    ) { Text(labelFa, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+        modifier = modifier.heightIn(min = 52.dp),
+    ) {
+        if (iconRes != null) {
+            Icon(painterResource(iconRes), contentDescription = null, Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(labelFa, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+    }
 }
 
 /** Big numeric entry. Accepts Persian/Arabic digits, reports ASCII digits. */
@@ -111,7 +270,7 @@ fun BigNumberField(
                 else -> KeyboardType.Number
             }
         ),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
             .semantics { contentDescription = labelFa },
     )
 }
@@ -121,7 +280,11 @@ fun ScreenTitle(titleFa: String, subtitleFa: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(titleFa, style = MaterialTheme.typography.headlineMedium)
         if (subtitleFa != null) {
-            Text(subtitleFa, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                subtitleFa,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

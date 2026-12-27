@@ -4,19 +4,179 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="16dp"
-    android:background="@android:drawable/dialog_holo_light_frame">
-    <TextView
-        android:id="@+id/widget_title"
+    android:layoutDirection="rtl"
+    android:padding="12dp"
+    android:background="@drawable/widget_bg">
+
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="قدم بعدی"
-        android:textSize="20sp"
-        android:textStyle="bold" />
-    <TextView
-        android:id="@+id/widget_detail"
+        android:orientation="horizontal"
+        android:layoutDirection="rtl">
+        <TextView
+            android:id="@+id/widget_date"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="دفتر قند و انسولین"
+            android:textColor="@color/widget_muted"
+            android:textSize="13sp" />
+        <TextView
+            android:id="@+id/widget_sync"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="فقط روی همین گوشی"
+            android:textColor="@color/widget_muted"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/widget_next"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="4dp"
+        android:orientation="vertical"
+        android:layoutDirection="rtl"
+        android:padding="8dp"
+        android:background="@drawable/widget_next_bg">
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="قدم بعدی"
+            android:textColor="@color/widget_on_accent"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+        <TextView
+            android:id="@+id/widget_detail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="برنامه را باز کن تا قدم بعدی را ببینی."
+            android:textColor="@color/widget_on_accent"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
+
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="برنامه را باز کن تا قدم بعدی را ببینی."
-        android:textSize="16sp" />
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal"
+        android:layoutDirection="rtl">
+        <TextView
+            android:id="@+id/widget_glucose"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="آخرین قند: پنهان است"
+            android:textColor="@color/widget_on_bg"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+        <TextView
+            android:id="@+id/widget_basal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="پایه بعدی: —"
+            android:textColor="@color/widget_on_bg"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal"
+        android:layoutDirection="rtl">
+
+        <LinearLayout
+            android:id="@+id/widget_btn_glucose"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:layoutDirection="rtl"
+            android:gravity="center"
+            android:background="@drawable/widget_btn_bg">
+            <ImageView
+                android:id="@+id/widget_btn_glucose_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:src="@drawable/ic_droplet"
+                android:tint="@color/widget_on_btn"
+                android:contentDescription="@null" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="ثبت قند"
+                android:textColor="@color/widget_on_btn"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/widget_btn_meal"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:orientation="horizontal"
+            android:layoutDirection="rtl"
+            android:gravity="center"
+            android:background="@drawable/widget_btn2_bg">
+            <ImageView
+                android:id="@+id/widget_btn_meal_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:src="@drawable/ic_food"
+                android:tint="@color/widget_on_btn2"
+                android:contentDescription="@null" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="غذا"
+                android:textColor="@color/widget_on_btn2"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/widget_btn_shortcut"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:orientation="horizontal"
+            android:layoutDirection="rtl"
+            android:gravity="center"
+            android:background="@drawable/widget_btn2_bg">
+            <ImageView
+                android:id="@+id/widget_btn_shortcut_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:src="@drawable/ic_basal"
+                android:tint="@color/widget_on_btn2"
+                android:contentDescription="@null" />
+            <TextView
+                android:id="@+id/widget_btn_shortcut_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="انسولین پایه"
+                android:textColor="@color/widget_on_btn2"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>

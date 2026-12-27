@@ -144,6 +144,9 @@ data class PermissionsUiState(
 
 data class PairingUiState(
     val connected: Boolean = false,
+    /** Prefill for re-pairing (manager-entered, never baked in). */
+    val savedEndpoint: String = "",
+    val savedAlternateEndpoint: String = "",
     val deviceNameFa: String? = null,
     val lastSyncFa: String? = null,
     val busy: Boolean = false,

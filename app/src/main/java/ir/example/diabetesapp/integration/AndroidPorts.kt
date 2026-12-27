@@ -22,6 +22,7 @@ import ir.example.diabetesapp.data.migration.WebViewLegacyProbe
 import ir.example.diabetesapp.domain.isoOf
 import ir.example.diabetesapp.platform.AlarmScheduler
 import ir.example.diabetesapp.platform.NextStepWidget
+import ir.example.diabetesapp.platform.WidgetSnapshot
 import ir.example.diabetesapp.platform.NotificationChannels
 import ir.example.diabetesapp.platform.PlatformWorkers
 import ir.example.diabetesapp.platform.ScheduledAlarm
@@ -313,8 +314,8 @@ class AndroidPlatform(
 
     override fun cancelAlarm(id: String) = AlarmScheduler.cancel(context, id)
 
-    override fun updateWidget(titleFa: String, detailFa: String) =
-        NextStepWidget.update(context, titleFa, detailFa)
+    override fun updateWidget(snapshot: WidgetSnapshot) =
+        NextStepWidget.update(context, snapshot)
 
     override fun enqueueSyncWork() = PlatformWorkers.enqueueSync(context)
 

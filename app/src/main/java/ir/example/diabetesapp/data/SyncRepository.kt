@@ -64,7 +64,14 @@ class SyncRepository(
         EndpointRules.errorFa(alternateEndpoint)?.let {
             return@withContext PairOutcome.Failed(it)
         }
-        when (val r = client.pair(endpoint, code, deviceName)) {
+        // The alternate typed for this attempt is used for the pairing
+        // request itself, not only stored for later: on a network that
+        // filters the primary route, pairing is exactly when the
+        // second route is needed.
+        when (val r = client.pair(
+            endpoint, code, deviceName,
+            alternateEndpointOverride = alternateEndpoint,
+        )) {
             is PairOutcome.Failed -> r
             is PairOutcome.Paired -> {
                 if (!secure.writeToken(r.token)) {
@@ -82,27 +89,15 @@ class SyncRepository(
         }
     }
 
-    /** Disconnect without revoking: local connection cleared, log stays. */
+    /**
+     * Disconnect: local token + connection cleared, log and queue stay.
+     * The family server has no self-revoke route, so the device token
+     * remains valid server-side until the server manager revokes it
+     * there; the UI wording must not claim otherwise.
+     */
     suspend fun disconnect() {
         secure.clearToken()
         prefs.clearConnection()
-    }
-
-    /**
-     * Revoke on the server, then clear locally either way. Returns true
-     * only on server confirmation; false means the token may still be
-     * valid server-side and the manager must revoke it there — the UI
-     * must say so, never fake success.
-     */
-    suspend fun revoke(): Boolean = withContext(Dispatchers.IO) {
-        val cfg = prefs.syncConfigNow()
-        val token = (secure.readToken() as? SecureStore.ReadResult.Present)?.value
-        val serverOk = if (cfg.endpoint.isNotBlank() && token != null) {
-            client.revoke(cfg.endpoint, token)
-        } else false
-        secure.clearToken()
-        prefs.clearConnection()
-        serverOk
     }
 
     /** Read action (e.g. getState). Null message = not paired. */

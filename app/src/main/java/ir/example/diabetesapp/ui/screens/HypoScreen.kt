@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
+import ir.example.diabetesapp.R
 import ir.example.diabetesapp.ui.HypoUiState
 import ir.example.diabetesapp.ui.components.BigButton
 import ir.example.diabetesapp.ui.components.BigNumberField
@@ -32,10 +33,29 @@ fun HypoScreen(
     var glucose by remember { mutableStateOf("") }
     var confirmClose by remember { mutableStateOf(false) }
 
-    Page {
+    Page(
+        bottomBar = {
+            when (state.step) {
+                HypoUiState.Step.ENTER_GLUCOSE, HypoUiState.Step.RETEST ->
+                    BigButton(
+                        "ثبت کن",
+                        enabled = glucose.isNotBlank() && !state.saving,
+                        iconRes = R.drawable.ic_droplet,
+                    ) { onSubmitGlucose(glucose) }
+                HypoUiState.Step.TREAT_AND_WAIT ->
+                    BigButton("دادم", iconRes = R.drawable.ic_check_circle) {
+                        onTreatmentGiven()
+                    }
+                HypoUiState.Step.RECOVERED ->
+                    BigButton("برگرد به خانه", iconRes = R.drawable.ic_home) {
+                        onDoneHome()
+                    }
+            }
+        },
+    ) {
         ScreenTitle("افت قند")
         if (state.instructionFa.isNotBlank()) {
-            InfoCard(state.instructionFa, if (state.step == HypoUiState.Step.RECOVERED) Tone.GOOD else Tone.DANGER)
+            InfoCard(state.instructionFa, if (state.step == HypoUiState.Step.RECOVERED) Tone.GOOD else Tone.DANGER, alwaysExpanded = true)
         }
         when (state.step) {
             HypoUiState.Step.ENTER_GLUCOSE, HypoUiState.Step.RETEST -> {
@@ -44,18 +64,14 @@ fun HypoScreen(
                     labelFa = if (state.step == HypoUiState.Step.RETEST) "حالا دوباره تست بگیر. قند چنده؟" else "قند الان چنده؟",
                     errorFa = state.errorFa,
                 )
-                BigButton("ثبت کن", enabled = glucose.isNotBlank() && !state.saving) { onSubmitGlucose(glucose) }
             }
             HypoUiState.Step.TREAT_AND_WAIT -> {
-                state.treatmentFa?.let { InfoCard(it, Tone.WARN, titleFa = "همین حالا بده") }
+                state.treatmentFa?.let { InfoCard(it, Tone.WARN, titleFa = "همین حالا بده", alwaysExpanded = true) }
                 state.retestInMinutesFa?.let {
                     InfoCard("برنامه $it دیگر برای تست دوباره یادآوری می‌کند. تا آن وقت کنارش بمان.", Tone.PLAIN)
                 }
-                BigButton("دادم") { onTreatmentGiven() }
             }
-            HypoUiState.Step.RECOVERED -> {
-                BigButton("برگرد به خانه") { onDoneHome() }
-            }
+            HypoUiState.Step.RECOVERED -> Unit
         }
         if (state.step != HypoUiState.Step.RECOVERED) {
             if (!confirmClose) {

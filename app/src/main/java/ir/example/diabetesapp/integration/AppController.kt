@@ -48,6 +48,7 @@ import ir.example.diabetesapp.domain.tehranTimeFa
 import ir.example.diabetesapp.domain.upcomingAlarms
 import ir.example.diabetesapp.domain.validateSettings
 import ir.example.diabetesapp.sync.ActionOutcome
+import ir.example.diabetesapp.sync.GetStatePager
 import ir.example.diabetesapp.sync.Json
 import ir.example.diabetesapp.sync.PairOutcome
 import ir.example.diabetesapp.sync.asObject
@@ -56,6 +57,7 @@ import ir.example.diabetesapp.sync.newClientMutationId
 import ir.example.diabetesapp.sync.num
 import ir.example.diabetesapp.sync.obj
 import ir.example.diabetesapp.sync.str
+import ir.example.diabetesapp.sync.settingsStampAfterSave
 import ir.example.diabetesapp.sync.updateSettingsArgs
 import ir.example.diabetesapp.ui.AnalysisUiState
 import ir.example.diabetesapp.ui.AppUiState
@@ -339,22 +341,65 @@ class AppController(
             hypoInProgress = hypoStartedAtMs != null,
             syncWarningFa = syncWarn,
         )
+        val lastSyncMs = syncConfig.lastSyncAtMs
         platform.updateWidget(
-            when (nextUi) {
-                is NextStepUi.DueNow -> nextUi.titleFa
-                is NextStepUi.MealStart -> "وقت ${nextUi.meal.labelFa} است"
-                is NextStepUi.Future -> nextUi.titleFa
-                NextStepUi.AllDone -> "همه‌چیز انجام شده"
-                NextStepUi.Loading -> "قدم بعدی"
-            },
-            when (nextUi) {
-                is NextStepUi.DueNow -> nextUi.detailFa
-                is NextStepUi.MealStart -> nextUi.detailFa
-                is NextStepUi.Future ->
-                    "ساعت ${nextUi.timeFa}${if (nextUi.tomorrow) " فردا" else ""}"
-                NextStepUi.AllDone -> "خیالت راحت."
-                NextStepUi.Loading -> "برنامه را باز کن."
-            },
+            ir.example.diabetesapp.platform.WidgetSnapshot(
+                dateFa = formatJalaliFa(nowMs),
+                nextStepTitleFa = when {
+                    hypoStartedAtMs != null -> "ادامه افت قند"
+                    pending != null -> "انسولین را زدی؟"
+                    else -> when (nextUi) {
+                        is NextStepUi.DueNow -> nextUi.titleFa
+                        is NextStepUi.MealStart -> "وقت ${nextUi.meal.labelFa} است"
+                        is NextStepUi.Future -> nextUi.titleFa
+                        NextStepUi.AllDone -> "همه‌چیز انجام شده"
+                        NextStepUi.Loading -> "قدم بعدی"
+                    }
+                },
+                nextStepDetailFa = when {
+                    hypoStartedAtMs != null ->
+                        "افت قند ناتمام است. اول همین را تمام کن."
+                    pending != null -> pendingDetail(pending)
+                    else -> when (nextUi) {
+                        is NextStepUi.DueNow -> nextUi.detailFa
+                        is NextStepUi.MealStart -> nextUi.detailFa
+                        is NextStepUi.Future ->
+                            "ساعت ${nextUi.timeFa}${if (nextUi.tomorrow) " فردا" else ""}"
+                        NextStepUi.AllDone -> "خیالت راحت."
+                        NextStepUi.Loading -> "برنامه را باز کن."
+                    }
+                },
+                nextStepDestination = when {
+                    hypoStartedAtMs != null -> Destination.HYPO.name
+                    pending != null -> Destination.CONFIRM_PENDING.name
+                    nextUi is NextStepUi.DueNow -> nextUi.target.name
+                    nextUi is NextStepUi.MealStart -> Destination.MEAL.name
+                    else -> Destination.HOME.name
+                },
+                nextStepMeal = (nextUi as? NextStepUi.MealStart)?.meal?.name,
+                urgent = hypoStartedAtMs != null || pending != null,
+                lastGlucoseFa = last?.let {
+                    "${faNum(it.value)} — ساعت ${tehranTimeFa(it.measuredAtMs)}"
+                },
+                nextBasalFa = when {
+                    settings.dose.basalUnits <= 0.0 -> "دستور پایه وارد نشده"
+                    basalToday != null ->
+                        "فردا ساعت ${faDigits(settings.dose.basalTime)}"
+                    else -> "امروز ساعت ${faDigits(settings.dose.basalTime)}"
+                },
+                syncFa = when {
+                    queueFailed > 0 ->
+                        "${faNum(queueFailed)} ثبت روی سرور ذخیره نشده"
+                    queuePending > 0 ->
+                        "${faNum(queuePending)} ثبت در صف ارسال"
+                    syncConfig.endpoint.isBlank() -> "فقط روی همین گوشی"
+                    lastSyncMs != null ->
+                        "همگام شد — ${formatJalaliFa(lastSyncMs, false)}" +
+                            " ساعت ${tehranTimeFa(lastSyncMs)}"
+                    else -> "وصل است؛ هنوز همگام نشده"
+                },
+                updatedFa = "${formatJalaliFa(nowMs, false)} ساعت ${tehranTimeFa(nowMs)}",
+            )
         )
         update { st ->
             st.copy(
@@ -441,6 +486,8 @@ class AppController(
             secrets.readToken() is SecretRead.Present
         return prev.copy(
             connected = connected,
+            savedEndpoint = syncConfig.endpoint,
+            savedAlternateEndpoint = syncConfig.alternateEndpoint,
             deviceNameFa = syncConfig.deviceName.takeIf { it.isNotBlank() },
             lastSyncFa = syncConfig.lastSyncAtMs?.let {
                 "${formatJalaliFa(it)} ساعت ${tehranTimeFa(it)}"
@@ -1528,7 +1575,10 @@ class AppController(
                     ),
                 )) {
                     is ActionOutcome.Answered -> {
-                        if (r.result["ok"] == false) {
+                        // Only an explicit ok=true is a save; a missing
+                        // or garbled ok is a protocol mismatch, never a
+                        // claimed server save (same rule as the queue).
+                        if (r.result["ok"] != true) {
                             update {
                                 it.copy(doctorOrder = it.doctorOrder.copy(
                                     errorFa = r.result.str("message")
@@ -1538,8 +1588,23 @@ class AppController(
                             }
                             return@launchBusy
                         }
+                        // The family server's updateSettings answer
+                        // carries no settingsUpdatedAt; read the new
+                        // CAS stamp back or the next save conflicts
+                        // with the version this phone just wrote.
+                        val fetched = if (
+                            r.result.str("settingsUpdatedAt").isNullOrBlank()
+                        ) {
+                            (runCatching {
+                                sync.callRead(
+                                    "getState",
+                                    mapOf("limit" to
+                                        ir.example.diabetesapp.sync.JsonNumber("1")),
+                                )
+                            }.getOrNull() as? ActionOutcome.Answered)?.result
+                        } else null
                         settingsUpdatedAt =
-                            r.result.str("settingsUpdatedAt")
+                            settingsStampAfterSave(r.result, fetched)
                                 ?: settingsUpdatedAt
                         savedFa = "دستور پزشک روی گوشی و سرور ذخیره شد."
                     }
@@ -1584,15 +1649,22 @@ class AppController(
     }
 
     /* ---------- pairing / sync ---------- */
-    fun pair(address: String, deviceName: String, code: String) {
+    fun pair(
+        address: String, alternateAddress: String,
+        deviceName: String, code: String,
+    ) {
         launchBusy {
             update { it.copy(pairing = it.pairing.copy(busy = true, errorFa = null)) }
             when (val r = sync.pair(
-                address.trim(), syncConfig.alternateEndpoint,
+                address.trim(), alternateAddress.trim(),
                 normalizeDigits(code), deviceName.trim(),
             )) {
                 is PairOutcome.Paired -> {
                     syncConfig = prefs.syncConfig()
+                    // The second route must work for the sync right
+                    // after pairing too, not only after a reload.
+                    AppFactory.alternateEndpointCache =
+                        syncConfig.alternateEndpoint
                     update {
                         it.copy(pairing = it.pairing.copy(
                             busy = false,
@@ -1615,9 +1687,10 @@ class AppController(
         launchBusy {
             sync.disconnect()
             syncConfig = prefs.syncConfig()
+            AppFactory.alternateEndpointCache = ""
             update {
                 it.copy(pairing = PairingUiState(
-                    messageFa = "اتصال قطع شد؛ دفتر روی گوشی و سرور هر دو مانده‌اند و ثبت روی گوشی ادامه دارد.",
+                    messageFa = "اتصال این گوشی قطع شد؛ دفتر روی گوشی و سرور هر دو مانده‌اند و ثبت روی گوشی ادامه دارد. برای باطل‌کردن دسترسی این گوشی روی سرور، مدیر سرور باید دستگاه را همان‌جا باطل کند.",
                 ))
             }
             refreshAll()
@@ -1656,13 +1729,30 @@ class AppController(
     }
 
     private suspend fun pullServerState() {
-        val outcome = runCatching {
-            sync.callRead("getState", emptyMap())
-        }.getOrNull() ?: return
-        if (outcome !is ActionOutcome.Answered) return
-        val result = outcome.result
-        val serverEntries = result.list("entries")
-            ?.mapNotNull { it.asObject() } ?: emptyList()
+        // Page through ALL server entries (newest first, cursor-based):
+        // one unpaged getState silently drops history older than the
+        // first page on a fresh phone. Settings/foods ride page one;
+        // later pages only add entries. A failed later page keeps the
+        // pages already applied and stops, never loops.
+        var args: Map<String, Any?> = GetStatePager.firstPageArgs()
+        var firstPage: Map<String, Any?>? = null
+        val allServerEntries = mutableListOf<Map<String, Any?>>()
+        var pages = 0
+        while (pages < GetStatePager.MAX_PAGES) {
+            val outcome = runCatching {
+                sync.callRead("getState", args)
+            }.getOrNull() ?: break
+            if (outcome !is ActionOutcome.Answered) break
+            pages++
+            if (firstPage == null) firstPage = outcome.result
+            allServerEntries += outcome.result.list("entries")
+                ?.mapNotNull { it.asObject() } ?: emptyList()
+            val next = GetStatePager.nextPageArgs(outcome.result) ?: break
+            if (next == args) break // no cursor progress: never spin
+            args = next
+        }
+        val result = firstPage ?: return
+        val serverEntries = allServerEntries
         val byMutation = entries.associateBy { it.clientMutationId }
         val byServer = entries.associateBy { it.serverId }
         for (m in serverEntries) {

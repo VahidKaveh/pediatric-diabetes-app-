@@ -15,6 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import ir.example.diabetesapp.R
 import ir.example.diabetesapp.ui.GlucoseUiState
 import ir.example.diabetesapp.ui.components.BigButton
 import ir.example.diabetesapp.ui.components.BigNumberField
@@ -42,7 +45,25 @@ fun GlucoseScreen(
     var ketone by remember { mutableStateOf<String?>(null) }
     var selectedSymptoms by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    Page {
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    "درست است، ثبت کن",
+                    enabled = glucose.isNotBlank() && !state.saving,
+                    iconRes = R.drawable.ic_check_circle,
+                    modifier = Modifier.weight(1.6f),
+                ) { onSave(glucose, selectedSymptoms.toList(), ketone) }
+                SecondaryButton(
+                    "برگرد", iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
         ScreenTitle(state.labelFa, state.contextLabelFa)
         BigNumberField(
             value = glucose, onValueChange = { glucose = it },
@@ -68,7 +89,7 @@ fun GlucoseScreen(
         }
 
         if (state.showKetone) {
-            InfoCard("اگر کتون را چک کردی، همان نتیجه روی نوار را انتخاب کن؛ عدد ننویس.", Tone.WARN)
+            InfoCard("اگر کتون را چک کردی، همان نتیجه روی نوار را انتخاب کن؛ عدد ننویس.", Tone.WARN, titleFa = "کتون")
             Text("نتیجه کتون (اختیاری)")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(
@@ -85,10 +106,6 @@ fun GlucoseScreen(
             }
         }
 
-        BigButton("درست است، ثبت کن", enabled = glucose.isNotBlank() && !state.saving) {
-            onSave(glucose, selectedSymptoms.toList(), ketone)
-        }
-        SecondaryButton("برگرد") { onBack() }
     }
 }
 

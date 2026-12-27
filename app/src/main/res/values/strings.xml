@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">دفتر قند و انسولین</string>
-    <string name="widget_label">قدم بعدی</string>
+    <string name="widget_label">قدم بعدی و ثبت سریع</string>
+    <string name="widget_description">قدم بعدی، ثبت سریع قند و غذا؛ آخرین قند پیش‌فرض پنهان است.</string>
     <string name="shortcut_glucose_short">ثبت قند</string>
     <string name="shortcut_glucose_long">ثبت قند تازه</string>
     <string name="shortcut_meal_short">غذا</string>

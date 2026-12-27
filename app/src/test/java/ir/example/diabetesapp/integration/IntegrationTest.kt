@@ -136,8 +136,10 @@ class IntegrationTest {
             this.alarms = alarms
         }
         override fun cancelAlarm(id: String) {}
-        override fun updateWidget(titleFa: String, detailFa: String) {
-            widgetTitle = titleFa
+        override fun updateWidget(
+            snapshot: ir.example.diabetesapp.platform.WidgetSnapshot,
+        ) {
+            widgetTitle = snapshot.nextStepTitleFa
         }
         override fun enqueueSyncWork() {}
         override fun notifySync(titleFa: String, bodyFa: String) {}

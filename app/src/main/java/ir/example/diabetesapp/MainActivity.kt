@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import ir.example.diabetesapp.integration.AppEffect
 import ir.example.diabetesapp.platform.AlarmScheduler
+import ir.example.diabetesapp.platform.NextStepWidget
 import ir.example.diabetesapp.platform.NotificationChannels
 import ir.example.diabetesapp.platform.PlatformPermissions
 import ir.example.diabetesapp.platform.PlatformWorkers
@@ -21,6 +22,7 @@ import ir.example.diabetesapp.platform.ReportExporter
 import ir.example.diabetesapp.ui.AppViewModel
 import ir.example.diabetesapp.ui.Destination
 import ir.example.diabetesapp.ui.DiabetesApp
+import ir.example.diabetesapp.ui.MealKind
 import ir.example.diabetesapp.ui.theme.DiabetesTheme
 import java.io.File
 
@@ -71,6 +73,7 @@ class MainActivity : ComponentActivity() {
         PlatformWorkers.enqueuePeriodicChecks(this)
         PlatformWorkers.enqueueSync(this)
         viewModel.start(destinationFrom(intent))
+        mealFrom(intent)?.let { viewModel.controller.startMeal(it) }
         refreshPermissions()
         setContent {
             val state by viewModel.state.collectAsState()
@@ -125,7 +128,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        viewModel.controller.navigate(destinationFrom(intent))
+        val meal = mealFrom(intent)
+        if (meal != null) viewModel.controller.startMeal(meal)
+        else viewModel.controller.navigate(destinationFrom(intent))
+    }
+
+    /** Widget «غذا» shortcut opens the snack flow directly. */
+    private fun mealFrom(intent: Intent?): MealKind? {
+        val name = intent?.getStringExtra(NextStepWidget.EXTRA_MEAL) ?: return null
+        return runCatching { MealKind.valueOf(name) }.getOrNull()
     }
 
     override fun onResume() {

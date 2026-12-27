@@ -1,5 +1,6 @@
 package ir.example.diabetesapp.integration
 
+import ir.example.diabetesapp.platform.WidgetSnapshot
 import ir.example.diabetesapp.sync.ActionOutcome
 import ir.example.diabetesapp.sync.MutationQueue
 import ir.example.diabetesapp.sync.PairOutcome
@@ -111,7 +112,7 @@ data class PlatformAlarm(
 interface PlatformPort {
     fun scheduleAlarms(alarms: List<PlatformAlarm>)
     fun cancelAlarm(id: String)
-    fun updateWidget(titleFa: String, detailFa: String)
+    fun updateWidget(snapshot: WidgetSnapshot)
     fun enqueueSyncWork()
     fun notifySync(titleFa: String, bodyFa: String)
     /** Legacy WebView data present on disk (detect only, never parse). */

@@ -127,3 +127,20 @@ fun entriesToMerge(
         (e["clientMutationId"] as? String)?.let { it !in serverClientMutationIds }
         ?: true
 }
+
+/**
+ * The settings version stamp after a successful updateSettings. The
+ * family server's updateSettings answer is a bare {ok, id, message}
+ * with NO settingsUpdatedAt, so the caller must read the new stamp
+ * back from getState; keeping the pre-save stamp makes the NEXT save
+ * fail CAS against the version this phone itself just wrote. Prefer a
+ * stamp in the save answer when a server does send one.
+ */
+fun settingsStampAfterSave(
+    saveResult: Map<String, Any?>,
+    fetchedState: Map<String, Any?>?,
+): String? =
+    saveResult.str("settingsUpdatedAt")?.takeIf { it.isNotBlank() }
+        ?: fetchedState?.obj("settings")?.str("settingsUpdatedAt")
+            ?.takeIf { it.isNotBlank() }
+        ?: fetchedState?.str("settingsUpdatedAt")?.takeIf { it.isNotBlank() }

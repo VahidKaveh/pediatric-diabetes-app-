@@ -11,9 +11,13 @@ import javax.net.ssl.SSLException
 /**
  * Family-server sync protocol client (docs/SYNC-PROTOCOL-fa.md).
  *
- *  POST {base}/pair     {code, deviceName}        -> {token, deviceId}
+ *  POST {base}/pair     {code, deviceName}        -> {ok, token, message}
  *  POST {base}/actions  {action, args} + Bearer   -> bare action result
- *  POST {base}/revoke   {} + Bearer               -> token invalidated
+ *
+ * Those are the ONLY two POST routes the family server implements.
+ * There is no self-revoke route: disconnecting on the phone clears the
+ * local token, but the device stays valid server-side until the server
+ * manager revokes it there. The UI must say so, never fake revocation.
  *
  * No server address, token or pairing code is baked into the source or
  * the APK: the manager enters the endpoint in settings, the token comes
@@ -54,7 +58,6 @@ object EndpointRules {
 
     /** {base}/pair derived from the configured actions endpoint. */
     fun pairUrl(endpoint: String): String? = siblingUrl(endpoint, "pair")
-    fun revokeUrl(endpoint: String): String? = siblingUrl(endpoint, "revoke")
 
     /** The actions URL itself, normalized (query/fragment dropped). */
     fun actionsUrl(endpoint: String): String? {
@@ -186,19 +189,38 @@ class SyncClient(
      * Caller persists token+endpoint atomically (token first) only on
      * [PairOutcome.Paired].
      */
-    fun pair(endpoint: String, code: String, deviceName: String): PairOutcome {
+    fun pair(
+        endpoint: String,
+        code: String,
+        deviceName: String,
+        /**
+         * Alternate endpoint typed for THIS pairing attempt. Null =
+         * fall back to the configured alternate; blank = explicitly no
+         * alternate, so a stale alternate from a previous server can
+         * never receive this one-time code.
+         */
+        alternateEndpointOverride: String? = null,
+    ): PairOutcome {
         EndpointRules.errorFa(endpoint)?.let { return PairOutcome.Failed(it) }
         if (endpoint.isBlank()) return PairOutcome.Failed("اول آدرس سرور را بنویس.")
-        if (code.trim().length < 4) {
+        // Server codes are alphanumeric groups (XXXX-XXXX-XXXX) and the
+        // server normalizes case/dashes itself; mirror that here so a
+        // code typed with spaces or lowercase still pairs, and reject a
+        // clearly incomplete code locally instead of burning a round
+        // trip (server minimum after normalization is 8 characters).
+        val normalizedCode = code.filter { it.isLetterOrDigit() }.uppercase()
+        if (normalizedCode.length < 8) {
             return PairOutcome.Failed("کد جفت‌سازی را کامل بنویس.")
         }
         val url = EndpointRules.pairUrl(endpoint)
             ?: return PairOutcome.Failed("آدرس سرور درست نیست.")
+        val alternate = alternateEndpointOverride ?: alternateEndpoint().orEmpty()
+        EndpointRules.errorFa(alternate)?.let { return PairOutcome.Failed(it) }
         val body = Json.stringify(
-            mapOf("code" to code.trim(), "deviceName" to deviceName),
+            mapOf("code" to normalizedCode, "deviceName" to deviceName),
         )
         val res = try {
-            postWithAlternate(url, EndpointRules.pairUrl(alternateEndpoint().orEmpty()), jsonHeaders(null), body)
+            postWithAlternate(url, EndpointRules.pairUrl(alternate), jsonHeaders(null), body)
         } catch (e: IOException) {
             return PairOutcome.Failed(
                 SyncMessages.networkFa(unwrap(e)) +
@@ -235,10 +257,14 @@ class SyncClient(
             return ActionOutcome.NetworkError(SyncMessages.networkFa(unwrap(e)))
         }
         if (res.status !in 200..299) {
-            // Prefer the server's own plain reason when it sent one.
+            // Prefer the server's own plain reason when it sent one in
+            // Persian. The family server's transport-level reasons are
+            // English ("unauthorized", "unknown action", ...); those
+            // must never reach the family UI raw — the Persian mapping
+            // below covers every status.
             val serverMsg = Json.parseOrNull(res.body).asObject()
                 ?.let { it.str("message") ?: it.str("error") }
-                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { msg -> msg.any { it in '\u0600'..'\u06FF' } }
             return ActionOutcome.HttpError(
                 res.status,
                 serverMsg ?: SyncMessages.httpFa(res.status, pairing = false),
@@ -247,21 +273,6 @@ class SyncClient(
         val result = Json.parseOrNull(res.body).asObject()
             ?: return ActionOutcome.Unreadable(SyncMessages.UNREADABLE_FA)
         return ActionOutcome.Answered(result)
-    }
-
-    /** True only when the server confirmed revocation. */
-    fun revoke(endpoint: String, token: String): Boolean {
-        val url = EndpointRules.revokeUrl(endpoint) ?: return false
-        return try {
-            postWithAlternate(
-                url,
-                EndpointRules.revokeUrl(alternateEndpoint().orEmpty()),
-                jsonHeaders(token), "{}",
-            )
-                .status in 200..299
-        } catch (e: IOException) {
-            false
-        }
     }
 
     /**
@@ -292,6 +303,43 @@ class SyncClient(
     }
 
     private fun unwrap(e: IOException): Throwable = e.cause ?: e
+}
+
+
+/**
+ * getState pagination. The server returns entries newest-first, at most
+ * `limit` per page (default 1000), plus hasMoreEntries; the next page
+ * is addressed by the cursor (cursorOccurredAt + cursorId) of the
+ * oldest entry of the current page. A single unpaged call silently
+ * drops every entry older than the first page on a fresh phone, so
+ * pull must loop until [nextPageArgs] returns null.
+ */
+object GetStatePager {
+    const val PAGE_SIZE = 1000
+    /** Hard stop so a misbehaving server cannot loop the pull forever. */
+    const val MAX_PAGES = 50
+
+    fun firstPageArgs(): Map<String, Any?> =
+        mapOf("limit" to JsonNumber(PAGE_SIZE.toString()))
+
+    /**
+     * Args for the next page, or null when this page is the last one
+     * (or carries no usable cursor, in which case looping would
+     * re-fetch the same page forever).
+     */
+    fun nextPageArgs(page: Map<String, Any?>): Map<String, Any?>? {
+        if (page["hasMoreEntries"] != true) return null
+        val entries = page.list("entries") ?: return null
+        val last = entries.lastOrNull().asObject() ?: return null
+        val occurredAt = last.str("occurredAt")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val id = last["id"] ?: return null
+        return mapOf(
+            "limit" to JsonNumber(PAGE_SIZE.toString()),
+            "cursorOccurredAt" to occurredAt,
+            "cursorId" to id,
+        )
+    }
 }
 
 /**

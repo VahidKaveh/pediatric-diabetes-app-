@@ -37,6 +37,11 @@ private val LightColors = lightColorScheme(
     surfaceVariant = Color(0xFFE3EAF0),
     onSurfaceVariant = Color(0xFF33424F),
     outline = Color(0xFF5B6B78),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF0F4F8),
+    surfaceContainer = Color(0xFFE8EFF5),
+    surfaceContainerHigh = Color(0xFFDFE9F1),
+    surfaceContainerHighest = Color(0xFFD6E2EC),
 )
 
 private val DarkColors = darkColorScheme(
@@ -46,8 +51,14 @@ private val DarkColors = darkColorScheme(
     onPrimaryContainer = Color(0xFFD6EAF8),
     secondary = Color(0xFF7FD6A8),
     onSecondary = Color(0xFF07301D),
+    secondaryContainer = Color(0xFF12402A),
+    onSecondaryContainer = Color(0xFFD3EFDF),
+    // Explicit dark containers: without these Material fell back to a
+    // saturated red card with pale text (real-phone screenshot).
     error = Color(0xFFF2B8B5),
     onError = Color(0xFF601410),
+    errorContainer = Color(0xFF5C1A16),
+    onErrorContainer = Color(0xFFF9DEDC),
     background = Color(0xFF0E141A),
     onBackground = Color(0xFFE6EEF4),
     surface = Color(0xFF16202A),
@@ -55,21 +66,32 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = Color(0xFF24313D),
     onSurfaceVariant = Color(0xFFC2D2DE),
     outline = Color(0xFF8A9BA8),
+    surfaceContainerLowest = Color(0xFF0A0F14),
+    surfaceContainerLow = Color(0xFF131C25),
+    surfaceContainer = Color(0xFF1A2530),
+    surfaceContainerHigh = Color(0xFF212F3D),
+    surfaceContainerHighest = Color(0xFF293A4A),
 )
 
 /**
- * Large base sizes for the mother; system font scale still applies on top.
+ * Readable but not giant base sizes for the mother; the system font
+ * scale (accessibility large text) still applies on top of these sp
+ * values, and every screen scrolls with a sticky action bar, so large
+ * system fonts wrap/scroll instead of trapping buttons.
  * FontFamily.Default until a licensed Persian font (e.g. Vazirmatn) is
  * bundled by the toolchain step — do not ship a font without its license.
  */
 private val AppTypography = Typography(
-    headlineLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 44.sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 38.sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 34.sp),
-    titleMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 30.sp),
-    bodyLarge = TextStyle(fontFamily = FontFamily.Default, fontSize = 20.sp, lineHeight = 30.sp),
-    bodyMedium = TextStyle(fontFamily = FontFamily.Default, fontSize = 18.sp, lineHeight = 27.sp),
-    labelLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp),
+    headlineLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 40.sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 33.sp),
+    titleLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 28.sp),
+    titleMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 26.sp),
+    titleSmall = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 23.sp),
+    bodyLarge = TextStyle(fontFamily = FontFamily.Default, fontSize = 17.sp, lineHeight = 26.sp),
+    bodyMedium = TextStyle(fontFamily = FontFamily.Default, fontSize = 15.sp, lineHeight = 23.sp),
+    bodySmall = TextStyle(fontFamily = FontFamily.Default, fontSize = 13.sp, lineHeight = 19.sp),
+    labelLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 23.sp),
+    labelMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp),
 )
 
 @Composable

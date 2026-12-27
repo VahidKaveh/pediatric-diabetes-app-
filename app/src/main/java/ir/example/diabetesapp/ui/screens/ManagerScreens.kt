@@ -1,5 +1,7 @@
 package ir.example.diabetesapp.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.OutlinedTextField
@@ -12,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import ir.example.diabetesapp.R
 import ir.example.diabetesapp.ui.AnalysisUiState
 import ir.example.diabetesapp.ui.Destination
 import ir.example.diabetesapp.ui.DoctorOrderUiState
@@ -25,7 +28,10 @@ import ir.example.diabetesapp.ui.components.InfoCard
 import ir.example.diabetesapp.ui.components.Page
 import ir.example.diabetesapp.ui.components.ScreenTitle
 import ir.example.diabetesapp.ui.components.SecondaryButton
+import ir.example.diabetesapp.ui.components.TimeFaPickerDialog
 import ir.example.diabetesapp.ui.components.Tone
+import ir.example.diabetesapp.ui.faDigits
+import ir.example.diabetesapp.ui.normalizeDigits
 import ir.example.diabetesapp.ui.theme.DiabetesTheme
 
 /** «بیشتر»: everything that is not a daily decision, one tap each. */
@@ -33,25 +39,28 @@ import ir.example.diabetesapp.ui.theme.DiabetesTheme
 fun MoreScreen(onNavigate: (Destination) -> Unit) {
     Page {
         ScreenTitle("بیشتر")
-        BigButton("گزارش پزشک") { onNavigate(Destination.REPORT) }
-        SecondaryButton("تحلیل") { onNavigate(Destination.ANALYSIS) }
-        SecondaryButton("کارت اضطراری") { onNavigate(Destination.EMERGENCY) }
-        SecondaryButton("تنظیمات مدیر") { onNavigate(Destination.MANAGER_PIN) }
+        BigButton("گزارش پزشک", iconRes = R.drawable.ic_report) { onNavigate(Destination.REPORT) }
+        SecondaryButton("تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
+        SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY) }
+        SecondaryButton("تنظیمات مدیر", iconRes = R.drawable.ic_settings) { onNavigate(Destination.MANAGER_PIN) }
     }
 }
 
 @Composable
 fun EmergencyScreen(state: EmergencyUiState, onCall: (String) -> Unit, onBack: () -> Unit) {
-    Page {
+    Page(
+        bottomBar = {
+            SecondaryButton("برگرد به خانه", iconRes = R.drawable.ic_home) { onBack() }
+        },
+    ) {
         ScreenTitle("کارت اضطراری")
         InfoCard("اول افت قند را از صفحه «افت قند» شروع کن؛ این کارت برای تماس است.", Tone.WARN)
-        if (state.doctorPhone != null) BigButton("تلفن دکتر: ${state.doctorPhone}") { onCall(state.doctorPhone) }
-        if (state.familyPhone != null) SecondaryButton("تلفن خانواده: ${state.familyPhone}") { onCall(state.familyPhone) }
+        if (state.doctorPhone != null) BigButton("تلفن دکتر: ${state.doctorPhone}", iconRes = R.drawable.ic_phone) { onCall(state.doctorPhone) }
+        if (state.familyPhone != null) SecondaryButton("تلفن خانواده: ${state.familyPhone}", iconRes = R.drawable.ic_phone) { onCall(state.familyPhone) }
         if (state.doctorPhone == null && state.familyPhone == null) {
             InfoCard("شماره‌ها را مدیر در تنظیمات مدیر، بخش کارت اضطراری، وارد می‌کند.", Tone.PLAIN)
         }
         state.doctorOrderFa?.let { InfoCard(it, Tone.PLAIN, titleFa = "دستور فعلی پزشک") }
-        SecondaryButton("برگرد به خانه") { onBack() }
     }
 }
 
@@ -59,13 +68,27 @@ fun EmergencyScreen(state: EmergencyUiState, onCall: (String) -> Unit, onBack: (
 @Composable
 fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String) -> Unit, onBack: () -> Unit) {
     var pin by remember { mutableStateOf("") }
-    Page {
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    if (state.pinChecking) "در حال بررسی رمز…" else "باز کن",
+                    enabled = pin.length >= 4 && !state.pinChecking,
+                    iconRes = R.drawable.ic_lock,
+                    modifier = Modifier.weight(1.6f),
+                ) { onUnlock(pin) }
+                SecondaryButton(
+                    "برگرد", iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
         ScreenTitle("تنظیمات مدیر", "این بخش برای مدیر است.")
         BigNumberField(pin, { pin = it }, "رمز مدیر", errorFa = state.pinErrorFa, password = true)
-        BigButton(if (state.pinChecking) "در حال بررسی رمز…" else "باز کن", enabled = pin.length >= 4 && !state.pinChecking) {
-            onUnlock(pin)
-        }
-        SecondaryButton("برگرد") { onBack() }
     }
 }
 
@@ -73,11 +96,11 @@ fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String) -> Unit, onBack: 
 fun ManagerMenuScreen(onNavigate: (Destination) -> Unit, onLock: () -> Unit) {
     Page {
         ScreenTitle("تنظیمات مدیر", "تنظیمات فقط با حساب مدیر عوض می‌شود.")
-        BigButton("دستور فعلی پزشک") { onNavigate(Destination.DOCTOR_ORDER) }
-        SecondaryButton("آلارم‌ها و اجازه‌ها") { onNavigate(Destination.ALARMS_PERMISSIONS) }
-        SecondaryButton("جفت‌سازی و همگام‌سازی") { onNavigate(Destination.PAIRING) }
-        SecondaryButton("پشتیبان و بازیابی") { onNavigate(Destination.BACKUP) }
-        SecondaryButton("قفل کن") { onLock() }
+        BigButton("دستور فعلی پزشک", iconRes = R.drawable.ic_book) { onNavigate(Destination.DOCTOR_ORDER) }
+        SecondaryButton("آلارم‌ها و اجازه‌ها", iconRes = R.drawable.ic_alarm) { onNavigate(Destination.ALARMS_PERMISSIONS) }
+        SecondaryButton("جفت‌سازی و همگام‌سازی", iconRes = R.drawable.ic_sync) { onNavigate(Destination.PAIRING) }
+        SecondaryButton("پشتیبان و بازیابی", iconRes = R.drawable.ic_backup) { onNavigate(Destination.BACKUP) }
+        SecondaryButton("قفل کن", iconRes = R.drawable.ic_lock) { onLock() }
     }
 }
 
@@ -97,17 +120,42 @@ fun DoctorOrderScreen(
     var basalUnits by remember(state.basalUnitsFa) { mutableStateOf(state.basalUnitsFa) }
     var basalTime by remember(state.basalTimeFa) { mutableStateOf(state.basalTimeFa) }
     var reason by remember { mutableStateOf("") }
-    Page {
+    var showTimePicker by remember { mutableStateOf(false) }
+    if (showTimePicker) {
+        TimeFaPickerDialog(
+            titleFa = "ساعت انسولین پایه",
+            initialHhMm = normalizeDigits(basalTime),
+            onDismiss = { showTimePicker = false },
+            onConfirm = { basalTime = it; showTimePicker = false },
+        )
+    }
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    "ذخیره دستور پزشک", enabled = reason.isNotBlank(),
+                    iconRes = R.drawable.ic_check_circle,
+                    modifier = Modifier.weight(1.6f),
+                ) { onSave(coefficient, threshold, basalUnits, basalTime, reason) }
+                SecondaryButton(
+                    "برگرد", iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
         ScreenTitle("دستور فعلی پزشک")
         InfoCard("فقط وقتی پزشک دستور تازه داده است این‌ها را عوض کن.", Tone.WARN)
         BigNumberField(coefficient, { coefficient = it }, "ضریب غذا", decimal = true)
         BigNumberField(threshold, { threshold = it }, "مرز اصلاحی قند")
         BigNumberField(basalUnits, { basalUnits = it }, "انسولین پایه (واحد)", decimal = true)
-        OutlinedTextField(
-            value = basalTime, onValueChange = { basalTime = it },
-            label = { Text("ساعت انسولین پایه (مثل ۱۱:۰۰)") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-        )
+        SecondaryButton(
+            "ساعت انسولین پایه: ${faDigits(normalizeDigits(basalTime))}",
+            iconRes = R.drawable.ic_clock,
+        ) { showTimePicker = true }
         OutlinedTextField(
             value = reason, onValueChange = { reason = it },
             label = { Text("دلیل تغییر (لازم است)") },
@@ -115,10 +163,6 @@ fun DoctorOrderScreen(
         )
         state.errorFa?.let { InfoCard(it, Tone.DANGER) }
         state.savedFa?.let { InfoCard(it, Tone.GOOD) }
-        BigButton("ذخیره دستور پزشک", enabled = reason.isNotBlank()) {
-            onSave(coefficient, threshold, basalUnits, basalTime, reason)
-        }
-        SecondaryButton("برگرد") { onBack() }
     }
 }
 
@@ -132,27 +176,30 @@ fun AlarmsPermissionsScreen(
     onTestAlarm: () -> Unit,
     onBack: () -> Unit,
 ) {
-    Page {
+    Page(
+        bottomBar = {
+            SecondaryButton("برگرد", iconRes = R.drawable.ic_back) { onBack() }
+        },
+    ) {
         ScreenTitle("آلارم‌ها و اجازه‌ها")
         if (state.notificationsGranted) {
             InfoCard("اجازه اعلان داده شده؛ آلارم با برنامه بسته هم می‌آید.", Tone.GOOD)
         } else {
             InfoCard("اجازه اعلان داده نشده؛ آلارم با برنامه بسته نمی‌آید.", Tone.DANGER)
-            BigButton("اجازه اعلان بده") { onRequestNotifications() }
+            BigButton("اجازه اعلان بده", iconRes = R.drawable.ic_alarm) { onRequestNotifications() }
         }
         if (state.exactAlarmGranted) {
             InfoCard("آلارم دقیق فعال است؛ سر وقت می‌آید.", Tone.GOOD)
         } else {
             InfoCard("آلارم دقیق فعال نیست؛ ممکن است چند دقیقه دیر بیاید.", Tone.WARN)
-            SecondaryButton("فعال کردن آلارم دقیق") { onOpenExactAlarmSettings() }
+            SecondaryButton("فعال کردن آلارم دقیق", iconRes = R.drawable.ic_clock) { onOpenExactAlarmSettings() }
         }
         if (!state.batteryUnrestricted) {
             InfoCard("برای اینکه گوشی برنامه را نخواباند، مصرف باتری برنامه را «بدون محدودیت» کن.", Tone.WARN)
             SecondaryButton("تنظیم باتری") { onOpenBatterySettings() }
         }
         state.testAlarmFa?.let { InfoCard(it, Tone.PLAIN) }
-        SecondaryButton("تست آلارم یک دقیقه دیگر") { onTestAlarm() }
-        SecondaryButton("برگرد") { onBack() }
+        SecondaryButton("تست آلارم یک دقیقه دیگر", iconRes = R.drawable.ic_alarm) { onTestAlarm() }
     }
 }
 
@@ -163,16 +210,41 @@ fun AlarmsPermissionsScreen(
 @Composable
 fun PairingScreen(
     state: PairingUiState,
-    onPair: (serverAddress: String, deviceName: String, code: String) -> Unit,
+    onPair: (
+        serverAddress: String, alternateAddress: String,
+        deviceName: String, code: String,
+    ) -> Unit,
     onSyncNow: () -> Unit,
     onDisconnect: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var address by remember { mutableStateOf("") }
+    var address by remember(state.savedEndpoint) {
+        mutableStateOf(state.savedEndpoint)
+    }
+    var alternateAddress by remember(state.savedAlternateEndpoint) {
+        mutableStateOf(state.savedAlternateEndpoint)
+    }
     var deviceName by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var confirmDisconnect by remember { mutableStateOf(false) }
-    Page {
+    Page(
+        bottomBar = {
+            if (state.connected) {
+                BigButton(
+                    "همین حالا همگام کن", enabled = !state.busy,
+                    iconRes = R.drawable.ic_sync,
+                ) { onSyncNow() }
+            } else {
+                BigButton(
+                    if (state.busy) "در حال جفت‌سازی…" else "این گوشی را جفت کن",
+                    enabled = address.isNotBlank() && deviceName.isNotBlank() &&
+                        code.isNotBlank() && !state.busy,
+                    iconRes = R.drawable.ic_sync,
+                ) { onPair(address.trim(), alternateAddress.trim(), deviceName.trim(), code) }
+            }
+            SecondaryButton("برگرد", iconRes = R.drawable.ic_back) { onBack() }
+        },
+    ) {
         ScreenTitle("جفت‌سازی و همگام‌سازی")
         if (state.connected) {
             InfoCard(
@@ -181,19 +253,25 @@ fun PairingScreen(
                     (state.lastSyncFa?.let { " آخرین همگام‌سازی: $it." } ?: " هنوز همگام‌سازی موفقی ثبت نشده."),
                 Tone.GOOD,
             )
-            BigButton("همین حالا همگام کن", enabled = !state.busy) { onSyncNow() }
             if (!confirmDisconnect) {
                 SecondaryButton("قطع اتصال از سرور خانواده") { confirmDisconnect = true }
             } else {
-                InfoCard("با قطع اتصال، دفتر روی گوشی و سرور هر دو می‌مانند و برنامه در حالت محلی ادامه می‌دهد.", Tone.WARN)
+                InfoCard("با قطع اتصال، دفتر روی گوشی و سرور هر دو می‌مانند و برنامه در حالت محلی ادامه می‌دهد. دسترسی این گوشی روی سرور با این کار باطل نمی‌شود؛ برای باطل‌کردنش مدیر سرور باید دستگاه را همان‌جا باطل کند.", Tone.WARN, titleFa = "قطع اتصال یعنی چه؟", summaryFa = "دفتر روی گوشی و سرور هر دو می‌مانند.")
                 BigButton("بله، قطع کن", danger = true) { onDisconnect() }
                 SecondaryButton("نه، وصل بماند") { confirmDisconnect = false }
             }
         } else {
-            InfoCard("نام این گوشی را بنویس تا روی سرور معلوم باشد کدام گوشی است. کد یک‌بارمصرف را وارد کن.", Tone.PLAIN)
+            InfoCard("نام این گوشی را بنویس تا روی سرور معلوم باشد کدام گوشی است. کد یک‌بارمصرف را وارد کن. اگر مدیر سرور آدرس دومی برای مسیر جایگزین داده، آن را هم بنویس تا اگر مسیر اول روی این اینترنت بسته بود، برنامه خودش از مسیر دوم وصل شود.", Tone.PLAIN, titleFa = "چطور جفت کنم؟", summaryFa = "نام گوشی و کد یک‌بارمصرف را بنویس؛ آدرس دوم اختیاری است.")
             OutlinedTextField(
                 value = address, onValueChange = { address = it },
                 label = { Text("آدرس سرور خانواده (https)") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+            )
+            OutlinedTextField(
+                value = alternateAddress,
+                onValueChange = { alternateAddress = it },
+                label = { Text("آدرس دوم سرور (اختیاری، مسیر جایگزین)") },
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             )
             OutlinedTextField(
@@ -201,28 +279,52 @@ fun PairingScreen(
                 label = { Text("نام این گوشی") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             )
-            BigNumberField(code, { code = it }, "کد یک‌بارمصرف جفت‌سازی")
+            OutlinedTextField(
+                value = code, onValueChange = { code = it },
+                label = { Text("کد یک‌بارمصرف جفت‌سازی") },
+                supportingText = {
+                    Text("کد حرف و عدد دارد؛ همان‌طور که مدیر سرور داده بنویس.")
+                },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    capitalization =
+                        androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
+                    keyboardType =
+                        androidx.compose.ui.text.input.KeyboardType.Ascii,
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+            )
             state.errorFa?.let { InfoCard(it, Tone.DANGER) }
             state.messageFa?.let { InfoCard(it, Tone.GOOD) }
-            BigButton(
-                if (state.busy) "در حال جفت‌سازی…" else "این گوشی را جفت کن",
-                enabled = address.isNotBlank() && deviceName.isNotBlank() && code.isNotBlank() && !state.busy,
-            ) { onPair(address.trim(), deviceName.trim(), code) }
         }
-        SecondaryButton("برگرد") { onBack() }
     }
 }
 
 /** Analysis is a request + a readable answer; it never changes a dose. */
 @Composable
 fun AnalysisScreen(state: AnalysisUiState, onRequest: () -> Unit, onBack: () -> Unit) {
-    Page {
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    if (state.busy) "در حال آماده‌سازی…" else "درخواست تحلیل تازه",
+                    enabled = !state.busy, iconRes = R.drawable.ic_info,
+                    modifier = Modifier.weight(1.6f),
+                ) { onRequest() }
+                SecondaryButton(
+                    "برگرد", iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
         ScreenTitle("تحلیل")
-        InfoCard(state.statusFa, Tone.PLAIN)
+        InfoCard(state.statusFa, Tone.PLAIN, titleFa = "وضعیت تحلیل")
         state.resultFa?.let { InfoCard(it, Tone.ACCENT, titleFa = "نتیجه تحلیل") }
         InfoCard("تحلیل فقط پیشنهاد است؛ دوز را عوض نمی‌کند. تغییر دستور فقط با پزشک و مدیر است.", Tone.WARN)
-        BigButton(if (state.busy) "در حال آماده‌سازی…" else "درخواست تحلیل تازه", enabled = !state.busy) { onRequest() }
-        SecondaryButton("برگرد") { onBack() }
     }
 }
 
@@ -234,13 +336,34 @@ fun BackupScreen(
     onImportBackup: () -> Unit,
     onBack: () -> Unit,
 ) {
-    Page {
+    Page(
+        bottomBar = {
+            BigButton(
+                "ساختن پشتیبان", enabled = !busy, iconRes = R.drawable.ic_backup,
+            ) { onExportBackup() }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SecondaryButton(
+                    "بازیابی از فایل", enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                ) { onImportBackup() }
+                SecondaryButton(
+                    "برگرد", iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
         ScreenTitle("پشتیبان و بازیابی")
-        InfoCard("پشتیبان را در فایلی که خودت انتخاب می‌کنی ذخیره می‌کند. بازیابی، دفتر فعلی را بدون تأیید تو عوض نمی‌کند.", Tone.PLAIN)
-        messageFa?.let { InfoCard(it, Tone.GOOD) }
-        BigButton("ساختن پشتیبان", enabled = !busy) { onExportBackup() }
-        SecondaryButton("بازیابی از فایل", enabled = !busy) { onImportBackup() }
-        SecondaryButton("برگرد") { onBack() }
+        InfoCard(
+            "پشتیبان را در فایلی که خودت انتخاب می‌کنی ذخیره می‌کند. " +
+                "بازیابی، دفتر فعلی را بدون تأیید تو عوض نمی‌کند.",
+            Tone.PLAIN, titleFa = "پشتیبان یعنی چه؟",
+            summaryFa = "یک فایل از دفتر می‌سازی؛ بازیابی بدون تأیید تو چیزی را عوض نمی‌کند.",
+        )
+        messageFa?.let { InfoCard(it, Tone.GOOD, titleFa = "نتیجه") }
     }
 }
 
@@ -248,6 +371,6 @@ fun BackupScreen(
 @Composable
 private fun PairingPreview() {
     DiabetesTheme {
-        PairingScreen(PairingUiState(), onPair = { _, _, _ -> }, onSyncNow = {}, onDisconnect = {}, onBack = {})
+        PairingScreen(PairingUiState(), onPair = { _, _, _, _ -> }, onSyncNow = {}, onDisconnect = {}, onBack = {})
     }
 }

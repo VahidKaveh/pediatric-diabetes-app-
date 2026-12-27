@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import ir.example.diabetesapp.R
 import ir.example.diabetesapp.ui.DoseDecisionUi
 import ir.example.diabetesapp.ui.FoodUiItem
 import ir.example.diabetesapp.ui.GlucoseNeedUi
@@ -68,7 +69,24 @@ fun MealFoodScreen(
     var customAmount by remember { mutableStateOf("") }
     var customEaten by remember { mutableStateOf("") }
     var zeroConfirmed by remember { mutableStateOf(false) }
-    Page {
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    "ادامه", enabled = state.canContinue,
+                    iconRes = R.drawable.ic_food,
+                    modifier = Modifier.weight(1.6f),
+                ) { onContinue() }
+                SecondaryButton(
+                    "برگرد", iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
         ScreenTitle(
             if (state.meal == MealKind.SNACK) "میان‌وعده چه می‌خورد؟" else "${state.meal.labelFa} چه می‌خورد؟",
             "اول خوراکی را انتخاب کن.",
@@ -139,14 +157,17 @@ fun MealFoodScreen(
                 onAddCustomFood(customName, "", "", "", false, true)
             }
         }
-        BigButton("ادامه", enabled = state.canContinue) { onContinue() }
-        SecondaryButton("برگرد") { onBack() }
     }
 }
 
 @Composable
 private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(food.nameFa, style = MaterialTheme.typography.titleMedium)
             Text(
@@ -162,7 +183,8 @@ private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit
                 OutlinedButton(
                     onClick = { onQuantityChange(food.id, (food.quantity - 0.5).coerceAtLeast(0.0)) },
                     enabled = food.quantity > 0,
-                    modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 64.dp)
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 72.dp)
                         .semantics { contentDescription = "کم کن: ${food.nameFa}" },
                 ) { Text("−", style = MaterialTheme.typography.headlineMedium) }
                 Text(
@@ -171,7 +193,8 @@ private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit
                 )
                 Button(
                     onClick = { onQuantityChange(food.id, food.quantity + 0.5) },
-                    modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 64.dp)
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 72.dp)
                         .semantics { contentDescription = "زیاد کن: ${food.nameFa}" },
                 ) { Text("+", style = MaterialTheme.typography.headlineMedium) }
             }
@@ -195,28 +218,47 @@ fun MealGlucoseScreen(
     onBack: () -> Unit,
 ) {
     var glucose by remember { mutableStateOf("") }
-    Page {
+    Page(
+        bottomBar = {
+            when (need) {
+                is GlucoseNeedUi.NeedsFresh -> BigButton(
+                    "ادامه", enabled = glucose.isNotBlank() && !saving,
+                    iconRes = R.drawable.ic_droplet,
+                ) { onSubmitGlucose(glucose) }
+                is GlucoseNeedUi.FreshReady -> {
+                    BigButton(
+                        "ادامه", enabled = !saving,
+                        iconRes = R.drawable.ic_check_circle,
+                    ) { onContinueWithoutGlucose() }
+                    SecondaryButton("قند تازه می‌گیرم", iconRes = R.drawable.ic_droplet) {
+                        onWantFreshGlucose()
+                    }
+                }
+                is GlucoseNeedUi.ZeroCarb -> BigButton(
+                    "ادامه", enabled = !saving,
+                    iconRes = R.drawable.ic_check_circle,
+                ) {
+                    if (glucose.isBlank()) onContinueWithoutGlucose()
+                    else onSubmitGlucose(glucose)
+                }
+            }
+            SecondaryButton("برگرد به خوراکی", iconRes = R.drawable.ic_back) { onBack() }
+        },
+    ) {
         ScreenTitle("قند")
         when (need) {
             is GlucoseNeedUi.NeedsFresh -> {
                 InfoCard(need.messageFa, Tone.WARN, titleFa = "قند تازه بگیر")
                 BigNumberField(glucose, { glucose = it }, "عدد قند تازه", errorFa = errorFa)
-                BigButton("ادامه", enabled = glucose.isNotBlank() && !saving) { onSubmitGlucose(glucose) }
             }
             is GlucoseNeedUi.FreshReady -> {
                 InfoCard(need.messageFa, Tone.GOOD, titleFa = "قند تازه داریم")
-                BigButton("ادامه", enabled = !saving) { onContinueWithoutGlucose() }
-                SecondaryButton("قند تازه می‌گیرم") { onWantFreshGlucose() }
             }
             is GlucoseNeedUi.ZeroCarb -> {
                 InfoCard(need.messageFa, Tone.GOOD, titleFa = "انسولین غذا نمی‌خواهد")
                 BigNumberField(glucose, { glucose = it }, "عدد قند الان (اگر گرفتی)", errorFa = errorFa)
-                BigButton("ادامه", enabled = !saving) {
-                    if (glucose.isBlank()) onContinueWithoutGlucose() else onSubmitGlucose(glucose)
-                }
             }
         }
-        SecondaryButton("برگرد به خوراکی") { onBack() }
     }
 }
 
@@ -235,26 +277,50 @@ fun DoseResultScreen(
     onAskDone: () -> Unit,
     onRecheck: () -> Unit,
 ) {
-    Page {
+    Page(
+        bottomBar = {
+            when (decision) {
+                is DoseDecisionUi.Inject -> Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BigButton(
+                        "زدم", enabled = !saving,
+                        iconRes = R.drawable.ic_check_circle,
+                        modifier = Modifier.weight(1.4f),
+                    ) { onInjected() }
+                    SecondaryButton(
+                        "نزدم", enabled = !saving,
+                        modifier = Modifier.weight(1f),
+                    ) { onNotInjected() }
+                }
+                is DoseDecisionUi.NoInject -> BigButton(
+                    "ثبت کن، انسولین نمی‌خواهد", enabled = !saving,
+                    iconRes = R.drawable.ic_check_circle,
+                ) { onSaveNoInsulin() }
+                is DoseDecisionUi.Ask -> BigButton(
+                    "پرسیدم، برگرد به خانه", iconRes = R.drawable.ic_home,
+                ) { onAskDone() }
+                is DoseDecisionUi.RecheckGlucose -> BigButton(
+                    "ثبت قند تازه", iconRes = R.drawable.ic_droplet,
+                ) { onRecheck() }
+            }
+        },
+    ) {
         when (decision) {
             is DoseDecisionUi.Inject -> {
-                InfoCard(decision.reasonFa, Tone.ACCENT, titleFa = "${decision.unitsFa} واحد بزن")
-                decision.warningsFa.forEach { InfoCard(it, Tone.WARN) }
-                BigButton("زدم", enabled = !saving) { onInjected() }
-                SecondaryButton("نزدم", enabled = !saving) { onNotInjected() }
+                InfoCard(decision.reasonFa, Tone.ACCENT, titleFa = "${decision.unitsFa} واحد بزن", alwaysExpanded = true)
+                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه") }
             }
             is DoseDecisionUi.NoInject -> {
-                InfoCard(decision.reasonFa, Tone.GOOD, titleFa = "نزن، لازم نیست")
-                decision.warningsFa.forEach { InfoCard(it, Tone.WARN) }
-                BigButton("ثبت کن، انسولین نمی‌خواهد", enabled = !saving) { onSaveNoInsulin() }
+                InfoCard(decision.reasonFa, Tone.GOOD, titleFa = "نزن، لازم نیست", alwaysExpanded = true)
+                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه") }
             }
             is DoseDecisionUi.Ask -> {
-                InfoCard(decision.reasonFa, Tone.DANGER, titleFa = "از ${decision.askWhoFa} بپرس")
-                BigButton("پرسیدم، برگرد به خانه") { onAskDone() }
+                InfoCard(decision.reasonFa, Tone.DANGER, titleFa = "از ${decision.askWhoFa} بپرس", alwaysExpanded = true)
             }
             is DoseDecisionUi.RecheckGlucose -> {
-                InfoCard(decision.reasonFa, Tone.WARN, titleFa = "اول قند را دوباره بگیر")
-                BigButton("ثبت قند تازه") { onRecheck() }
+                InfoCard(decision.reasonFa, Tone.WARN, titleFa = "اول قند را دوباره بگیر", alwaysExpanded = true)
             }
         }
     }
@@ -269,12 +335,28 @@ fun ConfirmPendingScreen(
     onNotInjected: () -> Unit,
     onStillNotYet: () -> Unit,
 ) {
-    Page {
+    Page(
+        bottomBar = {
+            BigButton(
+                "زدم، ثبت کن", enabled = !saving,
+                iconRes = R.drawable.ic_check_circle,
+            ) { onInjected() }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SecondaryButton(
+                    "نزدم", enabled = !saving, modifier = Modifier.weight(1f),
+                ) { onNotInjected() }
+                SecondaryButton(
+                    "هنوز نزدم", iconRes = R.drawable.ic_clock,
+                    modifier = Modifier.weight(1f),
+                ) { onStillNotYet() }
+            }
+        },
+    ) {
         ScreenTitle("انسولین را زدی؟")
-        InfoCard(detailFa, Tone.WARN)
-        BigButton("زدم، ثبت کن", enabled = !saving) { onInjected() }
-        SecondaryButton("نزدم", enabled = !saving) { onNotInjected() }
-        SecondaryButton("هنوز نزدم") { onStillNotYet() }
+        InfoCard(detailFa, Tone.WARN, alwaysExpanded = true)
     }
 }
 

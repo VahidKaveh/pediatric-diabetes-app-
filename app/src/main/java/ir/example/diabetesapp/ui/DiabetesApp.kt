@@ -1,14 +1,32 @@
 package ir.example.diabetesapp.ui
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import ir.example.diabetesapp.R
+import ir.example.diabetesapp.ui.components.BigButton
+import ir.example.diabetesapp.ui.components.InfoCard
+import ir.example.diabetesapp.ui.components.SecondaryButton
+import ir.example.diabetesapp.ui.components.Tone
 import ir.example.diabetesapp.ui.screens.AlarmsPermissionsScreen
 import ir.example.diabetesapp.ui.screens.AnalysisScreen
 import ir.example.diabetesapp.ui.screens.BackupScreen
@@ -104,7 +122,7 @@ class AppCallbacks(
     val openExactAlarmSettings: () -> Unit = {},
     val openBatterySettings: () -> Unit = {},
     val testAlarm: () -> Unit = {},
-    val pair: (String, String, String) -> Unit = { _, _, _ -> },
+    val pair: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     val syncNow: () -> Unit = {},
     val disconnect: () -> Unit = {},
     val requestAnalysis: () -> Unit = {},
@@ -116,126 +134,196 @@ class AppCallbacks(
     val migrationDismiss: () -> Unit = {},
 )
 
+
 /**
- * App shell: four plain-text tabs for the mother (خانه/غذا/دفتر/بیشتر).
+ * App shell: four tabs with icon + Persian label (خانه/غذا/دفتر/بیشتر).
  * Manager and decision screens hide the tab bar so there is exactly
- * one way forward. No icon font dependency: text labels only.
+ * one way forward.
+ *
+ * First-run legacy-data warning: a collapsed accordion card at the
+ * top (title + one-line summary, tap to read the full explanation)
+ * with its three actions pinned in a sticky bar above the tab bar on
+ * Home. The card can never again fill the screen and trap its
+ * buttons half-visible (real-phone defect 2026-12-27).
  */
 @Composable
 fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
     val showTabs = state.destination in setOf(
         Destination.HOME, Destination.MEAL, Destination.LOG, Destination.MORE,
     ) && !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT)
+    val showMigrationActions =
+        state.migrationWarningFa != null && state.destination == Destination.HOME
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (showTabs) {
-                NavigationBar {
-                    TabItem("خانه", state.destination == Destination.HOME) { callbacks.navigate(Destination.HOME) }
-                    TabItem("غذا", state.destination == Destination.MEAL) { callbacks.startMeal(MealKind.SNACK) }
-                    TabItem("دفتر", state.destination == Destination.LOG) { callbacks.navigate(Destination.LOG) }
-                    TabItem("بیشتر", state.destination == Destination.MORE) { callbacks.navigate(Destination.MORE) }
+            Column {
+                if (showMigrationActions) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 3.dp,
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            BigButton(
+                                "بازیابی از فایل پشتیبان",
+                                iconRes = R.drawable.ic_backup,
+                            ) { callbacks.migrationImportBackup() }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SecondaryButton(
+                                    "وارد کردن آدرس سرور",
+                                    iconRes = R.drawable.ic_sync,
+                                    modifier = Modifier.weight(1f),
+                                ) { callbacks.migrationGoPairing() }
+                                SecondaryButton(
+                                    "فعلاً ادامه بده",
+                                    modifier = Modifier.weight(1f),
+                                ) { callbacks.migrationDismiss() }
+                            }
+                            Text(
+                                "با «فعلاً ادامه بده» داده قدیمی پاک نمی‌شود.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                if (showTabs) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        TabItem("خانه", R.drawable.ic_home, state.destination == Destination.HOME) {
+                            callbacks.navigate(Destination.HOME)
+                        }
+                        TabItem("غذا", R.drawable.ic_food, state.destination == Destination.MEAL) {
+                            callbacks.startMeal(MealKind.SNACK)
+                        }
+                        TabItem("دفتر", R.drawable.ic_book, state.destination == Destination.LOG) {
+                            callbacks.navigate(Destination.LOG)
+                        }
+                        TabItem("بیشتر", R.drawable.ic_more, state.destination == Destination.MORE) {
+                            callbacks.navigate(Destination.MORE)
+                        }
+                    }
                 }
             }
         },
     ) { padding ->
-        androidx.compose.foundation.layout.Column(Modifier.padding(padding).padding(horizontal = 16.dp)) {
+        Column(Modifier.padding(padding).fillMaxSize()) {
             state.migrationWarningFa?.let { warning ->
-                ir.example.diabetesapp.ui.components.InfoCard(
-                    warning, ir.example.diabetesapp.ui.components.Tone.DANGER,
-                    titleFa = "داده نسخه قبلی روی این گوشی هست",
-                )
-                ir.example.diabetesapp.ui.components.BigButton("بازیابی از فایل پشتیبان") {
-                    callbacks.migrationImportBackup()
-                }
-                ir.example.diabetesapp.ui.components.SecondaryButton("وارد کردن آدرس سرور و همگام‌سازی") {
-                    callbacks.migrationGoPairing()
-                }
-                ir.example.diabetesapp.ui.components.SecondaryButton("فعلاً ادامه بده؛ داده قدیمی پاک نمی‌شود") {
-                    callbacks.migrationDismiss()
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                    InfoCard(
+                        warning, Tone.DANGER,
+                        titleFa = "داده نسخه قبلی روی این گوشی هست",
+                        summaryFa = "هیچ داده‌ای پاک نشده. از فایل پشتیبان بازیابی کن، " +
+                            "یا آدرس سرور را وارد کن تا دفتر از سرور بیاید.",
+                    )
                 }
             }
-            androidx.compose.foundation.layout.Box {
-
-            when (state.destination) {
-                Destination.HOME -> HomeScreen(state.home, callbacks.navigate, callbacks.startMeal)
-                Destination.GLUCOSE -> GlucoseScreen(state.glucose, callbacks.saveGlucose, callbacks.back)
-                Destination.MEAL -> when (state.mealStep) {
-                    MealStep.FOOD -> MealFoodScreen(
-                        state.meal, callbacks.searchFood, callbacks.selectCategory,
-                        callbacks.changeQuantity, callbacks.mealContinue, callbacks.back,
-                        callbacks.addCustomFood,
-                    )
-                    MealStep.GLUCOSE_NEED -> MealGlucoseScreen(
-                        state.glucoseNeed, state.mealGlucoseErrorFa, state.busy,
-                        callbacks.submitMealGlucose, callbacks.continueWithoutGlucose, callbacks.wantFreshGlucose, callbacks.back,
-                    )
-                    MealStep.RESULT -> DoseResultScreen(
-                        state.decision, state.busy, callbacks.injected, callbacks.notInjected,
-                        callbacks.saveNoInsulin, callbacks.askDone,
-                        onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
-                    )
-                }
-                Destination.RESULT -> DoseResultScreen(
-                    state.decision, state.busy, callbacks.injected, callbacks.notInjected,
-                    callbacks.saveNoInsulin, callbacks.askDone,
-                    onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
-                )
-                Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
-                    state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,
-                    onStillNotYet = { callbacks.navigate(Destination.HOME) },
-                )
-                Destination.HYPO -> HypoScreen(
-                    state.hypo, callbacks.hypoGlucose, callbacks.hypoTreatmentGiven,
-                    callbacks.hypoCloseWithoutSaving,
-                    onDoneHome = callbacks.hypoDoneHome,
-                )
-                Destination.LOG -> LogScreen(
-                    state.logEntries, state.logShowDeleted, callbacks.toggleDeleted,
-                    callbacks.editEntry, callbacks.loadMoreLog, state.logHasMore,
-                )
-                Destination.LOG_EDIT -> LogEditScreen(
-                    state.logEditTitleFa, state.logEditCurrentFa, state.logEditErrorFa,
-                    state.busy, callbacks.saveLogEdit, callbacks.back,
-                )
-                Destination.REPORT -> ReportScreen(
-                    state.report, callbacks.reportRange, callbacks.sharePdf,
-                    callbacks.shareCsv, callbacks.saveReportToFile,
-                )
-                Destination.MORE -> MoreScreen(callbacks.navigate)
-                Destination.EMERGENCY -> EmergencyScreen(state.emergency, callbacks.callPhone) {
-                    callbacks.navigate(Destination.HOME)
-                }
-                Destination.MANAGER_PIN -> ManagerPinScreen(state.manager, callbacks.unlockManager, callbacks.back)
-                Destination.MANAGER_MENU -> ManagerMenuScreen(callbacks.navigate, callbacks.lockManager)
-                Destination.DOCTOR_ORDER -> DoctorOrderScreen(state.doctorOrder, callbacks.saveDoctorOrder, callbacks.back)
-                Destination.ALARMS_PERMISSIONS -> AlarmsPermissionsScreen(
-                    state.permissions, callbacks.requestNotifications, callbacks.openExactAlarmSettings,
-                    callbacks.openBatterySettings, callbacks.testAlarm, callbacks.back,
-                )
-                Destination.PAIRING -> PairingScreen(
-                    state.pairing, callbacks.pair, callbacks.syncNow, callbacks.disconnect, callbacks.back,
-                )
-                Destination.ANALYSIS -> AnalysisScreen(state.analysis, callbacks.requestAnalysis, callbacks.back)
-                Destination.BACKUP -> BackupScreen(
-                    state.backupMessageFa, state.busy, callbacks.exportBackup, callbacks.importBackup, callbacks.back,
-                )
-                Destination.BASAL -> BasalScreen(
-                    state.basalDetailFa, state.busy, callbacks.recordBasal, callbacks.back, state.basalSet,
-                )
-            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                DestinationContent(state, callbacks)
             }
         }
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.TabItem(labelFa: String, selected: Boolean, onClick: () -> Unit) {
+private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
+    when (state.destination) {
+        Destination.HOME -> HomeScreen(
+            state.home, callbacks.navigate, callbacks.startMeal,
+            showMainAction = state.migrationWarningFa == null,
+        )
+        Destination.GLUCOSE -> GlucoseScreen(state.glucose, callbacks.saveGlucose, callbacks.back)
+        Destination.MEAL -> when (state.mealStep) {
+            MealStep.FOOD -> MealFoodScreen(
+                state.meal, callbacks.searchFood, callbacks.selectCategory,
+                callbacks.changeQuantity, callbacks.mealContinue, callbacks.back,
+                callbacks.addCustomFood,
+            )
+            MealStep.GLUCOSE_NEED -> MealGlucoseScreen(
+                state.glucoseNeed, state.mealGlucoseErrorFa, state.busy,
+                callbacks.submitMealGlucose, callbacks.continueWithoutGlucose,
+                callbacks.wantFreshGlucose, callbacks.back,
+            )
+            MealStep.RESULT -> DoseResultScreen(
+                state.decision, state.busy, callbacks.injected, callbacks.notInjected,
+                callbacks.saveNoInsulin, callbacks.askDone,
+                onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
+            )
+        }
+        Destination.RESULT -> DoseResultScreen(
+            state.decision, state.busy, callbacks.injected, callbacks.notInjected,
+            callbacks.saveNoInsulin, callbacks.askDone,
+            onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
+        )
+        Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
+            state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,
+            onStillNotYet = { callbacks.navigate(Destination.HOME) },
+        )
+        Destination.HYPO -> HypoScreen(
+            state.hypo, callbacks.hypoGlucose, callbacks.hypoTreatmentGiven,
+            callbacks.hypoCloseWithoutSaving,
+            onDoneHome = callbacks.hypoDoneHome,
+        )
+        Destination.LOG -> LogScreen(
+            state.logEntries, state.logShowDeleted, callbacks.toggleDeleted,
+            callbacks.editEntry, callbacks.loadMoreLog, state.logHasMore,
+        )
+        Destination.LOG_EDIT -> LogEditScreen(
+            state.logEditTitleFa, state.logEditCurrentFa, state.logEditErrorFa,
+            state.busy, callbacks.saveLogEdit, callbacks.back,
+        )
+        Destination.REPORT -> ReportScreen(
+            state.report, callbacks.reportRange, callbacks.sharePdf,
+            callbacks.shareCsv, callbacks.saveReportToFile,
+        )
+        Destination.MORE -> MoreScreen(callbacks.navigate)
+        Destination.EMERGENCY -> EmergencyScreen(state.emergency, callbacks.callPhone) {
+            callbacks.navigate(Destination.HOME)
+        }
+        Destination.MANAGER_PIN -> ManagerPinScreen(state.manager, callbacks.unlockManager, callbacks.back)
+        Destination.MANAGER_MENU -> ManagerMenuScreen(callbacks.navigate, callbacks.lockManager)
+        Destination.DOCTOR_ORDER -> DoctorOrderScreen(state.doctorOrder, callbacks.saveDoctorOrder, callbacks.back)
+        Destination.ALARMS_PERMISSIONS -> AlarmsPermissionsScreen(
+            state.permissions, callbacks.requestNotifications, callbacks.openExactAlarmSettings,
+            callbacks.openBatterySettings, callbacks.testAlarm, callbacks.back,
+        )
+        Destination.PAIRING -> PairingScreen(
+            state.pairing, callbacks.pair, callbacks.syncNow, callbacks.disconnect, callbacks.back,
+        )
+        Destination.ANALYSIS -> AnalysisScreen(state.analysis, callbacks.requestAnalysis, callbacks.back)
+        Destination.BACKUP -> BackupScreen(
+            state.backupMessageFa, state.busy, callbacks.exportBackup, callbacks.importBackup, callbacks.back,
+        )
+        Destination.BASAL -> BasalScreen(
+            state.basalDetailFa, state.busy, callbacks.recordBasal, callbacks.back, state.basalSet,
+        )
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.TabItem(
+    labelFa: String,
+    @DrawableRes iconRes: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
     NavigationBarItem(
         selected = selected,
         onClick = onClick,
-        icon = { Text(labelFa, style = MaterialTheme.typography.titleMedium) },
-        label = null,
+        icon = {
+            Icon(
+                painterResource(iconRes),
+                contentDescription = labelFa,
+                modifier = Modifier.size(26.dp),
+            )
+        },
+        label = { Text(labelFa, style = MaterialTheme.typography.labelLarge) },
+        modifier = Modifier.heightIn(min = 64.dp),
     )
 }

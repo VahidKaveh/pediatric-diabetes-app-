@@ -1,20 +1,46 @@
 package ir.example.diabetesapp
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import ir.example.diabetesapp.domain.JalaliDate
+import ir.example.diabetesapp.platform.WidgetConfig
+import ir.example.diabetesapp.platform.WidgetConfigContent
+import ir.example.diabetesapp.platform.WidgetShortcut
+import ir.example.diabetesapp.platform.WidgetSnapshot
+import ir.example.diabetesapp.platform.widgetGlucoseLineFa
 import ir.example.diabetesapp.ui.*
+import ir.example.diabetesapp.ui.components.JalaliDatePickerDialog
 import ir.example.diabetesapp.ui.screens.*
 import ir.example.diabetesapp.ui.theme.DiabetesTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
+/**
+ * Every main screen, the accordion collapsed/expanded, large system
+ * font, Jalali picker, widget (large/compact) and widget config.
+ * Synthetic data only — no family name, no server, no real reading.
+ */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "fa-rIR-w412dp-h915dp-xhdpi")
@@ -25,58 +51,300 @@ class ScreenshotTest {
     private fun shot(name: String, content: @Composable () -> Unit) {
         out.mkdirs()
         composeRule.setContent { DiabetesTheme { content() } }
-        composeRule.onRoot().captureRoboImage(File(out, "$name.png"))
+composeRule.onRoot().captureRoboImage(File(out, "$name.png"))
     }
 
+    private val migrationText =
+        "دفتر و صف نسخه قبلی داخل حافظه وب‌ویو بوده و این نسخه نیتیو نمی‌تواند " +
+            "آن را مستقیم بخواند؛ هیچ داده‌ای پاک نشده و سر جایش می‌ماند. " +
+            "مسیر امن: اگر پیش از ارتقا فایل پشتیبان گرفته‌ای، همین حالا بازیابی کن؛ " +
+            "وگرنه آدرس سرور را وارد کن تا دفتر از سرور بیاید. هشدار مهم: ثبت‌هایی " +
+            "که در نسخه قبلی هنوز ارسال نشده بودند، نه در فایل پشتیبان هستند نه روی " +
+            "سرور؛ پیش از هر ارتقای بعدی اول صف را خالی کن. توکن جفت‌سازی نسخه قبلی " +
+            "خوانا است و نگه داشته شده؛ فقط آدرس سرور را مدیر باید دوباره وارد کند."
+
+    private fun homeState() = HomeUiState(
+        dateFa = "یکشنبه ۶ دی ۱۴۰۵",
+        nextStep = NextStepUi.MealStart(
+            MealKind.SNACK,
+            "اول خوراکی را انتخاب کن؛ برنامه می‌گوید قند تازه لازم است یا نه.",
+        ),
+        lastGlucoseFa = "۱۱۶", lastGlucoseTimeFa = "۱۲:۳۰",
+        lastRapidFa = "۱ واحد — ساعت ۱۲:۳۵",
+        basalTodayFa = "ثبت شده — ساعت ۱۱:۰۰",
+    )
+
     @Test fun home() = shot("01-home") {
-        HomeScreen(HomeUiState(dateFa = "نمونه — یکشنبه ۶ دی", nextStep = NextStepUi.MealStart(MealKind.SNACK, "اول خوراکی را انتخاب کن؛ برنامه می‌گوید قند تازه لازم است یا نه."), lastGlucoseFa = "۱۱۶", lastGlucoseTimeFa = "۱۲:۳۰", lastRapidFa = "۱ واحد — ساعت ۱۲:۳۵", basalTodayFa = "ثبت شده — ساعت ۱۱:۰۰"), {}, {})
+        DiabetesApp(AppUiState(home = homeState()), AppCallbacks())
     }
-    @Test fun glucoseKetone() = shot("02-glucose-ketone") {
-        GlucoseScreen(GlucoseUiState(contextLabelFa = "قند بالاست؛ اگر کتون چک کردی نتیجه‌اش را هم انتخاب کن.", showSymptoms = true, symptomOptionsFa = listOf("تب", "دل‌درد", "تهوع", "خواب‌آلودگی زیاد"), showKetone = true), { _, _, _ -> }, {})
+
+    @Test fun migrationCollapsed() = shot("02-migration-collapsed") {
+        DiabetesApp(
+            AppUiState(home = homeState(), migrationWarningFa = migrationText),
+            AppCallbacks(),
+        )
     }
-    @Test fun mealFood() = shot("03-meal-food") {
-        MealFoodScreen(MealUiState(meal = MealKind.SNACK, categoriesFa = listOf("خوراکی‌های من", "میوه", "لبنیات", "نان و برنج"), foods = listOf(FoodUiItem("a", "بیسکویت کرم‌دار", "۲ عدد", "۱ واحد غذا", quantity = 1.0), FoodUiItem("b", "خیار", "۱ عدد", "بدون واحد غذا"), FoodUiItem("c", "خوراکی نمونه", "۱ بسته", null, unknownCarbs = true, quantity = 1.0)), selectedSummaryFa = "بیسکویت کرم‌دار ×۱", canContinue = true), {}, {}, { _, _ -> }, {}, {})
+
+    @Test fun migrationExpanded() {
+        out.mkdirs()
+        composeRule.setContent {
+            DiabetesTheme {
+                DiabetesApp(
+                    AppUiState(home = homeState(), migrationWarningFa = migrationText),
+                    AppCallbacks(),
+                )
+            }
+        }
+        composeRule.onNodeWithText("بیشتر بخوان").performClick()
+composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
     }
-    @Test fun needsFresh() = shot("04-needs-fresh") {
-        MealGlucoseScreen(GlucoseNeedUi.NeedsFresh("این خوراکی کربوهیدرات دارد و قند تازه نداریم. اول قند را بگیر؛ عدد قبلی برای حساب استفاده نمی‌شود."), null, false, {}, {}, {}, {})
+
+    @Test fun migrationLargeFont() = shot("04-migration-large-font") {
+        val density = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density, fontScale = 1.6f)
+        ) {
+            DiabetesApp(
+                AppUiState(home = homeState(), migrationWarningFa = migrationText),
+                AppCallbacks(),
+            )
+        }
     }
-    @Test fun zeroCarb() = shot("05-zero-carb") {
-        MealGlucoseScreen(GlucoseNeedUi.ZeroCarb("این خوراکی انسولین غذا نمی‌خواهد. اگر الان قند گرفتی می‌توانی عددش را ثبت کنی؛ در حساب غذا اعمال نمی‌شود."), null, false, {}, {}, {}, {})
+
+    @Test fun homeLargeFont() = shot("05-home-large-font") {
+        val density = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density, fontScale = 1.6f)
+        ) {
+            DiabetesApp(AppUiState(home = homeState()), AppCallbacks())
+        }
     }
-    @Test fun inject() = shot("06-inject") {
-        DoseResultScreen(DoseDecisionUi.Inject("۱", "برای این میان‌وعده ۱ واحد کافی است."), false, {}, {}, {}, {}, {})
+
+    @Test fun glucoseKetone() = shot("06-glucose-ketone") {
+        GlucoseScreen(
+            GlucoseUiState(
+                contextLabelFa = "قند بالاست؛ اگر کتون چک کردی نتیجه‌اش را هم انتخاب کن.",
+                showSymptoms = true,
+                symptomOptionsFa = listOf("تب", "دل‌درد", "تهوع", "خواب‌آلودگی زیاد"),
+                showKetone = true,
+            ), { _, _, _ -> }, {},
+        )
     }
-    @Test fun noInject() = shot("07-no-inject") {
-        DoseResultScreen(DoseDecisionUi.NoInject("این مقدار کم است و انسولین جدا نمی‌خواهد."), false, {}, {}, {}, {}, {})
+
+    @Test fun mealFood() = shot("07-meal-food") {
+        MealFoodScreen(
+            MealUiState(
+                meal = MealKind.SNACK,
+                categoriesFa = listOf("خوراکی‌های من", "میوه", "لبنیات", "نان و برنج"),
+                foods = listOf(
+                    FoodUiItem("a", "بیسکویت کرم‌دار", "۲ عدد", "۱ واحد غذا", quantity = 1.0),
+                    FoodUiItem("b", "خیار", "۱ عدد", "بدون واحد غذا"),
+                    FoodUiItem("c", "خوراکی نمونه", "۱ بسته", null, unknownCarbs = true, quantity = 1.0),
+                ),
+                selectedSummaryFa = "بیسکویت کرم‌دار ×۱", canContinue = true,
+            ), {}, {}, { _, _ -> }, {}, {},
+        )
     }
-    @Test fun ask() = shot("08-ask") {
-        DoseResultScreen(DoseDecisionUi.Ask("کربوهیدرات این خوراکی معلوم نیست؛ صفر حسابش نمی‌کنیم.", "مدیر"), false, {}, {}, {}, {}, {})
+
+    @Test fun needsFresh() = shot("08-needs-fresh") {
+        MealGlucoseScreen(
+            GlucoseNeedUi.NeedsFresh("این خوراکی کربوهیدرات دارد و قند تازه نداریم. اول قند را بگیر؛ عدد قبلی برای حساب استفاده نمی‌شود."),
+            null, false, {}, {}, {}, {},
+        )
     }
-    @Test fun pending() = shot("09-pending") {
+
+    @Test fun zeroCarb() = shot("09-zero-carb") {
+        MealGlucoseScreen(
+            GlucoseNeedUi.ZeroCarb("این خوراکی انسولین غذا نمی‌خواهد. اگر الان قند گرفتی می‌توانی عددش را ثبت کنی؛ در حساب غذا اعمال نمی‌شود."),
+            null, false, {}, {}, {}, {},
+        )
+    }
+
+    @Test fun inject() = shot("10-inject") {
+        DoseResultScreen(
+            DoseDecisionUi.Inject("۱", "برای این میان‌وعده ۱ واحد کافی است."),
+            false, {}, {}, {}, {}, {},
+        )
+    }
+
+    @Test fun noInject() = shot("11-no-inject") {
+        DoseResultScreen(
+            DoseDecisionUi.NoInject("این مقدار کم است و انسولین جدا نمی‌خواهد."),
+            false, {}, {}, {}, {}, {},
+        )
+    }
+
+    @Test fun ask() = shot("12-ask") {
+        DoseResultScreen(
+            DoseDecisionUi.Ask("کربوهیدرات این خوراکی معلوم نیست؛ صفر حسابش نمی‌کنیم.", "مدیر"),
+            false, {}, {}, {}, {}, {},
+        )
+    }
+
+    @Test fun pending() = shot("13-pending") {
         ConfirmPendingScreen("برای میان‌وعده ۱ واحد گفته شد. انسولین را زدی؟", false, {}, {}, {})
     }
-    @Test fun hypo() = shot("10-hypo") {
-        HypoScreen(HypoUiState(step = HypoUiState.Step.TREAT_AND_WAIT, instructionFa = "قند پایین است.", treatmentFa = "نصف لیوان آب‌میوه معمولی بده.", retestInMinutesFa = "۱۵ دقیقه"), {}, {}, {}, {})
+
+    @Test fun hypo() = shot("14-hypo") {
+        HypoScreen(
+            HypoUiState(
+                step = HypoUiState.Step.TREAT_AND_WAIT,
+                instructionFa = "قند پایین است.",
+                treatmentFa = "نصف لیوان آب‌میوه معمولی بده.",
+                retestInMinutesFa = "۱۵ دقیقه",
+            ), {}, {}, {}, {},
+        )
     }
-    @Test fun log() = shot("11-log") {
-        LogScreen(listOf(LogEntryUi("1", "میان‌وعده", "بیسکویت کرم‌دار — ۱ واحد انسولین", "۱۲:۳۵", editable = true), LogEntryUi("2", "قند", "۱۱۶", "۱۲:۳۰", editable = true)), false, {}, {}, {}, false)
+
+    @Test fun log() = shot("15-log") {
+        DiabetesApp(
+            AppUiState(
+                destination = Destination.LOG,
+                logEntries = listOf(
+                    LogEntryUi("1", "میان‌وعده — ۱ واحد", "بیسکویت کرم‌دار", "۶ دی — ۱۲:۳۵", editable = true),
+                    LogEntryUi("2", "قند ۱۱۶", "قبل میان‌وعده", "۶ دی — ۱۲:۳۰", editable = true),
+                ),
+            ), AppCallbacks(),
+        )
     }
-    @Test fun report() = shot("12-report") {
-        ReportScreen(ReportUiState(rangeLabelFa = "۷ روز گذشته", summaryLinesFa = listOf("تعداد قندها: ۲۸", "میانگین قند: ۱۵۴", "در بازه ۷۰ تا ۱۸۰: ۷۲٪", "افت قند زیر ۷۰: ۰ بار")), {}, {}, {}, {})
+
+    @Test fun logEdit() = shot("16-log-edit") {
+        LogEditScreen("قند ۱۱۶", "۱۱۶", null, false, { _, _ -> }, {})
     }
-    @Test fun managerPin() = shot("13-manager-pin") {
+
+    @Test fun report() = shot("17-report") {
+        ReportScreen(
+            ReportUiState(
+                rangeLabelFa = "۷ روز گذشته",
+                summaryLinesFa = listOf(
+                    "تعداد تست قند: ۲۸", "میانگین قند: ۱۵۴",
+                    "در بازه ۷۰ تا ۱۸۰: ۷۲٪", "افت قند زیر ۷۰: ۰ بار",
+                ),
+            ), {}, {}, {}, {},
+        )
+    }
+
+    @Test fun more() = shot("18-more") {
+        DiabetesApp(AppUiState(destination = Destination.MORE), AppCallbacks())
+    }
+
+    @Test fun emergency() = shot("19-emergency") {
+        EmergencyScreen(EmergencyUiState(), {}, {})
+    }
+
+    @Test fun managerPin() = shot("20-manager-pin") {
         ManagerPinScreen(ManagerUiState(), {}, {})
     }
-    @Test fun doctorOrder() = shot("14-doctor-order") {
-        DoctorOrderScreen(DoctorOrderUiState(coefficientFa = "۱٫۰", correctionThresholdFa = "۱۵۰", basalUnitsFa = "", basalTimeFa = "۱۱:۰۰"), { _, _, _, _, _ -> }, {})
+
+    @Test fun managerMenu() = shot("21-manager-menu") {
+        ManagerMenuScreen({}, {})
     }
-    @Test fun pairing() = shot("15-pairing") {
-        PairingScreen(PairingUiState(connected = false), { _, _, _ -> }, {}, {}, {})
+
+    @Test fun doctorOrder() = shot("22-doctor-order") {
+        DoctorOrderScreen(
+            DoctorOrderUiState(
+                coefficientFa = "۱٫۰", correctionThresholdFa = "۱۵۰",
+                basalUnitsFa = "", basalTimeFa = "۱۱:۰۰",
+            ), { _, _, _, _, _ -> }, {},
+        )
     }
-    @Test fun analysis() = shot("16-analysis") {
-        AnalysisScreen(AnalysisUiState(statusFa = "درخواست تحلیل ثبت نشده است.", resultFa = null), {}, {})
+
+    @Test fun alarms() = shot("23-alarms") {
+        AlarmsPermissionsScreen(
+            PermissionsUiState(
+                notificationsGranted = false,
+                exactAlarmGranted = false,
+                batteryUnrestricted = false,
+            ), {}, {}, {}, {}, {},
+        )
     }
-    @Test fun basal() = shot("17-basal") {
-        BasalScreen("دستور پزشک برای انسولین پایه هنوز در تنظیمات مدیر وارد نشده است. اول مدیر آن را وارد کند.", false, {}, {}, basalSet = false)
+
+    @Test fun pairing() = shot("24-pairing") {
+        PairingScreen(PairingUiState(connected = false), { _, _, _, _ -> }, {}, {}, {})
+    }
+
+    @Test fun analysis() = shot("25-analysis") {
+        AnalysisScreen(
+            AnalysisUiState(statusFa = "درخواست تحلیل ثبت نشده است.", resultFa = null),
+            {}, {},
+        )
+    }
+
+    @Test fun backup() = shot("26-backup") {
+        BackupScreen(null, false, {}, {}, {})
+    }
+
+    @Test fun basal() = shot("27-basal") {
+        BasalScreen(
+            "دستور پزشک برای انسولین پایه هنوز در تنظیمات مدیر وارد نشده است. اول مدیر آن را وارد کند.",
+            false, {}, {}, basalSet = false,
+        )
+    }
+
+    @Test fun jalaliPicker() {
+        out.mkdirs()
+        composeRule.setContent {
+            DiabetesTheme {
+                JalaliDatePickerDialog(JalaliDate(1405, 10, 6), {}, {})
+            }
+        }
+        // Dialog lives in its own window: capture the activity.
+        composeRule.onNode(isDialog()).captureRoboImage(File(out, "28-jalali-picker.png"))
+    }
+
+    @Test fun widgetConfig() = shot("29-widget-config") {
+        WidgetConfigContent(WidgetConfig(), {})
+    }
+
+    @Test fun widgetLarge() = widgetShot(
+        "30-widget-large", R.layout.widget_next_step, 360, 190, large = true,
+    )
+
+    @Test fun widgetSmall() = widgetShot(
+        "31-widget-small", R.layout.widget_next_step_small, 180, 170, large = false,
+    )
+
+    /** Renders the real RemoteViews layout with synthetic data. */
+    private fun widgetShot(
+        name: String, layoutRes: Int, widthDp: Int, heightDp: Int, large: Boolean,
+    ) {
+        out.mkdirs()
+        val context = RuntimeEnvironment.getApplication()
+        val snapshot = WidgetSnapshot(
+            dateFa = "یکشنبه ۶ دی ۱۴۰۵",
+            nextStepTitleFa = "وقت میان‌وعده است",
+            nextStepDetailFa = "اول خوراکی را انتخاب کن.",
+            lastGlucoseFa = "۱۱۶ — ساعت ۱۲:۳۰",
+            nextBasalFa = "فردا ساعت ۱۱:۰۰",
+            syncFa = "همگام شد — ۶ دی ساعت ۱۲:۴۰",
+        )
+        val parent = FrameLayout(context)
+        val view = LayoutInflater.from(context).inflate(layoutRes, parent, false)
+        fun text(id: Int, value: String) {
+            view.findViewById<TextView>(id)?.text = value
+        }
+        text(R.id.widget_title, snapshot.nextStepTitleFa)
+        text(R.id.widget_detail, snapshot.nextStepDetailFa)
+        if (large) {
+            text(R.id.widget_date, snapshot.dateFa)
+            text(R.id.widget_sync, snapshot.syncFa)
+            // Default config: glucose hidden on the home screen.
+            text(R.id.widget_glucose, widgetGlucoseLineFa(snapshot, WidgetConfig()))
+            text(R.id.widget_basal, "پایه بعدی: ${snapshot.nextBasalFa}")
+            text(R.id.widget_btn_shortcut_label, WidgetShortcut.BASAL.labelFa)
+        }
+        val density = context.resources.displayMetrics.density
+        val w = (widthDp * density).toInt()
+        val h = (heightDp * density).toInt()
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, w, h)
+val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File(out, "$name.png").outputStream().use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 }

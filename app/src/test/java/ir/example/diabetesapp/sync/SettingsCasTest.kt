@@ -55,6 +55,23 @@ class SettingsCasTest {
         )
     }
 
+    @Test fun stampAfterSaveReadsBackFromGetState() {
+        // Family-server updateSettings answer: bare ok, no stamp.
+        val save = mapOf<String, Any?>("ok" to true, "id" to null)
+        val state = mapOf<String, Any?>(
+            "settings" to mapOf("settingsUpdatedAt" to "t2"),
+        )
+        assertEquals("t2", settingsStampAfterSave(save, state))
+        // A server that does stamp the answer wins over the read-back.
+        assertEquals(
+            "t3",
+            settingsStampAfterSave(
+                mapOf("settingsUpdatedAt" to "t3"), state,
+            ),
+        )
+        assertNull(settingsStampAfterSave(save, null))
+    }
+
     @Test fun mergeSkipsServerKnownAndDeleted() {
         val local = listOf(
             mapOf<String, Any?>("clientMutationId" to "a"),

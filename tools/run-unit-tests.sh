@@ -12,7 +12,7 @@ JUNIT="$(find "$C/junit" -name 'junit-4*.jar' | head -1)"
 HAMCREST="$(find "$C/org.hamcrest" -name 'hamcrest-core-*.jar' | head -1)"
 STDLIB="$(find "$C/org.jetbrains.kotlin/kotlin-stdlib" -name 'kotlin-stdlib-2*.jar' | head -1)"
 COROUTINES="$(find "$C/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm" -name 'kotlinx-coroutines-core-jvm-1.8*.jar' | head -1)"
-CP="app/build/tmp/kotlin-classes/debugUnitTest:app/build/tmp/kotlin-classes/debug:app/build/intermediates/javac/debug/classes:app/src/main/assets:$JUNIT:$HAMCREST:$STDLIB:$COROUTINES:$TOOLCHAIN_DIR/sdk/platforms/android-35/android.jar"
+CP="app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug/processDebugResources/R.jar:app/build/tmp/kotlin-classes/debugUnitTest:app/build/tmp/kotlin-classes/debug:app/build/intermediates/javac/debug/classes:app/src/main/assets:$JUNIT:$HAMCREST:$STDLIB:$COROUTINES:$TOOLCHAIN_DIR/sdk/platforms/android-35/android.jar"
 "$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" org.junit.runner.JUnitCore \
   ir.example.diabetesapp.data.BackupRestoreTest \
   ir.example.diabetesapp.data.LegacyMigrationTest \
@@ -20,5 +20,8 @@ CP="app/build/tmp/kotlin-classes/debugUnitTest:app/build/tmp/kotlin-classes/debu
   ir.example.diabetesapp.sync.MutationQueueTest \
   ir.example.diabetesapp.sync.SettingsCasTest \
   ir.example.diabetesapp.sync.SyncProtocolTest \
-  ir.example.diabetesapp.integration.IntegrationTest
+  ir.example.diabetesapp.sync.SyncProtocolPairingAndPagingTest \
+  ir.example.diabetesapp.integration.IntegrationTest \
+  ir.example.diabetesapp.ui.CardTextTest \
+  ir.example.diabetesapp.platform.WidgetStateTest
 "$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" ir.example.diabetesapp.domain.DomainGoldenTestsKt

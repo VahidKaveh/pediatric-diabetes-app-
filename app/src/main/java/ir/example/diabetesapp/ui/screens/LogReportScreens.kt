@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import ir.example.diabetesapp.R
 import ir.example.diabetesapp.ui.LogEntryUi
 import ir.example.diabetesapp.ui.ReportUiState
 import ir.example.diabetesapp.ui.components.BigButton
@@ -82,7 +83,25 @@ fun LogEditScreen(
 ) {
     var value by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
-    Page {
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    "ذخیره اصلاح",
+                    enabled = value.isNotBlank() && reason.isNotBlank() && !saving,
+                    iconRes = R.drawable.ic_check_circle,
+                    modifier = Modifier.weight(1.6f),
+                ) { onSave(value, reason) }
+                SecondaryButton(
+                    "برگرد", iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
         ScreenTitle("اصلاح ثبت", entryTitleFa)
         InfoCard("مقدار قبلی در تاریخچه می‌ماند و پاک نمی‌شود. مقدار فعلی: $currentValueFa", Tone.PLAIN)
         ir.example.diabetesapp.ui.components.BigNumberField(value, { value = it }, "مقدار درست", decimal = true, errorFa = errorFa)
@@ -91,8 +110,6 @@ fun LogEditScreen(
             label = { Text("دلیل اصلاح (لازم است)") },
             modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
         )
-        BigButton("ذخیره اصلاح", enabled = value.isNotBlank() && reason.isNotBlank() && !saving) { onSave(value, reason) }
-        SecondaryButton("برگرد") { onBack() }
     }
 }
 
@@ -105,7 +122,30 @@ fun ReportScreen(
     onShareCsv: () -> Unit,
     onSaveToFile: () -> Unit,
 ) {
-    Page {
+    Page(
+        bottomBar = {
+            if (state.emptyFa == null) {
+                BigButton(
+                    "اشتراک‌گذاری PDF", enabled = !state.exporting,
+                    iconRes = R.drawable.ic_share,
+                ) { onSharePdf() }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SecondaryButton(
+                        "اشتراک‌گذاری CSV", enabled = !state.exporting,
+                        modifier = Modifier.weight(1f),
+                    ) { onShareCsv() }
+                    SecondaryButton(
+                        "ذخیره در فایل گوشی", enabled = !state.exporting,
+                        iconRes = R.drawable.ic_backup,
+                        modifier = Modifier.weight(1f),
+                    ) { onSaveToFile() }
+                }
+            }
+        },
+    ) {
         ScreenTitle("گزارش پزشک", state.rangeLabelFa.ifBlank { null })
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("۷ روز", "۱۴ روز", "۳۰ روز").forEach { range ->
@@ -116,9 +156,6 @@ fun ReportScreen(
             InfoCard(state.emptyFa, Tone.PLAIN)
         } else {
             state.summaryLinesFa.forEach { line -> InfoCard(line, Tone.PLAIN) }
-            BigButton("اشتراک‌گذاری PDF", enabled = !state.exporting) { onSharePdf() }
-            SecondaryButton("اشتراک‌گذاری CSV", enabled = !state.exporting) { onShareCsv() }
-            SecondaryButton("ذخیره در فایل گوشی", enabled = !state.exporting) { onSaveToFile() }
         }
     }
 }
