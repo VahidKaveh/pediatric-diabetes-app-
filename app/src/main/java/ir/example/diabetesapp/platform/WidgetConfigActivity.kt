@@ -79,6 +79,7 @@ fun WidgetConfigContent(
     var showGlucose by remember { mutableStateOf(initial.showLastGlucose) }
     var shortcut by remember { mutableStateOf(initial.shortcut) }
     Page(
+        consumeNavigationBarInsets = true,
         bottomBar = {
             BigButton("همین خوب است، ذخیره کن") {
                 onSave(WidgetConfig(showGlucose, shortcut))

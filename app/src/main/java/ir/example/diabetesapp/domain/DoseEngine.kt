@@ -216,6 +216,23 @@ fun calculateDose(
         )
     }
 
+    if (meal != MealKey.SNACK && ctx.hasUnknownCarbs) {
+        // Unknown carbs are never silently zero, main meals included.
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = 0.0, learningSuggestion = null,
+            normalFinalUnits = 0.0, foodInsulin = foodInsulin,
+            correction = correction, fatProteinExtraUnits = 0.0,
+            raw = raw, directionUp = directionUp,
+            exactThreshold = exactThreshold,
+            reasonFa = "کربوهیدرات یک خوراکی این وعده معلوم نیست و صفر " +
+                "حساب نمی‌شود؛ برچسبش را ببین یا از تیم درمان بپرس، " +
+                "بعد دوز را حساب کن.",
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = false, ketoneAlert = ketoneAlert,
+            warningsFa = warningsFa, iobTrust = 1.0,
+        )
+    }
     if (meal != MealKey.SNACK) {
         val recentMinutes = ctx.recentRapids
             .filter { it.units > 0 }
@@ -256,7 +273,7 @@ fun calculateDose(
                     "حساب دستور پزشک صفر شد؛ انسولین لازم نیست."
                 }
             } else {
-                "بر اساس دستور پزشک و مقدار غذا حساب شد."
+                "بر اساس دستور پزشک و مقدار غذا حساب شد؛ بعد غذا بزن."
             },
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = duplicateWarning,

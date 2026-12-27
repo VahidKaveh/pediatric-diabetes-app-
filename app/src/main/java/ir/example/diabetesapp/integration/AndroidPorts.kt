@@ -287,6 +287,15 @@ class RepositorySyncPort(
     override suspend fun callPinWrite(
         action: String, args: Map<String, Any?>,
     ): ActionOutcome? = repo.callReadAction(action, args)
+
+    override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) =
+        repo.saveSyncStatus(atMs, errorFa)
+
+    override suspend fun resolveUpdateIds(
+        serverIdsByMutation: Map<String, Any?>,
+    ): Int = withContext(Dispatchers.IO) {
+        repo.queue.resolveUpdateIds(serverIdsByMutation)
+    }
 }
 
 class AndroidPlatform(

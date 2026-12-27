@@ -84,6 +84,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             migrationImportBackup = c::migrationImportBackup,
             migrationGoPairing = c::migrationGoPairing,
             migrationDismiss = c::migrationDismiss,
+            dismissNotice = c::dismissNotice,
         )
     }
 }

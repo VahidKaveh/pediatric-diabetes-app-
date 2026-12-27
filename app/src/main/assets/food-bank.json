@@ -200,7 +200,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "barbari",
@@ -292,7 +294,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "lavash",
@@ -384,7 +388,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "taftoon",
@@ -476,7 +482,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "toast-white",
@@ -568,7 +576,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "toast-whole",
@@ -660,7 +670,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "baguette",
@@ -752,7 +764,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "barley-bread",
@@ -844,7 +858,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "burger-bun",
@@ -936,7 +952,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "dry-bread",
@@ -1028,7 +1046,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "shirmal",
@@ -1120,7 +1140,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "cooked-rice",
@@ -1212,7 +1234,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "tahdig",
@@ -1304,7 +1328,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "adas-polo",
@@ -1396,7 +1422,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "lubia-polo",
@@ -1488,7 +1516,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "zereshk-polo",
@@ -1580,7 +1610,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "sabzi-polo",
@@ -1672,7 +1704,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "estamboli",
@@ -1764,7 +1798,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "baghali-polo",
@@ -1856,7 +1892,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "albaloo-polo",
@@ -1948,7 +1986,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "macaroni",
@@ -2040,7 +2080,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "legumes-cooked",
@@ -2132,7 +2174,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "boiled-potato",
@@ -2224,7 +2268,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "ghormeh-sabzi",
@@ -2316,7 +2362,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "gheimeh",
@@ -2408,7 +2456,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "fesenjan",
@@ -2500,7 +2550,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "bademjan-stew",
@@ -2592,7 +2644,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "karafs-stew",
@@ -2684,7 +2738,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "alo-esfenaj",
@@ -2776,7 +2832,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "bamieh-stew",
@@ -2868,7 +2926,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "kashk-bademjan",
@@ -2960,7 +3020,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "halim-bademjan",
@@ -3052,7 +3114,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "dolmeh",
@@ -3144,7 +3208,9 @@
         "tip_fat_reduction": 0.25,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "ash-reshteh",
@@ -3236,7 +3302,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "ash-jo",
@@ -3328,7 +3396,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "ash-doogh",
@@ -3420,7 +3490,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "adasi",
@@ -3512,7 +3584,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "halim",
@@ -3604,7 +3678,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "abgoosht",
@@ -3696,7 +3772,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "kuku-sibzamini",
@@ -3788,7 +3866,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "kotlet",
@@ -3880,7 +3960,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "iranian_academic",
+      "source_note_fa": "داده دانشگاهی/جدول ایرانی نان و برنج و غذای ایرانی؛ دستور وزن‌شده خانواده دقیق‌تر است."
     },
     {
       "id": "honey",
@@ -3972,7 +4054,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "jam",
@@ -4064,7 +4148,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "sugar",
@@ -4078,7 +4164,7 @@
       "carbs_g": {
         "typical": 12,
         "min": 11,
-        "max": 13,
+        "max": 12,
         "approximate": true
       },
       "food_units": {
@@ -4156,7 +4242,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "shireh",
@@ -4248,7 +4336,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "chocolate-spread",
@@ -4340,7 +4430,9 @@
         "tip_fat_reduction": 0.35,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "peanut-butter",
@@ -4432,7 +4524,9 @@
         "tip_fat_reduction": 0.35,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "ardeh",
@@ -4524,7 +4618,9 @@
         "tip_fat_reduction": 0.35,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "halva-ardeh",
@@ -4616,7 +4712,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "pancake",
@@ -4708,7 +4806,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "oatmeal",
@@ -4800,7 +4900,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cornflakes",
@@ -4892,7 +4994,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "omelette",
@@ -4984,7 +5088,9 @@
         "tip_fat_reduction": 0.35,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "sarshir-khameh",
@@ -5076,7 +5182,9 @@
         "tip_fat_reduction": 0.6,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "milk",
@@ -5168,7 +5276,9 @@
         "tip_fat_reduction": 0.6,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "yogurt-small",
@@ -5260,7 +5370,9 @@
         "tip_fat_reduction": 0.55,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "yogurt-100",
@@ -5352,7 +5464,9 @@
         "tip_fat_reduction": 0.55,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "doogh",
@@ -5444,7 +5558,9 @@
         "tip_fat_reduction": 0.55,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "chocolate-milk",
@@ -5536,7 +5652,9 @@
         "tip_fat_reduction": 0.45,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "greek-yogurt",
@@ -5628,7 +5746,9 @@
         "tip_fat_reduction": 0.65,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "fruit-yogurt",
@@ -5720,7 +5840,9 @@
         "tip_fat_reduction": 0.5,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "kashk",
@@ -5812,7 +5934,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "cream-cheese",
@@ -5904,7 +6028,9 @@
         "tip_fat_reduction": 0.55,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "kefir",
@@ -5996,7 +6122,9 @@
         "tip_fat_reduction": 0.55,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "strained-yogurt",
@@ -6088,7 +6216,9 @@
         "tip_fat_reduction": 0.6,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "apple",
@@ -6180,7 +6310,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "banana",
@@ -6272,7 +6404,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "orange",
@@ -6364,7 +6498,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "tangerine",
@@ -6456,7 +6592,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "pear",
@@ -6548,7 +6686,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "peach",
@@ -6640,7 +6780,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "grapes",
@@ -6732,7 +6874,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "watermelon",
@@ -6824,7 +6968,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "melon",
@@ -6916,7 +7062,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "pomegranate",
@@ -7008,7 +7156,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "persimmon",
@@ -7100,7 +7250,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "kiwi",
@@ -7192,7 +7344,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "strawberry",
@@ -7284,7 +7438,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cherries",
@@ -7376,7 +7532,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "plum",
@@ -7468,7 +7626,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "apricot",
@@ -7560,7 +7720,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "fresh-fig",
@@ -7652,7 +7814,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "mango",
@@ -7744,7 +7908,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "dates",
@@ -7836,7 +8002,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "raisins",
@@ -7928,7 +8096,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "dried-fig",
@@ -8020,7 +8190,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "dried-apricot",
@@ -8112,7 +8284,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "dried-mulberry",
@@ -8204,7 +8378,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "dried-plum",
@@ -8296,7 +8472,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "traditional-icecream",
@@ -8388,7 +8566,9 @@
         "tip_fat_reduction": 0.25,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "vanilla-icecream",
@@ -8480,7 +8660,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "faloodeh",
@@ -8572,7 +8754,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "shole-zard",
@@ -8664,7 +8848,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "shir-berenj",
@@ -8756,7 +8942,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "fereni",
@@ -8848,7 +9036,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "halva",
@@ -8940,7 +9130,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "zoolbia",
@@ -9032,7 +9224,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "bamieh-sweet",
@@ -9124,7 +9318,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "gaz",
@@ -9216,7 +9412,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "sohan",
@@ -9308,7 +9506,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "baklava",
@@ -9400,7 +9600,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "birthday-cake",
@@ -9492,7 +9694,9 @@
         "tip_fat_reduction": 0.2,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "sponge-cake",
@@ -9584,7 +9788,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "petit-beurre",
@@ -9676,7 +9882,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "saghe-talaei",
@@ -9768,7 +9976,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "chips",
@@ -9860,7 +10070,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "pofak",
@@ -9952,7 +10164,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "popcorn",
@@ -10044,7 +10258,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "chocolate",
@@ -10136,7 +10352,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "candy",
@@ -10228,7 +10446,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "pashmak",
@@ -10320,7 +10540,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "nabat",
@@ -10412,7 +10634,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "mixed-nuts",
@@ -10504,7 +10728,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "seeds",
@@ -10596,7 +10822,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "pizza-slice",
@@ -10688,7 +10916,9 @@
         "tip_fat_reduction": 0.25,
         "tip_protein_reduction": 0.1,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "hamburger",
@@ -10780,7 +11010,9 @@
         "tip_fat_reduction": 0.25,
         "tip_protein_reduction": 0.05,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "falafel-sandwich",
@@ -10872,7 +11104,9 @@
         "tip_fat_reduction": 0.25,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "falafel",
@@ -10964,7 +11198,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "sambuseh",
@@ -11056,7 +11292,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "french-fries",
@@ -11148,7 +11386,9 @@
         "tip_fat_reduction": 0.4,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "fried-chicken",
@@ -11240,7 +11480,9 @@
         "tip_fat_reduction": 0.35,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "chicken-sandwich",
@@ -11332,7 +11574,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0.05,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "hotdog",
@@ -11424,7 +11668,9 @@
         "tip_fat_reduction": 0.2,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "olivieh",
@@ -11516,7 +11762,9 @@
         "tip_fat_reduction": 0.45,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "nugget",
@@ -11608,7 +11856,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "soda",
@@ -11700,7 +11950,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "delester",
@@ -11792,7 +12044,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "orange-juice",
@@ -11884,7 +12138,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "apple-juice",
@@ -11976,7 +12232,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "grape-juice",
@@ -12068,7 +12326,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "carrot-juice",
@@ -12160,7 +12420,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "pomegranate-juice",
@@ -12252,7 +12514,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "khakshir",
@@ -12344,7 +12608,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "sekanjabin",
@@ -12436,7 +12702,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "sweet-tea",
@@ -12528,7 +12796,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "nescafe-3in1",
@@ -12620,7 +12890,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "banana-milk",
@@ -12712,7 +12984,9 @@
         "tip_fat_reduction": 0.5,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "lemonade",
@@ -12804,7 +13078,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "low_confidence_fallback",
+      "source_note_fa": "پشتیبان کم‌اطمینان برای غذای گمشده؛ عدد قطعی دوز نیست و باید با برچسب یا دستور وزن‌شده جایگزین شود."
     },
     {
       "id": "red-meat",
@@ -12896,7 +13172,9 @@
         "tip_fat_reduction": 0.35,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "chicken",
@@ -12988,7 +13266,9 @@
         "tip_fat_reduction": 0.4,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "fish",
@@ -13080,7 +13360,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "egg",
@@ -13172,7 +13454,9 @@
         "tip_fat_reduction": 0.35,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "plain-cheese",
@@ -13264,7 +13548,9 @@
         "tip_fat_reduction": 0.45,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "sabzi-khordan",
@@ -13356,7 +13642,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "shirazi-salad",
@@ -13448,7 +13736,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "raw-veg",
@@ -13540,7 +13830,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "cooked-nonstarchy-veg",
@@ -13632,7 +13924,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "olives",
@@ -13724,7 +14018,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "walnut-almond",
@@ -13816,7 +14112,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "butter-oil",
@@ -13908,7 +14206,9 @@
         "tip_fat_reduction": 0.5,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "unsweetened-tea",
@@ -14000,7 +14300,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "water",
@@ -14092,7 +14394,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "diet-soda",
@@ -14184,7 +14488,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "pickles",
@@ -14276,7 +14582,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cream-biscuit",
@@ -14368,7 +14676,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "doctor_rule",
+      "source_note_fa": "قاعده پزشک/خانواده برای غذای روزمره؛ بر بقیه منابع مقدم است."
     },
     {
       "id": "wafer",
@@ -14460,7 +14770,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "biscuit-mother",
@@ -14552,7 +14864,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "digestive-biscuit",
@@ -14644,7 +14958,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "sugarfree-biscuit",
@@ -14736,7 +15052,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "small-cake",
@@ -14828,7 +15146,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "yazdi-cake",
@@ -14920,7 +15240,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "koloocheh",
@@ -15012,7 +15334,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cookie",
@@ -15104,7 +15428,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "brownie",
@@ -15196,7 +15522,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "muffin",
@@ -15288,7 +15616,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "donut",
@@ -15380,7 +15710,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "croissant",
@@ -15472,7 +15804,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "danish-pastry",
@@ -15564,7 +15898,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cream-puff",
@@ -15656,7 +15992,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cream-roll",
@@ -15748,7 +16086,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "granola-bar",
@@ -15840,7 +16180,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "rice-cake",
@@ -15932,7 +16274,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "pretzel-sticks",
@@ -16024,7 +16368,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "salted-cracker",
@@ -16116,7 +16462,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "corn-chips",
@@ -16190,9 +16538,9 @@
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
-          "typical": 10,
-          "min": 7.0,
-          "max": 13.7,
+          "typical": 7,
+          "min": 4.9,
+          "max": 9.6,
           "approximate": true,
           "level": "moderate"
         },
@@ -16208,7 +16556,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "potato-sticks",
@@ -16300,7 +16650,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "dried-cherry",
@@ -16392,7 +16744,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "lavashak",
@@ -16484,7 +16838,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "dried-fruit-chips",
@@ -16576,7 +16932,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "banana-chips",
@@ -16668,7 +17026,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "tamarind",
@@ -16760,7 +17120,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "fruit-compote",
@@ -16852,7 +17214,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "sweet-applesauce",
@@ -16944,7 +17308,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "peanuts",
@@ -17036,7 +17402,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "pistachio",
@@ -17128,7 +17496,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "almond",
@@ -17220,7 +17590,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "walnut",
@@ -17312,7 +17684,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "hazelnut",
@@ -17404,7 +17778,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cashew",
@@ -17496,7 +17872,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "seed-kernels",
@@ -17588,7 +17966,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "roasted-chickpea",
@@ -17680,7 +18060,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "soy-nuts",
@@ -17772,7 +18154,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "trail-mix",
@@ -17864,7 +18248,9 @@
         "tip_fat_reduction": 0.15,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "boiled-corn",
@@ -17956,7 +18342,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "mexican-corn",
@@ -18048,7 +18436,9 @@
         "tip_fat_reduction": 0.4,
         "tip_protein_reduction": 0.1,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "jelly",
@@ -18140,7 +18530,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "pudding",
@@ -18232,7 +18624,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "ice-pop",
@@ -18324,7 +18718,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "milkshake",
@@ -18416,7 +18812,9 @@
         "tip_fat_reduction": 0.45,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "fruit-smoothie",
@@ -18508,7 +18906,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "energy-drink",
@@ -18600,7 +19000,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "sports-drink",
@@ -18692,7 +19094,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "iced-tea",
@@ -18784,7 +19188,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "chewing-gum",
@@ -18876,7 +19282,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cheese-bread-bite",
@@ -18968,7 +19376,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "tuna",
@@ -19060,7 +19470,9 @@
         "tip_fat_reduction": 0.45,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "sardine",
@@ -19152,7 +19564,9 @@
         "tip_fat_reduction": 0.4,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "shrimp",
@@ -19244,7 +19658,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "turkey",
@@ -19336,7 +19752,9 @@
         "tip_fat_reduction": 0.35,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "liver",
@@ -19428,7 +19846,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "sausage",
@@ -19520,7 +19940,9 @@
         "tip_fat_reduction": 0.25,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "kalbas",
@@ -19612,7 +20034,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "egg-white",
@@ -19704,7 +20128,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "mozzarella",
@@ -19796,7 +20222,9 @@
         "tip_fat_reduction": 0.4,
         "tip_protein_reduction": 0.1,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "parmesan",
@@ -19888,7 +20316,9 @@
         "tip_fat_reduction": 0.4,
         "tip_protein_reduction": 0.2,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cheddar-gouda",
@@ -19980,7 +20410,9 @@
         "tip_fat_reduction": 0.45,
         "tip_protein_reduction": 0.1,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "labneh",
@@ -20072,7 +20504,9 @@
         "tip_fat_reduction": 0.5,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cottage-cheese",
@@ -20164,7 +20598,9 @@
         "tip_fat_reduction": 0.55,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "tofu",
@@ -20256,7 +20692,9 @@
         "tip_fat_reduction": 0.3,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cucumber",
@@ -20348,7 +20786,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "tomato",
@@ -20440,7 +20880,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "lettuce",
@@ -20532,7 +20974,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "carrot-raw",
@@ -20624,7 +21068,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cabbage",
@@ -20716,7 +21162,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "cauliflower",
@@ -20808,7 +21256,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "broccoli",
@@ -20900,7 +21350,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "spinach",
@@ -20992,7 +21444,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "mushroom",
@@ -21084,7 +21538,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "eggplant",
@@ -21176,7 +21632,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "zucchini",
@@ -21268,7 +21726,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "bell-pepper",
@@ -21360,7 +21820,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "onion-raw",
@@ -21452,7 +21914,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "lemon",
@@ -21544,7 +22008,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "avocado",
@@ -21636,7 +22102,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "fresh-coconut",
@@ -21728,7 +22196,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "mayonnaise",
@@ -21820,7 +22290,9 @@
         "tip_fat_reduction": 0.6,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "mustard",
@@ -21912,7 +22384,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "ketchup",
@@ -22004,7 +22478,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "tomato-paste",
@@ -22096,7 +22572,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "vinegar-lemon-juice",
@@ -22188,7 +22666,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "soy-sauce",
@@ -22280,7 +22760,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "sparkling-water",
@@ -22372,7 +22854,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "green-tea",
@@ -22464,7 +22948,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "black-coffee",
@@ -22556,7 +23042,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "herbal-tea",
@@ -22648,7 +23136,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     },
     {
       "id": "sugarfree-jelly",
@@ -22740,7 +23230,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "sugarfree-gum",
@@ -22832,7 +23324,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "sugarfree-candy",
@@ -22924,7 +23418,9 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "package_label",
+      "source_note_fa": "برچسب محصول بسته‌بندی مقدم است؛ عدد بانک فقط برآورد پیش‌فرض است."
     },
     {
       "id": "sweetener",
@@ -23016,7 +23512,17 @@
         "tip_fat_reduction": 0,
         "tip_protein_reduction": 0,
         "note_fa": "عدد چربی و پروتئین تقریبی است؛ برچسب بسته، وزن واقعی و روش پخت مقدم است."
-      }
+      },
+      "source_layer": "usda",
+      "source_note_fa": "USDA FoodData Central برای ماده اولیه؛ مقدار خانگی مرجع روشن است."
     }
+  ],
+  "source_layers_fa": [
+    "۱) قاعده پزشک برای غذاهای روزمره",
+    "۲) برچسب محصول برای بسته‌بندی",
+    "۳) داده دانشگاهی ایرانی برای نان، برنج و غذای ایرانی",
+    "۴) USDA برای مواد اولیه",
+    "۵) دستور واقعی خانواده با وزن مواد و وزن نهایی غذا",
+    "پشتیبان کم‌اطمینان فقط برای غذای گمشده؛ عدد قطعی دوز نیست."
   ]
 }

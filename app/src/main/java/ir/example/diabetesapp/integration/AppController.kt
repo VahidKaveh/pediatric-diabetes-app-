@@ -50,6 +50,7 @@ import ir.example.diabetesapp.domain.titrationProposals
 import ir.example.diabetesapp.domain.upcomingAlarms
 import ir.example.diabetesapp.domain.validateSettings
 import ir.example.diabetesapp.sync.ActionOutcome
+import ir.example.diabetesapp.sync.MutationQueue
 import ir.example.diabetesapp.sync.GetStatePager
 import ir.example.diabetesapp.sync.Json
 import ir.example.diabetesapp.sync.PairOutcome
@@ -123,6 +124,7 @@ class AppController(
     private var queueFailed = 0
     private var loaded = false
     private var managerPin: String? = null // memory only, never persisted
+    private var pendingAfterUnlock: Destination? = null
     private var pendingTitrationKey: String? = null
     private var reportDays = 14
 
@@ -152,7 +154,12 @@ class AppController(
     }
     private val busyGuard = java.util.concurrent.atomic.AtomicBoolean(false)
     private fun launchBusy(block: suspend () -> Unit) {
-        if (!busyGuard.compareAndSet(false, true)) return
+        if (!busyGuard.compareAndSet(false, true)) {
+            // Never silent: a second tap explains itself.
+            update { it.copy(noticeFa =
+                "یک کار دیگر در حال انجام است؛ چند لحظه صبر کن و دوباره بزن.") }
+            return
+        }
         scope.launch {
             update { it.copy(busy = true) }
             try { block() } catch (e: Exception) {
@@ -267,13 +274,15 @@ class AppController(
                 id = a.id,
                 kind = when {
                     a.id.contains("hypo", true) -> "hypoRetest"
-                    a.id == "basal" -> "basal"
+                    a.id.contains("basal", true) -> "basal"
+                    a.id.contains("confirm", true) -> "confirmInsulin"
                     else -> "check"
                 },
                 atMs = a.atMs, titleFa = a.titleFa, bodyFa = a.titleFa,
                 destination = when {
-                    a.id == "basal" -> "BASAL"
                     a.id.contains("hypo", true) -> "HYPO"
+                    a.id.contains("basal", true) -> "BASAL"
+                    a.id.contains("confirm", true) -> "CONFIRM_PENDING"
                     else -> "GLUCOSE"
                 },
             )
@@ -346,7 +355,7 @@ class AppController(
         }
         val proposals = titrationProposals(
             logs, settings.dose, settings.fixedCoefficient,
-            settings.doctorTitration,
+            settings.doctorTitration, nowMs,
         )
         val home = HomeUiState(
             dateFa = formatJalaliFa(nowMs),
@@ -790,6 +799,7 @@ class AppController(
                     } else "بدون واحد قابل توجه",
                     unknownCarbs = food.id in unknownFoodIds,
                     quantity = quantities[food.id] ?: 0.0,
+                    gramsPerReference = food.referenceGrams,
                 )
             },
             selectedSummaryFa = if (sel.isEmpty()) null else
@@ -839,13 +849,36 @@ class AppController(
     /* ---------- navigation ---------- */
     fun navigate(dest: Destination) {
         if (dest in managerDestinations && managerPin == null) {
+            pendingAfterUnlock = dest
             update { it.copy(destination = Destination.MANAGER_PIN) }
             return
         }
         update { it.copy(destination = dest) }
         refreshAll()
     }
-    fun back() = navigate(Destination.HOME)
+    fun back() {
+        val st = _state.value
+        when {
+            st.destination == Destination.MEAL &&
+                st.mealStep == MealStep.GLUCOSE_NEED ->
+                update { it.copy(mealStep = MealStep.FOOD) }
+            st.destination == Destination.MEAL &&
+                st.mealStep == MealStep.RESULT ->
+                update { it.copy(mealStep = MealStep.FOOD) }
+            st.destination == Destination.LOG_EDIT ->
+                navigate(Destination.LOG)
+            st.destination in setOf(
+                Destination.DOCTOR_ORDER,
+                Destination.ALARMS_PERMISSIONS, Destination.PAIRING,
+                Destination.ANALYSIS, Destination.BACKUP,
+            ) && managerPin != null -> navigate(Destination.MANAGER_MENU)
+            st.destination == Destination.REPORT ->
+                navigate(Destination.MORE)
+            else -> navigate(Destination.HOME)
+        }
+        refreshAll()
+    }
+    fun dismissNotice() = update { it.copy(noticeFa = null) }
     fun setPermissions(p: PermissionsUiState) {
         update {
             it.copy(
@@ -979,6 +1012,7 @@ class AppController(
                         Destination.HYPO
                     } else Destination.HOME,
                     glucose = it.glucose.copy(errorFa = null),
+                    noticeFa = "قند ${faNum(glucose)} ثبت شد.",
                     home = it.home.copy(
                         glucoseAdviceFa = advice.ifBlank { it.home.glucoseAdviceFa },
                     ),
@@ -998,11 +1032,15 @@ class AppController(
         val bedtime = ir.example.diabetesapp.domain.timeToMinutes(
             settings.dose.bedtimeTime,
         ) ?: 1320
-        return when {
+        val clockLabel = when {
             mins >= bedtime - 60 -> "قبل خواب"
-            mins < 600 -> "ناشتا / قبل صبحانه"
+            // Night readings (e.g. 03:00) are not fasting.
+            mins in 300 until 600 -> "ناشتا / قبل صبحانه"
             else -> ""
         }
+        return ir.example.diabetesapp.domain.smartGlucoseLabel(
+            nowMs, logEntries(), clockLabel,
+        )
     }
 
     /* ---------- basal ---------- */
@@ -1025,13 +1063,22 @@ class AppController(
             // Server accepts only basal status "done"; a missed basal is
             // kept in the local log and never queued with an invented status.
             if (done) saveEntryAndQueue(basalEntry) else store.upsert(basalEntry)
-            update { it.copy(destination = Destination.HOME) }
+            update { it.copy(destination = Destination.HOME, noticeFa =
+                if (done) "انسولین پایه ثبت شد." else "نزدن انسولین پایه در دفتر ثبت شد.") }
             refreshAll()
         }
     }
 
     /* ---------- meal / snack ---------- */
     fun startMeal(kind: MealKind) {
+        if (_state.value.destination == Destination.MEAL &&
+            (quantities.isNotEmpty() || unknownFoodIds.isNotEmpty())
+        ) {
+            // Tab/widget tap must not silently throw away the draft.
+            update { it.copy(noticeFa =
+                "غذاهای انتخاب‌شده سر جایشان هستند؛ ادامه بده یا مقدارها را صفر کن.") }
+            return
+        }
         mealKind = kind
         quantities.clear(); unknownFoodIds.clear(); foodQuery = ""; foodCategory = null
         mealIllness = false; mealActivity = false; warningsAck = false
@@ -1387,7 +1434,8 @@ class AppController(
                 "meal", "no_insulin", pendingMealAtMs, payload, idGen(),
             ))
             pendingPayload = null; quantities.clear(); unknownFoodIds.clear()
-            update { it.copy(destination = Destination.HOME) }
+            update { it.copy(destination = Destination.HOME,
+                noticeFa = "خوراکی بدون انسولین ثبت شد.") }
             refreshAll()
         }
     }
@@ -1618,9 +1666,12 @@ class AppController(
                 is SecretRead.Present -> {
                     if (PinHash.verify(pin, stored.value)) {
                         managerPin = pin
+                        val destAfter = pendingAfterUnlock
+                            ?: Destination.MANAGER_MENU
+                        pendingAfterUnlock = null
                         update {
                             it.copy(
-                                destination = Destination.MANAGER_MENU,
+                                destination = destAfter,
                                 manager = ManagerUiState(unlocked = true),
                             )
                         }
@@ -1636,9 +1687,12 @@ class AppController(
                     // First manager entry on this phone sets the PIN.
                     if (secrets.writePinHash(PinHash.hash(pin))) {
                         managerPin = pin
+                        val destAfter = pendingAfterUnlock
+                            ?: Destination.MANAGER_MENU
+                        pendingAfterUnlock = null
                         update {
                             it.copy(
-                                destination = Destination.MANAGER_MENU,
+                                destination = destAfter,
                                 manager = ManagerUiState(unlocked = true),
                                 home = it.home.copy(syncWarningFa =
                                     "رمز مدیر روی این گوشی ثبت شد؛ آن را نگه دار."),
@@ -1885,38 +1939,128 @@ class AppController(
         }
     }
     fun syncNow() {
-        launchBusy { syncNowInternal(pull = true) }
+        // Never silent: show progress immediately, then success with
+        // time/record count or the exact plain error (real-phone
+        // defect 2026-12-27: tapping sync appeared to do nothing).
+        if (busyGuard.get()) {
+            update { it.copy(pairing = it.pairing.copy(
+                messageFa = "یک کار دیگر در حال انجام است؛ چند لحظه صبر کن و دوباره بزن.",
+                errorFa = null,
+            )) }
+            return
+        }
+        launchBusy {
+            update { it.copy(pairing = it.pairing.copy(
+                busy = true, errorFa = null,
+                messageFa = "در حال همگام‌سازی با سرور خانواده…",
+            )) }
+            val ok = syncNowInternal(pull = true)
+            update { it.copy(pairing = it.pairing.copy(busy = false)) }
+            if (!ok && _state.value.pairing.errorFa == null &&
+                _state.value.pairing.messageFa?.contains("در حال") == true
+            ) {
+                update { it.copy(pairing = it.pairing.copy(
+                    messageFa = null,
+                    errorFa = "همگام‌سازی کامل نشد؛ ثبت‌های روی گوشی سر جایشان هستند. اینترنت و آدرس سرور را بررسی کن و دوباره بزن.",
+                )) }
+            }
+        }
     }
+
+    data class PullResult(
+        val ok: Boolean,
+        val recordCount: Int = 0,
+        val errorFa: String? = null,
+    )
 
     /** Flush queue, then pull server state and merge by identity. */
     suspend fun syncNowInternal(pull: Boolean): Boolean {
         if (syncConfig.endpoint.isBlank() ||
             secrets.readToken() !is SecretRead.Present
         ) {
+            update { it.copy(pairing = it.pairing.copy(
+                busy = false, messageFa = null,
+                errorFa = "این گوشی هنوز به سرور خانواده وصل نیست؛ اول جفت‌سازی را کامل کن. ثبت‌ها روی همین گوشی می‌مانند.",
+            )) }
             refreshAll(); return false
         }
-        val report = runCatching { sync.flush() }.getOrNull()
-        if (pull) pullServerState()
+        var report = runCatching { sync.flush() }.getOrNull()
+        val pullResult = if (pull) pullServerState() else PullResult(true)
+        if (pullResult.ok) {
+            // Held updateEntry items (id=null) get their numeric id
+            // from the pull, then flush once more in the same sync.
+            entries = store.allEntries()
+            val ids = entries.mapNotNull { e ->
+                val m = e.clientMutationId; val sid = e.serverId
+                if (m != null && sid != null) m to sid else null
+            }.toMap()
+            val fixed = runCatching { sync.resolveUpdateIds(ids) }
+                .getOrDefault(0)
+            if (fixed > 0) {
+                val second = runCatching { sync.flush() }.getOrNull()
+                if (second != null) {
+                    report = MutationQueue.FlushReport(
+                        sent = (report?.sent ?: 0) + second.sent,
+                        parked = (report?.parked ?: 0) + second.parked,
+                        stoppedEarly = second.stoppedEarly,
+                        stopReasonFa = second.stopReasonFa,
+                        remainingPending = second.remainingPending,
+                    )
+                }
+            }
+        }
+        val countsNow = runCatching { sync.queueCounts() }
+            .getOrDefault(0 to 0)
+        val flushOk = report != null && !report.stoppedEarly &&
+            countsNow.first == 0 && countsNow.second == 0
+        val ok = flushOk && pullResult.ok
+        if (ok) {
+            // Record success even when the queue was empty: a clean
+            // pull is a successful sync (previously lastSync stayed
+            // null forever and the UI said "never synced").
+            runCatching { sync.saveSyncStatus(now(), null) }
+            // First successful pull after pairing resolves the legacy
+            // migration warning: the log now comes from the server.
+            if (_state.value.migrationWarningFa != null) {
+                runCatching { prefs.setMigrationDone() }
+                update { it.copy(migrationWarningFa = null) }
+            }
+        } else {
+            val err = pullResult.errorFa ?: report?.stopReasonFa
+                ?: if (countsNow.second > 0)
+                    "چند ثبت را سرور قبول نکرد و در صندوق بررسی مانده‌اند؛ مدیر باید آن‌ها را ببیند."
+                else if (countsNow.first > 0)
+                    "چند ثبت هنوز در صف ارسال‌اند؛ همگام‌سازی کامل نشد."
+                else "سرور جواب نداد؛ ثبت‌ها در صف می‌مانند و خودشان دوباره فرستاده می‌شوند."
+            runCatching {
+                sync.saveSyncStatus(syncConfig.lastSyncAtMs, err)
+            }
+            update { it.copy(pairing = it.pairing.copy(
+                busy = false, messageFa = null, errorFa = err,
+            )) }
+        }
         syncConfig = prefs.syncConfig()
         entries = store.allEntries().sortedByDescending { it.occurredAtMs }
         val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
         queuePending = counts.first; queueFailed = counts.second
-        // Mark queued rows that left the queue as synced.
-        if (report != null && report.sent > 0 && queuePending == 0) {
-            entries.filter { it.syncState == "QUEUED" }.forEach { e ->
-                // Rows still queued keep QUEUED; flushed ones are those
-                // no longer pending — approximated by remaining count:
-                // exact per-row state is reconciled on pull by identity.
-                store.upsert(e.copy(syncState = "SYNCED"))
-            }
-            entries = store.allEntries()
-                .sortedByDescending { it.occurredAtMs }
+        // Entry syncState is set per-entry by pull/merge; a blanket
+        // QUEUED->SYNCED here would also bless failed items.
+        if (ok) {
+            val at = syncConfig.lastSyncAtMs ?: now()
+            update { it.copy(pairing = it.pairing.copy(
+                busy = false, errorFa = null,
+                messageFa = "همگام شد — ${formatJalaliFa(at)} ساعت ${tehranTimeFa(at)}؛ " +
+                    "${faNum(pullResult.recordCount)} ثبت از سرور خوانده شد" +
+                    if ((report?.sent ?: 0) > 0)
+                        " و ${faNum(report!!.sent)} ثبت از این گوشی فرستاده شد."
+                    else ".",
+            )) }
         }
         refreshAll()
-        return report != null && !report.stoppedEarly && queuePending == 0
+        return ok && queuePending == 0
     }
 
-    private suspend fun pullServerState() {
+    private suspend fun pullServerState(): PullResult {
         // Page through ALL server entries (newest first, cursor-based):
         // one unpaged getState silently drops history older than the
         // first page on a fresh phone. Settings/foods ride page one;
@@ -1926,20 +2070,53 @@ class AppController(
         var firstPage: Map<String, Any?>? = null
         val allServerEntries = mutableListOf<Map<String, Any?>>()
         var pages = 0
+        var incompleteFa: String? = null
         while (pages < GetStatePager.MAX_PAGES) {
             val outcome = runCatching {
                 sync.callRead("getState", args)
-            }.getOrNull() ?: break
-            if (outcome !is ActionOutcome.Answered) break
+            }.getOrNull()
+            if (outcome !is ActionOutcome.Answered) {
+                if (firstPage == null) {
+                    return PullResult(false, errorFa = when (outcome) {
+                        is ActionOutcome.HttpError -> outcome.messageFa
+                        is ActionOutcome.NetworkError -> outcome.messageFa
+                        is ActionOutcome.Unreadable -> outcome.messageFa
+                        else -> "سرور جواب نداد؛ اینترنت و آدرس سرور را بررسی کن."
+                    })
+                }
+                incompleteFa = "دفتر کامل از سرور نیامد؛ همگام‌سازی کامل نشد. دوباره تلاش کن."
+                break
+            }
+            if (outcome.result["ok"] != true) {
+                if (firstPage == null) {
+                    return PullResult(false, errorFa =
+                        outcome.result.str("message")
+                            ?: "سرور دفتر را نداد؛ دوباره تلاش کن.")
+                }
+                incompleteFa = "دفتر کامل از سرور نیامد؛ همگام‌سازی کامل نشد. دوباره تلاش کن."
+                break
+            }
             pages++
             if (firstPage == null) firstPage = outcome.result
             allServerEntries += outcome.result.list("entries")
                 ?.mapNotNull { it.asObject() } ?: emptyList()
-            val next = GetStatePager.nextPageArgs(outcome.result) ?: break
-            if (next == args) break // no cursor progress: never spin
+            val next = GetStatePager.nextPageArgs(outcome.result)
+            if (next == null) {
+                if (outcome.result["hasMoreEntries"] == true) {
+                    incompleteFa = "بخشی از دفتر از سرور نیامد؛ همگام‌سازی کامل نشد."
+                }
+                break
+            }
+            if (next == args) {
+                incompleteFa = "بخشی از دفتر از سرور نیامد؛ همگام‌سازی کامل نشد."
+                break
+            }
             args = next
         }
-        val result = firstPage ?: return
+        if (pages >= GetStatePager.MAX_PAGES) {
+            incompleteFa = "دفتر خیلی بزرگ است و کامل نیامد؛ همگام‌سازی کامل نشد."
+        }
+        val result = firstPage ?: return PullResult(false, errorFa = "سرور جواب نداد.")
         val serverEntries = allServerEntries
         val byMutation = entries.associateBy { it.clientMutationId }
         val byServer = entries.associateBy { it.serverId }
@@ -1947,6 +2124,16 @@ class AppController(
             val parsed = storedEntryFromWire(m) ?: continue
             val existing = parsed.clientMutationId?.let { byMutation[it] }
                 ?: parsed.serverId?.let { byServer[it] }
+            if (existing != null &&
+                existing.syncState in setOf("QUEUED", "FAILED", "LOCAL_ONLY")
+            ) {
+                // A local edit still waiting in the queue must not be
+                // overwritten by the older server copy.
+                if (existing.serverId == null && parsed.serverId != null) {
+                    store.upsert(existing.copy(serverId = parsed.serverId))
+                }
+                continue
+            }
             store.upsert(
                 if (existing != null) parsed.copy(
                     localId = existing.localId,
@@ -1986,6 +2173,7 @@ class AppController(
                 settings = settingsFromMap(serverSettings)
             }
         }
+        return if (incompleteFa != null) PullResult(false, recordCount = serverEntries.size, errorFa = incompleteFa) else PullResult(true, recordCount = serverEntries.size)
     }
 
     /** WorkManager hook: blocking flush on the worker thread. */
@@ -2079,7 +2267,7 @@ class AppController(
             ))
             update {
                 it.copy(backupMessageFa =
-                    "فایل پشتیبان ساخته شد؛ جایی نگهش دار که فقط خانواده به آن دسترسی داشته باشد. توکن و آدرس سرور داخل فایل نیست.")
+                    "محل ذخیره فایل پشتیبان را انتخاب کن؛ توکن و آدرس سرور داخل فایل نیست. اگر انتخاب را لغو کنی فایلی ساخته نمی‌شود.")
             }
         }
     }
@@ -2187,14 +2375,14 @@ class AppController(
     }
     fun migrationImportBackup() {
         if (managerPin == null) {
-            navigate(Destination.MANAGER_PIN); return
+            navigate(Destination.BACKUP); return
         }
         navigate(Destination.BACKUP)
         importBackup()
     }
     fun migrationGoPairing() {
-        // Pairing needs manager PIN; warning stays until resolved.
-        navigate(Destination.MANAGER_PIN)
+        // Pairing needs manager PIN; after unlock land on pairing.
+        navigate(Destination.PAIRING)
     }
     fun migrationDismiss() {
         launchBusy {

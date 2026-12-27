@@ -70,6 +70,7 @@ fun MealFoodScreen(
     var customAmount by remember { mutableStateOf("") }
     var customEaten by remember { mutableStateOf("") }
     var zeroConfirmed by remember { mutableStateOf(false) }
+    var recipeMode by remember { mutableStateOf(false) }
     Page(
         bottomBar = {
             Row(
@@ -138,10 +139,24 @@ fun MealFoodScreen(
                 showCustom = true
             }
         } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !recipeMode,
+                    onClick = { recipeMode = false },
+                    label = { Text("از روی بسته") },
+                    modifier = Modifier.heightIn(min = 52.dp))
+                FilterChip(selected = recipeMode,
+                    onClick = { recipeMode = true },
+                    label = { Text("غذای خانگی") },
+                    modifier = Modifier.heightIn(min = 52.dp))
+            }
             InfoCard(
-                "فقط «کربوهیدرات کل» روی بسته مهم است، نه فقط قند. " +
+                if (recipeMode)
+                    "کربوهیدرات همه مواد را جمع کن، وزن غذای پخته‌شده را بنویس و مقدار خوردن را مشخص کن."
+                else
+                    "فقط «کربوهیدرات کل» روی بسته مهم است، نه فقط قند. " +
                     "اگر کربوهیدرات کل نوشته نشده، صفر حساب نمی‌شود.",
-                Tone.WARN, titleFa = "خوراکی تازه از روی بسته",
+                Tone.WARN,
+                titleFa = if (recipeMode) "غذای خانگی ترکیبی" else "خوراکی تازه از روی بسته",
             )
             OutlinedTextField(
                 value = customName, onValueChange = { customName = it },
@@ -149,9 +164,9 @@ fun MealFoodScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             )
             BigNumberField(customCarbs, { customCarbs = it },
-                "کربوهیدرات کل روی بسته (گرم)", decimal = true)
+                if (recipeMode) "کربوهیدرات همه مواد غذا (گرم)" else "کربوهیدرات کل روی بسته (گرم)", decimal = true)
             BigNumberField(customAmount, { customAmount = it },
-                "این عدد برای چند گرم است؟", decimal = true)
+                if (recipeMode) "وزن کل غذای پخته‌شده (گرم)" else "این عدد برای چند گرم است؟", decimal = true)
             BigNumberField(customEaten, { customEaten = it },
                 "چند گرم می‌خورد؟", decimal = true)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -208,6 +223,30 @@ private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit
                     modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 72.dp)
                         .semantics { contentDescription = "زیاد کن: ${food.nameFa}" },
                 ) { Text("+", style = MaterialTheme.typography.headlineMedium) }
+            }
+            if (food.gramsPerReference != null && food.gramsPerReference > 0) {
+                var gramsText by remember(food.id, food.quantity) {
+                    mutableStateOf(
+                        if (food.quantity > 0)
+                            (food.quantity * food.gramsPerReference)
+                                .let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+                        else ""
+                    )
+                }
+                BigNumberField(
+                    gramsText,
+                    { raw ->
+                        gramsText = raw
+                        val grams = raw.toDoubleOrNull()
+                        if (grams != null && grams > 0) {
+                            onQuantityChange(
+                                food.id, grams / food.gramsPerReference)
+                        }
+                    },
+                    "با ترازو چند گرم شد؟ (اختیاری)",
+                    helperFa = "وزن واقعی دقیق‌تر است؛ برنامه خودش حساب می‌کند.",
+                    decimal = true,
+                )
             }
         }
     }

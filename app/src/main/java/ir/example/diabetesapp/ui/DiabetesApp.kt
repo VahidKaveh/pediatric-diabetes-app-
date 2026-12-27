@@ -7,17 +7,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -81,6 +86,8 @@ data class AppUiState(
     /** First-run legacy-data warning; null when resolved/dismissed. */
     val migrationWarningFa: String? = null,
     val busy: Boolean = false,
+    /** Short success/info message shown on every page until dismissed. */
+    val noticeFa: String? = null,
 )
 
 /** Every user action, implemented by the ViewModel/data layer. */
@@ -136,6 +143,7 @@ class AppCallbacks(
     val migrationImportBackup: () -> Unit = {},
     val migrationGoPairing: () -> Unit = {},
     val migrationDismiss: () -> Unit = {},
+    val dismissNotice: () -> Unit = {},
 )
 
 
@@ -152,6 +160,11 @@ class AppCallbacks(
  */
 @Composable
 fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
+    // System back goes to the parent page, never exits mid-decision.
+    BackHandler(
+        enabled = state.destination != Destination.HOME ||
+            state.mealStep != MealStep.FOOD,
+    ) { callbacks.back() }
     val showTabs = state.destination in setOf(
         Destination.HOME, Destination.MEAL, Destination.LOG, Destination.MORE,
     ) && !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT)
@@ -161,7 +174,12 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            Column {
+            // Same edge-to-edge guard as Page's sticky bar: migration
+            // actions and tabs must never sit under the translucent
+            // system navigation / keyboard layer.
+            Column(
+                Modifier.windowInsetsPadding(WindowInsets.ime)
+            ) {
                 if (showMigrationActions) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
@@ -218,13 +236,23 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            if (state.busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            state.noticeFa?.let { notice ->
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                    InfoCard(notice, Tone.GOOD, titleFa = "انجام شد")
+                }
+                Box(Modifier.padding(start = 16.dp, end = 16.dp)) {
+                    SecondaryButton("فهمیدم") { callbacks.dismissNotice() }
+                }
+            }
             state.migrationWarningFa?.let { warning ->
                 Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     InfoCard(
                         warning, Tone.DANGER,
                         titleFa = "داده نسخه قبلی روی این گوشی هست",
-                        summaryFa = "هیچ داده‌ای پاک نشده. از فایل پشتیبان بازیابی کن، " +
-                            "یا آدرس سرور را وارد کن تا دفتر از سرور بیاید.",
+                        summaryFa = "هیچ داده‌ای پاک نشده؛ بازیابی کن یا آدرس سرور را وارد کن.",
                     )
                 }
             }
@@ -326,7 +354,7 @@ private fun androidx.compose.foundation.layout.RowScope.TabItem(
         icon = {
             Icon(
                 painterResource(iconRes),
-                contentDescription = labelFa,
+                contentDescription = null,
                 modifier = Modifier.size(26.dp),
             )
         },

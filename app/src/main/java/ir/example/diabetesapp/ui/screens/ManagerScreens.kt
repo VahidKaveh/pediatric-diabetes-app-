@@ -239,14 +239,15 @@ fun PairingScreen(
         bottomBar = {
             if (state.connected) {
                 BigButton(
-                    "همین حالا همگام کن", enabled = !state.busy,
+                    if (state.busy) "در حال همگام‌سازی…" else "همین حالا همگام کن",
+                    enabled = !state.busy, loading = state.busy,
                     iconRes = R.drawable.ic_sync,
                 ) { onSyncNow() }
             } else {
                 BigButton(
                     if (state.busy) "در حال جفت‌سازی…" else "این گوشی را جفت کن",
                     enabled = address.isNotBlank() && deviceName.isNotBlank() &&
-                        code.isNotBlank() && !state.busy,
+                        code.isNotBlank() && !state.busy, loading = state.busy,
                     iconRes = R.drawable.ic_sync,
                 ) { onPair(address.trim(), alternateAddress.trim(), deviceName.trim(), code) }
             }
@@ -254,6 +255,14 @@ fun PairingScreen(
         },
     ) {
         ScreenTitle("جفت‌سازی و همگام‌سازی")
+        if (state.busy) {
+            InfoCard("در حال انجام است؛ این صفحه را نبند.", Tone.ACCENT,
+                titleFa = "در حال همگام‌سازی…")
+        }
+        state.errorFa?.let { InfoCard(it, Tone.DANGER, titleFa = "همگام‌سازی نشد") }
+        state.messageFa?.let {
+            if (!state.busy) InfoCard(it, Tone.GOOD, titleFa = "وضعیت همگام‌سازی")
+        }
         if (state.connected) {
             InfoCard(
                 "وصل به سرور خانواده است." +
@@ -302,8 +311,6 @@ fun PairingScreen(
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             )
-            state.errorFa?.let { InfoCard(it, Tone.DANGER) }
-            state.messageFa?.let { InfoCard(it, Tone.GOOD) }
         }
     }
 }

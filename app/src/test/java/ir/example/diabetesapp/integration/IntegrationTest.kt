@@ -114,9 +114,20 @@ class IntegrationTest {
         override suspend fun queueCounts() = 0 to 0
         override suspend fun callRead(
             action: String, args: Map<String, Any?>,
-        ): ActionOutcome? = ActionOutcome.Answered(
+        ): ActionOutcome? = if (pullFails && action == "getState") {
+            ActionOutcome.NetworkError("سرور جواب نداد؛ اینترنت را بررسی کن.")
+        } else ActionOutcome.Answered(
             mapOf("ok" to true, "entries" to emptyList<Any?>())
         )
+        var savedSyncAtMs: Long? = null
+        var savedSyncErrorFa: String? = null
+        var pullFails = false
+        override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) {
+            savedSyncAtMs = atMs; savedSyncErrorFa = errorFa
+        }
+        override suspend fun resolveUpdateIds(
+            serverIdsByMutation: Map<String, Any?>,
+        ): Int = 0
         override suspend fun callPinWrite(
             action: String, args: Map<String, Any?>,
         ): ActionOutcome? {
@@ -301,8 +312,8 @@ class IntegrationTest {
         c.navigate(Destination.DOCTOR_ORDER)
         assertEquals(Destination.MANAGER_PIN, c.state.value.destination)
         c.unlockManager("1234"); settle() // first entry sets PIN
-        assertEquals(Destination.MANAGER_MENU, c.state.value.destination)
-        c.navigate(Destination.DOCTOR_ORDER)
+        // Lands directly on the page the manager asked for.
+        assertEquals(Destination.DOCTOR_ORDER, c.state.value.destination)
         c.saveDoctorOrder("1.2", "150", "21", "11:00", "دستور پزشک"); settle()
         assertNull(c.state.value.doctorOrder.errorFa)
         assertNotNull(store.settingsMap)
@@ -321,6 +332,51 @@ class IntegrationTest {
         assertTrue(warning.contains("توکن"))
         c.migrationDismiss(); settle()
         assertNull(c.state.value.migrationWarningFa)
+    }
+
+    @Test fun syncNowShowsSuccessAndClearsMigration() = runBlocking {
+        val prefs = FakePrefs(SyncConfigState(
+            endpoint = "https://example.invalid/actions",
+            deviceName = "synthetic",
+        ))
+        val secrets = FakeSecrets().apply {
+            token = SecretRead.Present("fake-token")
+        }
+        val sync = FakeSync()
+        val platform = FakePlatform(legacy = true, legacyToken = true)
+        val c = controller(prefs = prefs, secrets = secrets, sync = sync,
+            platform = platform)
+        c.start(); settle()
+        // Start already pulled successfully: migration resolved and
+        // a visible success message with record count exists.
+        assertNull(c.state.value.migrationWarningFa)
+        assertTrue(prefs.config.migrationDone)
+        c.syncNow(); settle()
+        assertNotNull(sync.savedSyncAtMs)
+        assertNull(sync.savedSyncErrorFa)
+        assertTrue(
+            c.state.value.pairing.messageFa!!.contains("همگام شد")
+        )
+        assertNull(c.state.value.pairing.errorFa)
+        assertEquals(false, c.state.value.pairing.busy)
+    }
+
+    @Test fun syncNowShowsExactError() = runBlocking {
+        val prefs = FakePrefs(SyncConfigState(
+            endpoint = "https://example.invalid/actions",
+            deviceName = "synthetic",
+        ))
+        val secrets = FakeSecrets().apply {
+            token = SecretRead.Present("fake-token")
+        }
+        val sync = FakeSync().apply { pullFails = true }
+        val c = controller(prefs = prefs, secrets = secrets, sync = sync)
+        c.start(); settle()
+        c.syncNow(); settle()
+        assertTrue(
+            c.state.value.pairing.errorFa!!.contains("سرور جواب نداد")
+        )
+        assertEquals(false, c.state.value.pairing.busy)
     }
 
     @Test fun backupRestoreIdempotent() = runBlocking {

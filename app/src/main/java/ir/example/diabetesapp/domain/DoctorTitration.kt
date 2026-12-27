@@ -43,10 +43,14 @@ fun titrationProposals(
     dose: DoseSettings,
     fixedCoefficient: Double,
     rule: DoctorTitrationSettings,
+    nowMs: Long = entries.maxOfOrNull { it.occurredAtMs } ?: 0L,
 ): List<TitrationProposal> {
     if (!rule.enabled) return emptyList()
     val out = mutableListOf<TitrationProposal>()
     val fasting = readings(entries, setOf("ناشتا / قبل صبحانه", "ناشتا", "قبل صبحانه"))
+        .groupBy { dayOf(it.occurredAtMs) }.values.map { it.last() }
+        .sortedBy { it.occurredAtMs }
+        .filter { nowMs - it.occurredAtMs <= 3L * 24 * 3600 * 1000 }
     val latestFasting = fasting.lastOrNull()
     if (latestFasting != null && latestFasting.glucose!! < rule.targetLow &&
         dose.basalUnits > rule.basalStepUnits
@@ -55,7 +59,7 @@ fun titrationProposals(
         if (key !in rule.appliedKeys) out += TitrationProposal(
             TitrationKind.BASAL_DOWN, key, dose.basalUnits,
             dose.basalUnits - rule.basalStepUnits,
-            "قند ناشتا ${faNum(latestFasting.glucose)} و زیر ${faNum(rule.targetLow)} است؛ طبق دستور پزشک انسولین پایه همان روز یک واحد کمتر شود: از ${faNum(dose.basalUnits)} به ${faNum(dose.basalUnits - rule.basalStepUnits)} واحد.",
+            "قند ناشتا ${faNum(latestFasting.glucose)} و زیر ${faNum(rule.targetLow)} است؛ طبق دستور پزشک انسولین پایه فقط همان روز یک واحد کمتر شود و روز بعد مدیر آن را به مقدار قبلی برگرداند مگر پزشک خلافش را گفته باشد؛ کاهش شود: از ${faNum(dose.basalUnits)} به ${faNum(dose.basalUnits - rule.basalStepUnits)} واحد.",
         )
     } else if (fasting.size >= 2) {
         val prev = fasting[fasting.size - 2]
@@ -71,7 +75,16 @@ fun titrationProposals(
             )
         }
     }
-    val post = readings(entries, setOf("دو ساعت بعد غذا"))
+    // Two separate meals, recent evidence only: readings minutes
+    // apart are one meal, months-old pairs are stale.
+    val postAll = readings(entries, setOf("دو ساعت بعد غذا"))
+        .filter { nowMs - it.occurredAtMs <= 7L * 24 * 3600 * 1000 }
+    val post = mutableListOf<LogEntry>()
+    for (r in postAll) {
+        if (post.isEmpty() ||
+            r.occurredAtMs - post.last().occurredAtMs >= 3L * 3600 * 1000
+        ) post += r else post[post.lastIndex] = r
+    }
     if (post.size >= 2) {
         val prev = post[post.size - 2]
         val last = post.last()

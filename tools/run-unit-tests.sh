@@ -23,5 +23,6 @@ CP="app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug
   ir.example.diabetesapp.sync.SyncProtocolPairingAndPagingTest \
   ir.example.diabetesapp.integration.IntegrationTest \
   ir.example.diabetesapp.ui.CardTextTest \
-  ir.example.diabetesapp.platform.WidgetStateTest
+  ir.example.diabetesapp.platform.WidgetStateTest \
+  ir.example.diabetesapp.domain.FoodSourceLayerTest
 "$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" ir.example.diabetesapp.domain.DomainGoldenTestsKt

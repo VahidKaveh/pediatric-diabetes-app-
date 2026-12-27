@@ -98,6 +98,7 @@ cd app
 "$TOOLCHAIN_DIR/jdk/bin/java" "${JAVA_PROPS[@]}" -cp "$CP" \
   org.junit.runner.JUnitCore \
   ir.example.diabetesapp.ui.AccordionUiTest \
+  ir.example.diabetesapp.ui.BottomBarInsetsTest \
   ir.example.diabetesapp.ScreenshotTest
 echo "screenshots: app/build/screenshots"
 ls build/screenshots

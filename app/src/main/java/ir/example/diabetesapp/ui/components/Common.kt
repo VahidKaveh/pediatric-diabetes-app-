@@ -9,7 +9,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +47,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ir.example.diabetesapp.R
@@ -57,6 +66,9 @@ import ir.example.diabetesapp.ui.normalizeDigits
 @Composable
 fun Page(
     bottomBar: (@Composable () -> Unit)? = null,
+    // True only outside the app Scaffold (widget config), where no
+    // Scaffold padding already lifts content above the navigation bar.
+    consumeNavigationBarInsets: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -69,7 +81,22 @@ fun Page(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) { content() }
         if (bottomBar != null) {
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
+            // Edge-to-edge (targetSdk 35): without consuming the
+            // navigation-bar + IME insets here, the sticky bar slides
+            // under the translucent system/keyboard layer at the bottom
+            // of the phone and its buttons look glassy and cannot be
+            // tapped (real-phone defect 2026-12-27, test4). The bar is
+            // opaque and always sits fully above both insets.
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier.windowInsetsPadding(
+                    if (consumeNavigationBarInsets)
+                        WindowInsets.navigationBars.union(WindowInsets.ime)
+                    else WindowInsets.ime
+                ),
+            ) {
                 Column {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                     Column(
@@ -192,6 +219,7 @@ fun InfoCard(
 fun BigButton(
     labelFa: String,
     enabled: Boolean = true,
+    loading: Boolean = false,
     danger: Boolean = false,
     @DrawableRes iconRes: Int? = null,
     modifier: Modifier = Modifier.fillMaxWidth(),
@@ -206,7 +234,10 @@ fun BigButton(
             contentColor = MaterialTheme.colorScheme.onError,
         ) else ButtonDefaults.buttonColors(),
     ) {
-        if (iconRes != null) {
+        if (loading) {
+            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+            Spacer(Modifier.width(8.dp))
+        } else if (iconRes != null) {
             Icon(painterResource(iconRes), contentDescription = null, Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))
         }
@@ -250,7 +281,14 @@ fun BigNumberField(
         value = value,
         onValueChange = { raw ->
             val normalized = normalizeDigits(raw)
-            val filtered = normalized.filter { it.isDigit() || (decimal && it == '.') }
+            var seenDot = false
+            val filtered = normalized.filter {
+                when {
+                    it.isDigit() -> true
+                    decimal && it == '.' && !seenDot -> { seenDot = true; true }
+                    else -> false
+                }
+            }
             onValueChange(filtered)
         },
         label = { Text(labelFa, style = MaterialTheme.typography.bodyLarge) },
@@ -270,15 +308,17 @@ fun BigNumberField(
                 else -> KeyboardType.Number
             }
         ),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
-            .semantics { contentDescription = labelFa },
+        visualTransformation = if (password) {
+            PasswordVisualTransformation()
+        } else VisualTransformation.None,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
     )
 }
 
 @Composable
 fun ScreenTitle(titleFa: String, subtitleFa: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(titleFa, style = MaterialTheme.typography.headlineMedium)
+        Text(titleFa, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
         if (subtitleFa != null) {
             Text(
                 subtitleFa,

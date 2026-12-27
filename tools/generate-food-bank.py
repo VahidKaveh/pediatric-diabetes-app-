@@ -59,7 +59,7 @@ for f in items:
         "fatTypicalG=%s, fatMinG=%s, fatMaxG=%s, proteinTypicalG=%s, "
         "proteinMinG=%s, proteinMaxG=%s, lateEffectLevel="
         "FatProteinLevel.%s, tipFa=%s, tipFatReduction=%s, "
-        "tipProteinReduction=%s, fatProteinNoteFa=%s)," % (
+        "tipProteinReduction=%s, fatProteinNoteFa=%s, sourceLayer=%s, sourceNoteFa=%s)," % (
             ks(f["id"]), ks(f["name_fa"]), ks(f["category_fa"]),
             ks(f["reference"]["label_fa"]), kd(f["reference"]["grams"]),
             kd(f["reference"]["milliliters"]), kd(f["carbs_g"]["typical"]),
@@ -75,7 +75,7 @@ for f in items:
             kd(fp["protein_g"]["min"]), kd(fp["protein_g"]["max"]),
             LEVEL[fp["late_effect_level"]], ks(fp["tip_fa"]),
             kd(fp["tip_fat_reduction"]), kd(fp["tip_protein_reduction"]),
-            ks(fp["note_fa"])))
+            ks(fp["note_fa"]), ks(f.get("source_layer","usda")), ks(f.get("source_note_fa",""))))
 lines.append("    )")
 lines.append("")
 lines.append("    private val byId = ITEMS.associateBy { it.id }")
@@ -85,5 +85,6 @@ out = root / "app/src/main/java/ir/example/diabetesapp/domain/FoodBankData.kt"
 out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 asset = root / "app/src/main/assets/food-bank.json"
 asset.parent.mkdir(parents=True, exist_ok=True)
-shutil.copyfile(src, asset)
+if src.resolve() != asset.resolve():
+    shutil.copyfile(src, asset)
 print(f"items={len(items)} kotlin={out.stat().st_size} asset={asset.stat().st_size}")

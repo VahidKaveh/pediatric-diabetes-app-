@@ -75,7 +75,8 @@ enum class FlushDisposition { PARK_AND_CONTINUE, STOP_FLUSH }
 
 /** 401/403/408/429 and 5xx stop; other 4xx park. Mirrors 1.8.21. */
 fun classifyHttpStatus(status: Int): FlushDisposition =
-    if (status in 400..499 && status !in setOf(401, 403, 408, 429)) {
+    if (status in 400..499 &&
+        status !in setOf(401, 403, 404, 405, 408, 410, 429)) {
         FlushDisposition.PARK_AND_CONTINUE
     } else {
         FlushDisposition.STOP_FLUSH
@@ -130,6 +131,21 @@ class MutationQueue(
             "deleteUsualMeal", "markEducation", "updateSettings",
             "updateLearningState", "importBackup",
         )
+    }
+
+    /** Fill numeric server id into held updateEntry items after pull. */
+    fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>): Int {
+        var fixed = 0
+        for (item in store.all()) {
+            if (item.action != "updateEntry" || item.args["id"] != null) continue
+            val key = item.args["entryClientMutationId"] as? String ?: continue
+            val serverId = serverIdsByMutation[key] ?: continue
+            store.update(item.copy(args = LinkedHashMap(item.args).apply {
+                put("id", serverId)
+            }))
+            fixed++
+        }
+        return fixed
     }
 
     fun pending(): List<QueuedMutation> =
@@ -272,7 +288,11 @@ class MutationQueue(
                     }
                 }
                 is TransportOutcome.Unreadable -> {
-                    park(item, outcome.messageFa); parked++
+                    // Unreadable 2xx = wrong endpoint / captive portal,
+                    // not this mutation's fault: stop, park nothing.
+                    touchAttempt(item)
+                    stopReason = outcome.messageFa
+                    break
                 }
                 is TransportOutcome.HttpError -> {
                     if (classifyHttpStatus(outcome.status) ==

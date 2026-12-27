@@ -100,6 +100,9 @@ class SyncRepository(
         prefs.clearConnection()
     }
 
+    suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) =
+        prefs.saveSyncStatus(atMs, errorFa)
+
     /** Read action (e.g. getState). Null message = not paired. */
     suspend fun callReadAction(
         action: String,

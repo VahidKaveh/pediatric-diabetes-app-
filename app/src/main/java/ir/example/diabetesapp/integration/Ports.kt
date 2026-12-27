@@ -98,6 +98,10 @@ interface SyncPort {
     suspend fun callRead(action: String, args: Map<String, Any?>): ActionOutcome?
     /** Online-only PIN write; never queued, PIN never persisted. */
     suspend fun callPinWrite(action: String, args: Map<String, Any?>): ActionOutcome?
+    /** Persist last successful sync time / last plain error for UI. */
+    suspend fun saveSyncStatus(atMs: Long?, errorFa: String?)
+    /** Fill server ids into held updateEntry queue items. */
+    suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>): Int
 }
 
 data class PlatformAlarm(

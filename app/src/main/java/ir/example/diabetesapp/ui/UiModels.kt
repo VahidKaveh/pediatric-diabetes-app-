@@ -62,6 +62,9 @@ data class FoodUiItem(
     val unitsFa: String?,
     val unknownCarbs: Boolean = false,
     val quantity: Double = 0.0,
+    /** Grams in one reference portion; enables the kitchen-scale
+     *  entry («با ترازو چند گرم شد؟») beside spoon/glass/count. */
+    val gramsPerReference: Double? = null,
 )
 
 data class MealUiState(

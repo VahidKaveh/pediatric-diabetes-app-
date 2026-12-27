@@ -67,9 +67,18 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
     // One-time clinician-order migration: stored 1.2 with no titration
     // marker is the superseded order; use 1.5 locally immediately.
     // Server copy updates on the next manager-confirmed save (PIN).
+    val allCoeffsOld = coefficients.values.all {
+        kotlin.math.abs(it - 1.2) < 1e-9
+    }
     val migratedCoeff = if (titM == null &&
-        kotlin.math.abs((fixed ?: DoctorDefaults.COEFFICIENT) - 1.2) < 1e-9
+        (kotlin.math.abs((fixed ?: DoctorDefaults.COEFFICIENT) - 1.2) < 1e-9 ||
+            (fixed == null && allCoeffsOld))
     ) DoctorDefaults.COEFFICIENT else fixed
+    val rawCorrectionCoeff = doseM.num("correctionCoefficient")
+    val migratedCorrectionCoeff = if (titM == null &&
+        rawCorrectionCoeff != null &&
+        kotlin.math.abs(rawCorrectionCoeff - 1.2) < 1e-9
+    ) DoctorDefaults.COEFFICIENT else rawCorrectionCoeff
     val migratedCoefficients = if (migratedCoeff != fixed) {
         MealKey.entries.associateWith { migratedCoeff!! }
     } else coefficients
@@ -82,7 +91,7 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         doctorQuestionsFa = m.str("doctorQuestionsFa") ?: m.str("doctorQuestions") ?: "",
         dose = DoseSettings(
             coefficients = migratedCoefficients,
-            correctionCoefficient = doseM.num("correctionCoefficient"),
+            correctionCoefficient = migratedCorrectionCoeff,
             threshold = doseM.num("threshold")
                 ?: doseM.num("correctionThreshold")
                 ?: DoctorDefaults.CORRECTION_THRESHOLD,

@@ -52,6 +52,11 @@ data class FoodItem(
     /* Custom foods may carry an explicit household amount. */
     val amountPerRef: Double? = null,
     val amountUnitFa: String? = null,
+    /* Manager/backstage layer only; never shown in Neda's picker.
+     * doctor_rule | package_label | iranian_academic | usda |
+     * family_recipe | low_confidence_fallback */
+    val sourceLayer: String = "usda",
+    val sourceNoteFa: String = "",
 ) {
     fun fatProteinInput(factor: Double, tipDone: Boolean = false) =
         FatProteinItemInput(
@@ -595,4 +600,29 @@ fun fillingSnackSuggestions(
         items = (low.take(max(0, limit - 2)) + zero).take(limit),
         hypoFirst = false,
     )
+}
+
+/* ---------- family recipe layer (layer 5) ----------
+ * Total carbohydrate of all weighed ingredients divided by the
+ * final cooked weight. Unknown ingredient carbohydrate is never
+ * zero: caller must pass null and the result stays unknown. */
+fun recipeCarbsPer100g(
+    ingredientCarbsG: List<Double?>,
+    finalCookedWeightG: Double,
+): Double? {
+    if (finalCookedWeightG <= 0 || ingredientCarbsG.isEmpty()) return null
+    if (ingredientCarbsG.any { it == null || it < 0 }) return null
+    val total = ingredientCarbsG.filterNotNull().sum()
+    return total / finalCookedWeightG * 100.0
+}
+
+fun recipeEatenCarbsG(
+    ingredientCarbsG: List<Double?>,
+    finalCookedWeightG: Double,
+    eatenG: Double,
+): Double? {
+    val per100 = recipeCarbsPer100g(ingredientCarbsG, finalCookedWeightG)
+        ?: return null
+    if (eatenG < 0) return null
+    return per100 * eatenG / 100.0
 }

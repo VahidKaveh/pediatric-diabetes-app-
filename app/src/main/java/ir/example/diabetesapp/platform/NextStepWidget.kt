@@ -56,14 +56,21 @@ class NextStepWidget : AppWidgetProvider() {
 
         /** Called by the data layer whenever the snapshot changes. */
         fun update(context: Context, snapshot: WidgetSnapshot) {
-            prefs(context).edit()
+            val manager0 = AppWidgetManager.getInstance(context)
+            val anyShow = manager0.getAppWidgetIds(
+                ComponentName(context, NextStepWidget::class.java)
+            ).any { configOf(context, it).showLastGlucose }
+            val editor = prefs(context).edit()
+            if (!anyShow) editor.remove("glucose")
+            editor
                 .putString("date", snapshot.dateFa)
                 .putString("title", snapshot.nextStepTitleFa)
                 .putString("detail", snapshot.nextStepDetailFa)
                 .putString("destination", snapshot.nextStepDestination)
                 .putString("meal", snapshot.nextStepMeal)
                 .putBoolean("urgent", snapshot.urgent)
-                .putString("glucose", snapshot.lastGlucoseFa)
+                .putString("glucose",
+                    if (anyShow) snapshot.lastGlucoseFa else null)
                 .putString("basal", snapshot.nextBasalFa)
                 .putString("sync", snapshot.syncFa)
                 .putString("updated", snapshot.updatedFa)

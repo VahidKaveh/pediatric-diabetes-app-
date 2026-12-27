@@ -25,8 +25,8 @@ android {
         applicationId = localProp("applicationId") ?: "ir.example.diabetesapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "2.0.0-native-test4"
+        versionCode = 35
+        versionName = "2.0.0-native-test5"
     }
 
     signingConfigs {
