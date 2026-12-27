@@ -138,15 +138,9 @@ fun calculateDose(
     val exactThreshold = glucose == s.threshold
     /* Exactly at the threshold the regimen rounds DOWN with no
        correction; UP applies only when a doctor confirmed it. */
-    val directionUp = when {
-        ctx.glucoseContextOnly -> false
-        glucose > s.threshold -> true
-        glucose < s.threshold -> false
-        else -> s.exactThresholdDoctorConfirmed && s.exactThresholdUp
-    }
-    val normalFinalUnits = max(
-        0.0, roundLike(raw, step, directionUp),
-    ) + fatExtraStep
+    val roundedRaw = roundDoctor(raw, step, glucose)
+    val directionUp = roundedRaw > raw + 1e-9
+    val normalFinalUnits = max(0.0, roundedRaw) + fatExtraStep
 
     val warningsFa = mutableListOf<String>()
     val ketoneAlert = glucose >= s.ketoneThreshold
@@ -183,10 +177,7 @@ fun calculateDose(
         warningsFa += "یک انسولین ثبت شده ولی هنوز معلوم نیست زده شده یا " +
             "نه؛ اول همان را روشن کن."
     }
-    if (exactThreshold && !s.exactThresholdDoctorConfirmed) {
-        warningsFa += "قند دقیقاً روی مرز است و رفتار مرز هنوز از دکتر " +
-            "پرسیده نشده است."
-    }
+    // Exactly 150: no correction (correction only above 150).
 
     val minutesSinceRapid = ctx.lastRapid?.let {
         (ctx.entryMs - it.atMs) / 60000.0

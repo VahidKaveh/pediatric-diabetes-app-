@@ -61,6 +61,7 @@ fun MealFoodScreen(
     onBack: () -> Unit,
     onAddCustomFood: (String, String, String, String, Boolean, Boolean) -> Unit =
         { _, _, _, _, _, _ -> },
+    onContextChange: (Boolean, Boolean) -> Unit = { _, _ -> },
 ) {
     var query by remember { mutableStateOf("") }
     var showCustom by remember { mutableStateOf(false) }
@@ -122,6 +123,16 @@ fun MealFoodScreen(
         }
         state.foods.forEach { food -> FoodRow(food, onQuantityChange) }
         state.selectedSummaryFa?.let { InfoCard(it, Tone.ACCENT, titleFa = "انتخاب تو") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = state.illness,
+                onCheckedChange = { onContextChange(it, state.activity) })
+            Text("بیمار است یا تب دارد")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = state.activity,
+                onCheckedChange = { onContextChange(state.illness, it) })
+            Text("بازی یا فعالیت داشته")
+        }
         if (!showCustom) {
             SecondaryButton("خوراکی در فهرست نیست؛ از روی بسته اضافه کن") {
                 showCustom = true
@@ -271,12 +282,27 @@ fun MealGlucoseScreen(
 fun DoseResultScreen(
     decision: DoseDecisionUi,
     saving: Boolean,
-    onInjected: () -> Unit,
+    onInjected: (String, String) -> Unit,
     onNotInjected: () -> Unit,
     onSaveNoInsulin: () -> Unit,
     onAskDone: () -> Unit,
     onRecheck: () -> Unit,
+    onWarningsAck: (Boolean) -> Unit = {},
 ) {
+    var ack by remember(decision) { mutableStateOf(false) }
+    var actual by remember(decision) { mutableStateOf("") }
+    var duplicateReason by remember(decision) { mutableStateOf("") }
+    val warnings = when (decision) {
+        is DoseDecisionUi.Inject -> decision.warningsFa
+        is DoseDecisionUi.NoInject -> decision.warningsFa
+        else -> emptyList()
+    }
+    val duplicate = when (decision) {
+        is DoseDecisionUi.Inject -> decision.duplicateWarning
+        is DoseDecisionUi.NoInject -> decision.duplicateWarning
+        else -> false
+    }
+    val canAct = warnings.isEmpty() || ack
     Page(
         bottomBar = {
             when (decision) {
@@ -285,17 +311,17 @@ fun DoseResultScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BigButton(
-                        "زدم", enabled = !saving,
+                        "زدم", enabled = !saving && canAct && (!duplicate || duplicateReason.trim().length >= 2),
                         iconRes = R.drawable.ic_check_circle,
                         modifier = Modifier.weight(1.4f),
-                    ) { onInjected() }
+                    ) { onInjected(actual, duplicateReason) }
                     SecondaryButton(
-                        "نزدم", enabled = !saving,
+                        "نزدم", enabled = !saving && canAct,
                         modifier = Modifier.weight(1f),
                     ) { onNotInjected() }
                 }
                 is DoseDecisionUi.NoInject -> BigButton(
-                    "ثبت کن، انسولین نمی‌خواهد", enabled = !saving,
+                    "ثبت کن، انسولین نمی‌خواهد", enabled = !saving && canAct,
                     iconRes = R.drawable.ic_check_circle,
                 ) { onSaveNoInsulin() }
                 is DoseDecisionUi.Ask -> BigButton(
@@ -310,11 +336,11 @@ fun DoseResultScreen(
         when (decision) {
             is DoseDecisionUi.Inject -> {
                 InfoCard(decision.reasonFa, Tone.ACCENT, titleFa = "${decision.unitsFa} واحد بزن", alwaysExpanded = true)
-                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه") }
+                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true) }
             }
             is DoseDecisionUi.NoInject -> {
                 InfoCard(decision.reasonFa, Tone.GOOD, titleFa = "نزن، لازم نیست", alwaysExpanded = true)
-                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه") }
+                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true) }
             }
             is DoseDecisionUi.Ask -> {
                 InfoCard(decision.reasonFa, Tone.DANGER, titleFa = "از ${decision.askWhoFa} بپرس", alwaysExpanded = true)
@@ -322,6 +348,27 @@ fun DoseResultScreen(
             is DoseDecisionUi.RecheckGlucose -> {
                 InfoCard(decision.reasonFa, Tone.WARN, titleFa = "اول قند را دوباره بگیر", alwaysExpanded = true)
             }
+        }
+        if (warnings.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = ack, onCheckedChange = {
+                    ack = it; onWarningsAck(it)
+                })
+                Text("هشدارها را خواندم و مطمئنم")
+            }
+        }
+        if (decision is DoseDecisionUi.Inject) {
+            BigNumberField(actual, { actual = it },
+                "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
+        }
+        if (duplicate) {
+            InfoCard("انسولین سریع در بازه هشدار قبلاً زده شده است.",
+                Tone.DANGER, titleFa = "هشدار دوز تکراری", alwaysExpanded = true)
+            OutlinedTextField(
+                value = duplicateReason, onValueChange = { duplicateReason = it },
+                label = { Text("دلیل ادامه (لازم است)") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+            )
         }
     }
 }
@@ -331,16 +378,18 @@ fun DoseResultScreen(
 fun ConfirmPendingScreen(
     detailFa: String,
     saving: Boolean,
-    onInjected: () -> Unit,
+    onInjected: (String, String) -> Unit,
     onNotInjected: () -> Unit,
     onStillNotYet: () -> Unit,
 ) {
+    var actual by remember(detailFa) { mutableStateOf("") }
+    var duplicateReason by remember(detailFa) { mutableStateOf("") }
     Page(
         bottomBar = {
             BigButton(
                 "زدم، ثبت کن", enabled = !saving,
                 iconRes = R.drawable.ic_check_circle,
-            ) { onInjected() }
+            ) { onInjected(actual, duplicateReason) }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -357,6 +406,13 @@ fun ConfirmPendingScreen(
     ) {
         ScreenTitle("انسولین را زدی؟")
         InfoCard(detailFa, Tone.WARN, alwaysExpanded = true)
+        BigNumberField(actual, { actual = it },
+            "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
+        OutlinedTextField(
+            value = duplicateReason, onValueChange = { duplicateReason = it },
+            label = { Text("اگر انسولین قبلی نزدیک بوده، دلیل را بنویس") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        )
     }
 }
 
@@ -366,7 +422,7 @@ private fun ResultPreview() {
     DiabetesTheme {
         DoseResultScreen(
             decision = DoseDecisionUi.Inject("۱", "نمونه: برای این خوراکی ۱ واحد کافی است."),
-            saving = false, onInjected = {}, onNotInjected = {}, onSaveNoInsulin = {}, onAskDone = {}, onRecheck = {},
+            saving = false, onInjected = { _, _ -> }, onNotInjected = {}, onSaveNoInsulin = {}, onAskDone = {}, onRecheck = {},
         )
     }
 }

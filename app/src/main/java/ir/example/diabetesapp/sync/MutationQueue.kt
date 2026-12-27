@@ -236,7 +236,12 @@ class MutationQueue(
                     item.copy(args = LinkedHashMap(item.args).apply {
                         put("id", serverId)
                     }).also { store.update(it) }
-                } else item
+                } else {
+                    // Never send updateEntry with id=null: the add was
+                    // accepted in an earlier flush and the numeric id
+                    // arrives with the next pull. Hold it pending.
+                    continue
+                }
             } else item
             val blockedBy = dependentCustomFoodKey(itemToSend, failedCustomKeys)
             if (blockedBy != null) {

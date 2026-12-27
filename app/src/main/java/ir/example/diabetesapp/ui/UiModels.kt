@@ -40,6 +40,8 @@ data class HomeUiState(
     val hypoInProgress: Boolean = false,
     val alarmWarningFa: String? = null,
     val syncWarningFa: String? = null,
+    val glucoseAdviceFa: String? = null,
+    val titrationFa: String? = null,
 )
 
 data class GlucoseUiState(
@@ -70,6 +72,8 @@ data class MealUiState(
     val selectedSummaryFa: String? = null,
     val canContinue: Boolean = false,
     val errorFa: String? = null,
+    val illness: Boolean = false,
+    val activity: Boolean = false,
 )
 
 /**
@@ -87,8 +91,8 @@ sealed interface GlucoseNeedUi {
 
 /** Final decision screen: بزن / نزن / بپرس — one outcome, one action set. */
 sealed interface DoseDecisionUi {
-    data class Inject(val unitsFa: String, val reasonFa: String, val warningsFa: List<String> = emptyList()) : DoseDecisionUi
-    data class NoInject(val reasonFa: String, val warningsFa: List<String> = emptyList()) : DoseDecisionUi
+    data class Inject(val unitsFa: String, val reasonFa: String, val warningsFa: List<String> = emptyList(), val duplicateWarning: Boolean = false) : DoseDecisionUi
+    data class NoInject(val reasonFa: String, val warningsFa: List<String> = emptyList(), val duplicateWarning: Boolean = false) : DoseDecisionUi
     data class Ask(val reasonFa: String, val askWhoFa: String) : DoseDecisionUi
     data class RecheckGlucose(val reasonFa: String) : DoseDecisionUi
 }
@@ -126,6 +130,8 @@ data class ManagerUiState(
     val unlocked: Boolean = false,
 )
 
+data class TitrationProposalUi(val key: String, val reasonFa: String)
+
 data class DoctorOrderUiState(
     val coefficientFa: String = "",
     val correctionThresholdFa: String = "",
@@ -133,6 +139,8 @@ data class DoctorOrderUiState(
     val basalTimeFa: String = "",
     val errorFa: String? = null,
     val savedFa: String? = null,
+    val ruleFa: String = "",
+    val proposals: List<TitrationProposalUi> = emptyList(),
 )
 
 data class PermissionsUiState(

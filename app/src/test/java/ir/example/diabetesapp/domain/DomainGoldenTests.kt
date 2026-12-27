@@ -72,9 +72,9 @@ fun main() {
     )
 
     /* ---- doctor-order defaults ---- */
-    eq("public default coefficient neutral 1.0",
-        DoseSettings().coefficients[MealKey.SNACK]!!, 1.0)
-    eq("public default basal unset 0", DoseSettings().basalUnits, 0.0)
+    eq("doctor default coefficient 1.5",
+        DoseSettings().coefficients[MealKey.SNACK]!!, 1.5)
+    eq("doctor default basal 21", DoseSettings().basalUnits, 21.0)
     eq("synthetic coefficient 1.2", defaults.coefficients[MealKey.SNACK]!!, 1.2)
     eq("synthetic basal 21", defaults.basalUnits, 21.0)
     eq("default basal time 11:00", defaults.basalTime, "11:00")
@@ -124,9 +124,9 @@ fun main() {
         151.0, 1.0, MealKey.LUNCH, defaults,
         DoseContext(entryMs = t("2026-12-26T13:00")),
     )
-    check("151: rounds UP", at151.directionUp)
+    check("151: frac<0.5 rounds DOWN (doctor rule)", !at151.directionUp)
     check("151: correction > 0", at151.correction > 0)
-    eq("151: 1.212 -> 2", at151.suggestedUnits, 2.0)
+    eq("151: 1.212 -> 1", at151.suggestedUnits, 1.0)
     val at149 = calculateDose(
         149.0, 2.0, MealKey.LUNCH, defaults,
         DoseContext(entryMs = t("2026-12-26T13:00")),
@@ -138,7 +138,7 @@ fun main() {
         DoseContext(entryMs = t("2026-12-26T13:00")),
     )
     eq("250 correction (100/100)*1.2=1.2", corr250.correction, 1.2)
-    eq("250 correction rounds up to 2", corr250.suggestedUnits, 2.0)
+    eq("250 correction 1.2 rounds down to 1", corr250.suggestedUnits, 1.0)
 
     /* ---- stale glucose > 30 min ---- */
     val now = t("2026-12-26T16:00")
@@ -631,6 +631,61 @@ fun main() {
     check("filling suggestions step aside in hypo",
         suggestions.hypoFirst && suggestions.items.isEmpty())
 
+    /* ---- GOLDEN: food-unit conversion (15 g carbs = 1 unit) ---- */
+    eq("food unit basis is 15g carbs", FoodBank.FOOD_UNIT_CARBS_G, 15)
+    check("every non-family, non-zero food: units = carbs/15",
+        FoodBank.ITEMS.filter {
+            !it.familyRule && it.foodUnitsTypical > 0 &&
+                it.id != "sugarfree-candy"
+        }.all {
+            abs(it.foodUnitsTypical - it.carbsTypicalG / 15) < 0.01
+        })
+    check("zero-unit foods keep real carbs for the cumulative guard",
+        FoodBank.ITEMS.filter { it.foodUnitsTypical == 0.0 }
+            .all { it.carbsTypicalG >= 0 && it.carbsMaxG >= it.carbsTypicalG })
+    val barley = FoodBank.byId("barley-bread")!!
+    eq("GOLDEN barley bread reference 30g", barley.referenceGrams!!, 30.0)
+    eq("GOLDEN barley bread 30g = 1 food unit",
+        effectiveFoodUnits(barley, 1.0), 1.0)
+    eq("GOLDEN barley bread 60g = 2 food units",
+        effectiveFoodUnits(barley, 2.0), 2.0)
+    val rice = FoodBank.byId("cooked-rice")!!
+    check("GOLDEN rice reference is 5 tablespoons",
+        rice.referenceLabelFa.contains("۵ قاشق"))
+    eq("GOLDEN rice 5 tablespoons = 1 food unit",
+        effectiveFoodUnits(rice, 1.0), 1.0)
+    eq("GOLDEN rice 10 tablespoons = 2 food units",
+        effectiveFoodUnits(rice, 2.0), 2.0)
+    eq("GOLDEN 2 cream biscuits = 1 food unit",
+        effectiveFoodUnits(oreo, 1.0), 1.0)
+    eq("GOLDEN 4 cream biscuits = 2 food units",
+        effectiveFoodUnits(oreo, 2.0), 2.0)
+    val kalbasSel = selectedEffectiveFoodUnits(
+        listOf(SelectedFood(FoodBank.byId("kalbas")!!, 2.0)),
+    )
+    eq("kalbas 100g real carbs 4g", kalbasSel.carbsG, 4.0)
+    eq("kalbas 100g stays under half a unit (zero guard)",
+        kalbasSel.units, 0.0)
+
+    /* ---- GOLDEN: coefficient 1.5, 2 food units, glucose 300 ----
+       food 2 x 1.5 = 3; correction (300-150)/100 x 1.5 = 2.25;
+       raw 5.25; clinician rounding frac < 0.5 down -> 5. */
+    val coeff15 = DoseSettings(
+        coefficients = MealKey.entries.associateWith { 1.5 },
+    )
+    val golden15 = calculateDose(
+        glucose = 300.0, foodUnits = 2.0, meal = MealKey.LUNCH,
+        s = coeff15,
+        ctx = DoseContext(entryMs = t("2026-12-27T13:00")),
+    )
+    eq("GOLDEN coeff 1.5 food insulin 2x1.5=3",
+        golden15.foodInsulin, 3.0)
+    eq("GOLDEN coeff 1.5 correction at 300 = 2.25",
+        golden15.correction, 2.25)
+    eq("GOLDEN coeff 1.5 raw 3+2.25=5.25", golden15.raw, 5.25)
+    eq("GOLDEN coeff 1.5 suggested 5.25 -> 5",
+        golden15.suggestedUnits, 5.0)
+
     /* ---- report: no double counting ---- */
     val reportEntries = listOf(
         glucoseEntry("r1", t("2026-12-26T07:30"), 140.0,
@@ -757,6 +812,62 @@ fun main() {
     )
     eq("context meal does not freshen old reading",
         lastReal?.measuredAtMs, now - 90 * MIN)
+
+    /* ---- clinician titration rule ---- */
+    val titDose = DoseSettings()
+    fun tit(entries: List<LogEntry>, coeff: Double = 1.5,
+            rule: DoctorTitrationSettings = DoctorTitrationSettings()) =
+        titrationProposals(entries, titDose, coeff, rule)
+    val f1 = glucoseEntry("f1", t("2026-12-27T07:30"), 151.0, "ناشتا / قبل صبحانه")
+    val f2 = glucoseEntry("f2", t("2026-12-28T07:30"), 200.0, "ناشتا / قبل صبحانه")
+    check("fasting >150 two consecutive days basal +1",
+        tit(listOf(f1, f2)).any { it.kind == TitrationKind.BASAL_UP && it.toValue == 22.0 })
+    check("fasting exactly 150 is not high",
+        tit(listOf(f1.copy(glucose = 150.0), f2)).none { it.kind == TitrationKind.BASAL_UP })
+    check("fasting non-consecutive days no basal up",
+        tit(listOf(f1, f2.copy(occurredAtMs = t("2026-12-29T07:30"))))
+            .none { it.kind == TitrationKind.BASAL_UP })
+    val low = glucoseEntry("flow", t("2026-12-28T07:30"), 79.0, "ناشتا")
+    check("fasting <80 basal -1 same day",
+        tit(listOf(low)).any { it.kind == TitrationKind.BASAL_DOWN && it.toValue == 20.0 })
+    check("fasting exactly 80 no basal down",
+        tit(listOf(low.copy(glucose = 80.0))).isEmpty())
+    val p1 = glucoseEntry("p1", t("2026-12-27T14:00"), 151.0, "دو ساعت بعد غذا")
+    val p2 = glucoseEntry("p2", t("2026-12-27T21:00"), 180.0, "دو ساعت بعد غذا")
+    val coeffProposal = tit(listOf(p1, p2))
+        .firstOrNull { it.kind == TitrationKind.COEFFICIENT_UP }
+    check("postmeal >150 twice coefficient 1.5 to 1.7",
+        coeffProposal?.toValue == 1.7)
+    check("applied key prevents double apply",
+        tit(listOf(p1, p2), rule = DoctorTitrationSettings(
+            appliedKeys = listOf(coeffProposal!!.key),
+        )).none { it.kind == TitrationKind.COEFFICIENT_UP })
+    check("coefficient steps 1.7-2-2.2-2.5 and stop",
+        listOf(1.7 to 2.0, 2.0 to 2.2, 2.2 to 2.5).all { (from, to) ->
+            tit(listOf(p1, p2), coeff = from)
+                .any { it.kind == TitrationKind.COEFFICIENT_UP && it.toValue == to }
+        } && tit(listOf(p1, p2), coeff = 2.5)
+            .none { it.kind == TitrationKind.COEFFICIENT_UP })
+    val corr = calculateDose(300.0, 0.0, MealKey.LUNCH, titDose,
+        DoseContext(entryMs = t("2026-12-27T13:00")))
+    eq("correction (300-150)/100*1.5", corr.correction, 2.25)
+    val corr150 = calculateDose(150.0, 0.0, MealKey.LUNCH, titDose,
+        DoseContext(entryMs = t("2026-12-27T13:00")))
+    eq("no correction at exactly 150", corr150.correction, 0.0)
+
+    /* ---- clinician rounding + family exactly-0.5 rule ---- */
+    eq("round frac<0.5 down", roundDoctor(5.25, 1.0, 300.0), 5.0)
+    eq("round frac>0.5 up", roundDoctor(5.75, 1.0, 100.0), 6.0)
+    eq("round exactly 0.5 glucose 179 down (family rule)",
+        roundDoctor(2.5, 1.0, 179.0), 2.0)
+    eq("round exactly 0.5 glucose 180 down (family rule)",
+        roundDoctor(2.5, 1.0, 180.0), 2.0)
+    eq("round exactly 0.5 glucose 181 up (family rule)",
+        roundDoctor(2.5, 1.0, 181.0), 3.0)
+    check("parseDecimal trailing dot rejected",
+        parseDecimalInput("۱٫") == null)
+    check("parseDecimal leading dot rejected",
+        parseDecimalInput(".5") == null)
 
     println("----")
     println("passed=$passed failed=$failed")

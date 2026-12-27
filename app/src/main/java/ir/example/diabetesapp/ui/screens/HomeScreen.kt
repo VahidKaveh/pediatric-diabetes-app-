@@ -40,6 +40,7 @@ fun HomeScreen(
     // False while the migration actions own the sticky bar, so the
     // mother never faces two competing primary buttons.
     showMainAction: Boolean = true,
+    onBedtimeSoon: () -> Unit = {},
 ) {
     Page(
         bottomBar = if (!showMainAction) null else {
@@ -89,11 +90,21 @@ fun HomeScreen(
             else -> NextStepCard(state.nextStep)
         }
 
+        state.titrationFa?.let {
+            InfoCard(it, Tone.WARN, titleFa = "قانون افزایش دوز پزشک",
+                summaryFa = "شرایط تغییر دوز طبق دستور پزشک پیش آمده؛ مدیر باید تأیید کند.")
+            SecondaryButton("بررسی و تأیید مدیر", iconRes = R.drawable.ic_settings) {
+                onNavigate(Destination.MANAGER_PIN)
+            }
+        }
         state.alarmWarningFa?.let {
             InfoCard(it, Tone.WARN, titleFa = "آلارم‌ها", summaryFa = "یک اجازه آلارم کامل نیست؛ روی «بیشتر بخوان» بزن.")
         }
         state.syncWarningFa?.let {
             InfoCard(it, Tone.PLAIN, titleFa = "همگام‌سازی")
+        }
+        state.glucoseAdviceFa?.let {
+            InfoCard(it, Tone.WARN, titleFa = "توجه قند", alwaysExpanded = true)
         }
 
         // Quiet summary: information only, no second decision.
@@ -126,6 +137,9 @@ fun HomeScreen(
         }
         SecondaryButton("نشانه افت دارد", iconRes = R.drawable.ic_warning) {
             onNavigate(Destination.HYPO)
+        }
+        SecondaryButton("به‌زودی می‌خوابد", iconRes = R.drawable.ic_clock) {
+            onBedtimeSoon()
         }
     }
 }

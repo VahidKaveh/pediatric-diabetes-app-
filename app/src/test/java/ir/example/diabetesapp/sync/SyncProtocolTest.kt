@@ -21,6 +21,14 @@ class SyncProtocolTest {
             "https://sync.invalid/base/pair",
             EndpointRules.pairUrl("https://sync.invalid/base/actions/"),
         )
+        assertEquals(
+            "https://sync.invalid/base/actions",
+            EndpointRules.actionsUrl("https://sync.invalid/base"),
+        )
+        assertEquals(
+            "https://sync.invalid/actions",
+            EndpointRules.actionsUrl("https://sync.invalid"),
+        )
     }
 
     @Test fun pairSuccessAndFailure() {

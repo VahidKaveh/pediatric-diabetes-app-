@@ -118,16 +118,17 @@ data class LogEntry(
 /** One rapid-insulin dose that was actually injected. */
 data class RapidDose(val units: Double, val atMs: Long)
 
-/** Neutral public placeholders. No child's regimen ships in source:
- *  the manager enters the treating clinician's order in settings, and
- *  an existing install keeps its stored/server settings on upgrade.
- *  Coefficient 1.0 and basal 0 mean "not set yet", never a prescription. */
+/** Current clinician-order defaults requested for this family build.
+ *  Stored/server settings still win on upgrade, except the one-time
+ *  1.2 -> 1.5 migration in SettingsCodec. */
 object DoctorDefaults {
-    const val COEFFICIENT = 1.0
+    const val COEFFICIENT = 1.5
+    const val TARGET_LOW = 80.0
+    const val TARGET_HIGH = 150.0
     const val CORRECTION_THRESHOLD = 150.0
     const val CORRECTION_DIVISOR = 100.0
     const val ROUNDING_STEP = 1.0
-    const val BASAL_UNITS = 0.0
+    const val BASAL_UNITS = 21.0
     const val BASAL_TIME = "11:00"
     const val HYPO_THRESHOLD = 70.0
     const val HYPO_MINUTES = 15

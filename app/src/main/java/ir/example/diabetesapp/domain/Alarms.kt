@@ -164,13 +164,13 @@ fun checkAlarms(
     }
 
     if (alarms.hypoRetestEnabled) {
-        /* An unresolved low stays due in-app for 12 h. */
+        /* An unresolved low stays due in-app for 3 h. */
         var sessionAlarmActive = false
         if (hypoStartedAtMs != null) {
             val dueMs = hypoStartedAtMs + hypoMinutes * 60000L
             sessionAlarmActive =
                 hypoStartedAtMs <= nowMs + 5 * 60000 &&
-                    hypoStartedAtMs >= nowMs - 720 * 60000 &&
+                    hypoStartedAtMs >= nowMs - 180 * 60000 &&
                     readings.none {
                         it.atMs >= max(dueMs - 5 * 60000, hypoStartedAtMs + 1)
                     }
@@ -191,7 +191,7 @@ fun checkAlarms(
             if (lowReadings.any {
                     it.first > lowMs && it.first - lowMs <= 30 * 60000
                 }) continue
-            if (lowMs < nowMs - 720 * 60000) continue
+            if (lowMs < nowMs - 180 * 60000) continue
             val dueMs = lowMs + hypoMinutes * 60000L
             /* R2: a later reading inside the SAME hypo event is the
                retest and clears; the low itself never clears. */

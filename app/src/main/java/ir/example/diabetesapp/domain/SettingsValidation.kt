@@ -36,7 +36,7 @@ fun parseDecimalInput(s: String): Double? {
         }
     }.joinToString("").replace("\u0000", "").trim()
     if (norm.isEmpty() || !Regex("^-?\\d*\\.?\\d*$").matches(norm) ||
-        norm == "." || norm == "-"
+        norm == "." || norm == "-" || norm.startsWith(".") || norm.endsWith(".") || norm.startsWith("-.")
     ) return null
     return norm.toDoubleOrNull()?.takeIf { it.isFinite() }
 }
@@ -64,6 +64,7 @@ data class ManagerSettings(
     val remindNight: Boolean = false,
     val alarms: AlarmSettings = AlarmSettings(),
     val learning: LearningSettings = LearningSettings(),
+    val doctorTitration: DoctorTitrationSettings = DoctorTitrationSettings(),
     val standards: StandardsSettings = StandardsSettings(),
     val supplies: SuppliesLite = SuppliesLite(),
     val glucagonExpiryDate: String = "",

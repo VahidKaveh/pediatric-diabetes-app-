@@ -62,7 +62,12 @@ object EndpointRules {
     /** The actions URL itself, normalized (query/fragment dropped). */
     fun actionsUrl(endpoint: String): String? {
         val uri = parse(endpoint) ?: return null
-        return rebuild(uri, uri.path?.trimEnd('/').orEmpty().ifEmpty { "/actions" })
+        val path = uri.path?.trimEnd('/').orEmpty()
+        return rebuild(uri, when {
+            path.isEmpty() -> "/actions"
+            path.endsWith("/actions") -> path
+            else -> "$path/actions"
+        })
     }
 
     private fun siblingUrl(endpoint: String, leaf: String): String? {

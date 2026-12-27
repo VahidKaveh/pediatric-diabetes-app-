@@ -113,6 +113,7 @@ fun ManagerMenuScreen(onNavigate: (Destination) -> Unit, onLock: () -> Unit) {
 fun DoctorOrderScreen(
     state: DoctorOrderUiState,
     onSave: (coefficient: String, threshold: String, basalUnits: String, basalTime: String, reasonFa: String) -> Unit,
+    onApplyTitration: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     var coefficient by remember(state.coefficientFa) { mutableStateOf(state.coefficientFa) }
@@ -149,6 +150,13 @@ fun DoctorOrderScreen(
     ) {
         ScreenTitle("دستور فعلی پزشک")
         InfoCard("فقط وقتی پزشک دستور تازه داده است این‌ها را عوض کن.", Tone.WARN)
+        if (state.ruleFa.isNotBlank()) InfoCard(state.ruleFa, Tone.ACCENT, titleFa = "قانون پلکانی پزشک")
+        state.proposals.forEach { proposal ->
+            InfoCard(proposal.reasonFa, Tone.WARN, titleFa = "تغییر دوز آماده تأیید", alwaysExpanded = true)
+            BigButton("اعمال همین تغییر", iconRes = R.drawable.ic_check_circle) {
+                onApplyTitration(proposal.key)
+            }
+        }
         BigNumberField(coefficient, { coefficient = it }, "ضریب غذا", decimal = true)
         BigNumberField(threshold, { threshold = it }, "مرز اصلاحی قند")
         BigNumberField(basalUnits, { basalUnits = it }, "انسولین پایه (واحد)", decimal = true)

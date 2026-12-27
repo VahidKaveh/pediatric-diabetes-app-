@@ -166,19 +166,59 @@ class IntegrationTest {
 
     private suspend fun settle() { delay(400) }
 
-    @Test fun defaultsAreNeutralPlaceholders() {
+    @Test fun defaultsAreDoctorOrder() {
         val s = settingsFromMap(null)
-        assertEquals(1.0, s.fixedCoefficient, 0.0)
+        assertEquals(1.5, s.fixedCoefficient, 0.0)
         assertEquals(150.0, s.dose.threshold, 0.0)
-        assertEquals(0.0, s.dose.basalUnits, 0.0)
+        assertEquals(21.0, s.dose.basalUnits, 0.0)
         assertEquals("11:00", s.dose.basalTime)
         assertEquals(
             DoctorDefaults.COEFFICIENT,
             s.dose.coefficients[MealKey.SNACK]!!, 0.0,
         )
         val roundTrip = settingsFromMap(settingsToMap(s, null))
-        assertEquals(1.0, roundTrip.fixedCoefficient, 0.0)
-        assertEquals(0.0, roundTrip.dose.basalUnits, 0.0)
+        assertEquals(1.5, roundTrip.fixedCoefficient, 0.0)
+        assertEquals(21.0, roundTrip.dose.basalUnits, 0.0)
+        assertEquals(listOf(1.5, 1.7, 2.0, 2.2, 2.5),
+            roundTrip.doctorTitration.coefficientSteps)
+        val migrated = settingsFromMap(mapOf(
+            "fixedCoefficient" to 1.2, "basalUnits" to 21.0,
+            "threshold" to 150.0,
+        ))
+        assertEquals(1.5, migrated.fixedCoefficient, 0.0)
+        assertEquals(1.5, migrated.dose.coefficients[MealKey.LUNCH]!!, 0.0)
+        val wire = settingsToMap(s, null)
+        for (key in listOf("exactThresholdBehavior",
+            "exactThresholdDoctorConfirmed", "ketoneDoctorConfirmed",
+            "hypoTreatment", "doctorQuestions", "reminders",
+            "snackRule", "fatProtein", "emergency")) {
+            assertTrue("missing server key $key", wire.containsKey(key))
+        }
+        @Suppress("UNCHECKED_CAST")
+        val supplies = wire["supplies"] as Map<String, Any?>
+        assertTrue(supplies.containsKey("penOpenedDate"))
+        assertTrue(supplies.containsKey("penExpiryDate"))
+        assertTrue(supplies.containsKey("stripExpiryDate"))
+        @Suppress("UNCHECKED_CAST")
+        val alarms = wire["alarms"] as Map<String, Any?>
+        assertTrue(alarms.containsKey("basal"))
+        assertTrue(alarms.containsKey("twoHourAfterMeal"))
+        assertTrue(alarms.containsKey("hypoRetest"))
+        @Suppress("UNCHECKED_CAST")
+        val learning = wire["learning"] as Map<String, Any?>
+        assertTrue(learning.containsKey("aiEnabled"))
+        assertTrue(learning.containsKey("resetAt"))
+    }
+
+    @Test fun hypoNormalFirstReadingNoSession() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.hypoGlucose("95"); settle()
+        assertEquals(Destination.HOME, c.state.value.destination)
+        assertTrue(store.rows.none { it.kind == "hypo" })
+        assertTrue(c.state.value.home.glucoseAdviceFa
+            ?.contains("پایین نیست") == true)
     }
 
     @Test fun glucoseSaveAndLog() = runBlocking {
@@ -247,10 +287,7 @@ class IntegrationTest {
         val store = FakeStore()
         val c = controller(store = store)
         c.start(); settle()
-        c.recordBasal(true); settle()
-        assertTrue(store.rows.isEmpty()) // neutral basal 0 = not set
-        c.unlockManager("1234"); settle()
-        c.saveDoctorOrder("1.2", "150", "21", "11:00", "دستور پزشک"); settle()
+        // Doctor-order default basal 21 at 11:00 is preloaded.
         c.recordBasal(true); settle()
         assertEquals("basal", store.rows.last().kind)
         assertEquals("done", store.rows.last().status)
@@ -291,6 +328,7 @@ class IntegrationTest {
         val c = controller(store = store)
         c.start(); settle()
         c.saveGlucose("120", emptyList(), null); settle()
+        c.unlockManager("1234"); settle() // restore requires manager PIN
         // Export through effect capture is Activity-side; build the
         // same file shape here and restore twice.
         val json = ir.example.diabetesapp.data.migration.buildBackupJson(
@@ -305,6 +343,7 @@ class IntegrationTest {
         val store2 = FakeStore()
         val c2 = controller(store = store2)
         c2.start(); settle()
+        c2.unlockManager("1234"); settle()
         c2.onBackupFilePicked(json); settle()
         assertEquals(1, store2.rows.size)
         c2.onBackupFilePicked(json); settle()

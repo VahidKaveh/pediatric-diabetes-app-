@@ -159,4 +159,20 @@ class MutationQueueTest {
         assertEquals(a, b)
         assertTrue(a != c)
     }
+
+    @Test fun updateEntryNullIdHeldNeverSent() = runBlocking {
+        val q = queue()
+        q.enqueue("updateEntry", mapOf(
+            "id" to null, "entryClientMutationId" to "earlier-add",
+            "status" to "injected", "payload" to mapOf("actualUnits" to 1.0),
+        ))
+        var calls = 0
+        val report = q.flush(MutationTransport {
+            calls++
+            TransportOutcome.Accepted(mapOf("ok" to true))
+        })
+        assertEquals(0, calls)
+        assertEquals(0, report.sent)
+        assertEquals(1, report.remainingPending)
+    }
 }

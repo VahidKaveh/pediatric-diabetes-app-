@@ -163,26 +163,26 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
     @Test fun inject() = shot("10-inject") {
         DoseResultScreen(
             DoseDecisionUi.Inject("۱", "برای این میان‌وعده ۱ واحد کافی است."),
-            false, {}, {}, {}, {}, {},
+            false, { _, _ -> }, {}, {}, {}, {},
         )
     }
 
     @Test fun noInject() = shot("11-no-inject") {
         DoseResultScreen(
             DoseDecisionUi.NoInject("این مقدار کم است و انسولین جدا نمی‌خواهد."),
-            false, {}, {}, {}, {}, {},
+            false, { _, _ -> }, {}, {}, {}, {},
         )
     }
 
     @Test fun ask() = shot("12-ask") {
         DoseResultScreen(
             DoseDecisionUi.Ask("کربوهیدرات این خوراکی معلوم نیست؛ صفر حسابش نمی‌کنیم.", "مدیر"),
-            false, {}, {}, {}, {}, {},
+            false, { _, _ -> }, {}, {}, {}, {},
         )
     }
 
     @Test fun pending() = shot("13-pending") {
-        ConfirmPendingScreen("برای میان‌وعده ۱ واحد گفته شد. انسولین را زدی؟", false, {}, {}, {})
+        ConfirmPendingScreen("برای میان‌وعده ۱ واحد گفته شد. انسولین را زدی؟", false, { _, _ -> }, {}, {})
     }
 
     @Test fun hypo() = shot("14-hypo") {
@@ -243,9 +243,14 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
     @Test fun doctorOrder() = shot("22-doctor-order") {
         DoctorOrderScreen(
             DoctorOrderUiState(
-                coefficientFa = "۱٫۰", correctionThresholdFa = "۱۵۰",
-                basalUnitsFa = "", basalTimeFa = "۱۱:۰۰",
-            ), { _, _, _, _, _ -> }, {},
+                coefficientFa = "۱٫۵", correctionThresholdFa = "۱۵۰",
+                basalUnitsFa = "۲۱", basalTimeFa = "۱۱:۰۰",
+                ruleFa = "هدف ۸۰ تا ۱۵۰؛ ضریب غذا و اصلاحی ۱٫۵؛ اصلاحی فقط بالای ۱۵۰ با فرمول (قند−۱۵۰)÷۱۰۰×ضریب، همراه انسولین همان غذا و بعد غذا. پایه ۲۱ واحد ساعت ۱۱:۰۰. ناشتای بالای ۱۵۰ دو روز پشت سر هم: پایه +۱؛ ناشتای زیر ۸۰: همان روز پایه −۱؛ قند دو ساعت بعد غذا بالای ۱۵۰ دو بار پشت سر هم: ضریب پلکانی ۱٫۵ ← ۱٫۷ ← ۲ ← ۲٫۲ ← ۲٫۵.",
+                proposals = listOf(TitrationProposalUi(
+                    "synthetic",
+                    "قند دو ساعت بعد غذا دو بار پشت سر هم بالای ۱۵۰ بوده (۱۶۰ و ۱۸۰)؛ طبق دستور پزشک ضریب غذا و اصلاحی از ۱٫۵ به ۱٫۷ برسد.",
+                )),
+            ), { _, _, _, _, _ -> }, {}, {},
         )
     }
 

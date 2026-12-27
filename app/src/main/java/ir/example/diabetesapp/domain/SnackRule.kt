@@ -101,6 +101,26 @@ data class SnackAdvice(
     val iobTrust: Double,
 )
 
+/**
+ * Clinician rounding order 2026-12-27: fraction below 0.5 rounds
+ * down, above 0.5 rounds up. Exactly 0.5 was NOT specified by the
+ * clinician; family rule (not a clinician order): glucose >180
+ * rounds up, glucose <=180 (including exactly 180) rounds down.
+ */
+fun roundDoctor(raw: Double, step: Double, glucose: Double): Double {
+    if (!raw.isFinite() || raw <= 0) return 0.0
+    if (!step.isFinite() || step <= 0) return raw
+    val scaled = raw / step
+    val base = floor(scaled + 1e-9)
+    val frac = scaled - base
+    val up = when {
+        frac > 0.5 + 1e-9 -> true
+        frac < 0.5 - 1e-9 -> false
+        else -> glucose > 180.0
+    }
+    return max(0.0, (if (up) base + 1 else base) * step)
+}
+
 fun roundLike(raw: Double, step: Double, directionUp: Boolean): Double {
     if (!raw.isFinite() || raw <= 0) return 0.0
     if (!step.isFinite() || step <= 0) return raw
@@ -398,9 +418,9 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
     val suggested = if (rule.mode == SnackRuleSettings.Mode.SUBTRACT) {
         min(
             input.normalFinalUnits,
-            roundLike(
+            roundDoctor(
                 input.rawDose - activeForDose + biasUnits,
-                input.roundingStep, input.directionUp,
+                input.roundingStep, input.glucose,
             ),
         )
     } else {

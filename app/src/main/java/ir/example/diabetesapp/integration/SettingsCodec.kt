@@ -3,6 +3,7 @@ package ir.example.diabetesapp.integration
 import ir.example.diabetesapp.domain.AlarmSettings
 import ir.example.diabetesapp.domain.AlarmSlot
 import ir.example.diabetesapp.domain.DoctorDefaults
+import ir.example.diabetesapp.domain.DoctorTitrationSettings
 import ir.example.diabetesapp.domain.DoseSettings
 import ir.example.diabetesapp.domain.FatProteinSettings
 import ir.example.diabetesapp.domain.LearningSettings
@@ -12,6 +13,7 @@ import ir.example.diabetesapp.domain.SnackRuleSettings
 import ir.example.diabetesapp.domain.StandardsSettings
 import ir.example.diabetesapp.domain.SuppliesLite
 import ir.example.diabetesapp.sync.bool
+import ir.example.diabetesapp.sync.list
 import ir.example.diabetesapp.sync.num
 import ir.example.diabetesapp.sync.obj
 import ir.example.diabetesapp.sync.str
@@ -48,15 +50,38 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
     val learnM = m.obj("learning")
     val stdM = m.obj("standards")
     val supM = m.obj("supplies")
+    val titM = m.obj("doctorTitration")
+    val titration = DoctorTitrationSettings(
+        enabled = titM?.bool("enabled") ?: true,
+        targetLow = titM?.num("targetLow") ?: DoctorDefaults.TARGET_LOW,
+        targetHigh = titM?.num("targetHigh") ?: DoctorDefaults.TARGET_HIGH,
+        coefficientSteps = titM?.list("coefficientSteps")
+            ?.mapNotNull { (it as? Number)?.toDouble() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: DoctorTitrationSettings().coefficientSteps,
+        basalStepUnits = titM?.num("basalStepUnits") ?: 1.0,
+        appliedKeys = titM?.list("appliedKeys")
+            ?.mapNotNull { it as? String } ?: emptyList(),
+        orderVersion = titM?.str("orderVersion") ?: "2026-12-27",
+    )
+    // One-time clinician-order migration: stored 1.2 with no titration
+    // marker is the superseded order; use 1.5 locally immediately.
+    // Server copy updates on the next manager-confirmed save (PIN).
+    val migratedCoeff = if (titM == null &&
+        kotlin.math.abs((fixed ?: DoctorDefaults.COEFFICIENT) - 1.2) < 1e-9
+    ) DoctorDefaults.COEFFICIENT else fixed
+    val migratedCoefficients = if (migratedCoeff != fixed) {
+        MealKey.entries.associateWith { migratedCoeff!! }
+    } else coefficients
     return ManagerSettings(
         childName = m.str("childName") ?: "",
         childBirthdateJalali = m.str("childBirthdateJalali") ?: "",
         askContactName = m.str("askContactName") ?: "",
         childWeightKg = m.num("childWeightKg"),
-        hypoTreatmentFa = m.str("hypoTreatmentFa") ?: "",
-        doctorQuestionsFa = m.str("doctorQuestionsFa") ?: "",
+        hypoTreatmentFa = m.str("hypoTreatmentFa") ?: m.str("hypoTreatment") ?: "",
+        doctorQuestionsFa = m.str("doctorQuestionsFa") ?: m.str("doctorQuestions") ?: "",
         dose = DoseSettings(
-            coefficients = coefficients,
+            coefficients = migratedCoefficients,
             correctionCoefficient = doseM.num("correctionCoefficient"),
             threshold = doseM.num("threshold")
                 ?: doseM.num("correctionThreshold")
@@ -65,15 +90,19 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
                 ?: DoctorDefaults.CORRECTION_DIVISOR,
             roundingStep = doseM.num("roundingStep")
                 ?: DoctorDefaults.ROUNDING_STEP,
-            exactThresholdUp = doseM.bool("exactThresholdUp") == true,
+            exactThresholdUp = doseM.bool("exactThresholdUp") == true ||
+                doseM.str("exactThresholdBehavior") == "up" ||
+                m.str("exactThresholdBehavior") == "up",
             exactThresholdDoctorConfirmed =
-                doseM.bool("exactThresholdDoctorConfirmed") == true,
+                doseM.bool("exactThresholdDoctorConfirmed") == true ||
+                m.bool("exactThresholdDoctorConfirmed") == true,
             hypoThreshold = doseM.num("hypoThreshold")
                 ?: DoctorDefaults.HYPO_THRESHOLD,
             ketoneThreshold = doseM.num("ketoneThreshold")
                 ?: DoctorDefaults.KETONE_THRESHOLD,
             ketoneDoctorConfirmed =
-                doseM.bool("ketoneDoctorConfirmed") == true,
+                doseM.bool("ketoneDoctorConfirmed") == true ||
+                m.bool("ketoneDoctorConfirmed") == true,
             askContactName = doseM.str("askContactName")
                 ?: m.str("askContactName") ?: "",
             duplicateHours = doseM.num("duplicateHours")
@@ -110,7 +139,7 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         ),
         penStepBasal = m.num("penStepBasal") ?: 1.0,
         useFixedCoefficient = m.bool("useFixedCoefficient") ?: true,
-        fixedCoefficient = fixed ?: DoctorDefaults.COEFFICIENT,
+        fixedCoefficient = migratedCoeff ?: DoctorDefaults.COEFFICIENT,
         hypoMinutes = m.num("hypoMinutes")?.toInt()
             ?: DoctorDefaults.HYPO_MINUTES,
         twoHourMinutes = m.num("twoHourMinutes")?.toInt()
@@ -133,16 +162,25 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
             beforeDinner = slot("beforeDinner", defAlarms.beforeDinner),
             bedtime = slot("bedtime", defAlarms.bedtime),
             night = slot("night", defAlarms.night),
-            basalEnabled = alarmsM?.bool("basalEnabled") ?: true,
+            basalEnabled = alarmsM?.bool("basalEnabled")
+                ?: alarmsM?.obj("basal")?.bool("enabled") ?: true,
             twoHourAfterMealEnabled =
-                alarmsM?.bool("twoHourAfterMealEnabled") ?: true,
-            hypoRetestEnabled = alarmsM?.bool("hypoRetestEnabled") ?: true,
+                alarmsM?.bool("twoHourAfterMealEnabled")
+                    ?: alarmsM?.obj("twoHourAfterMeal")?.bool("enabled")
+                    ?: true,
+            hypoRetestEnabled = alarmsM?.bool("hypoRetestEnabled")
+                ?: alarmsM?.obj("hypoRetest")?.bool("enabled") ?: true,
         ),
+        doctorTitration = titration,
         learning = LearningSettings(
             enabled = learnM?.bool("enabled") ?: true,
             applyToDose = learnM?.bool("applyToDose") == true,
             doctorConfirmed = learnM?.bool("doctorConfirmed") == true,
-            resetAtMs = learnM?.num("resetAtMs")?.toLong(),
+            resetAtMs = learnM?.num("resetAtMs")?.toLong()
+                ?: learnM?.str("resetAt")?.let {
+                    runCatching { java.time.Instant.parse(it).toEpochMilli() }
+                        .getOrNull()
+                },
         ),
         standards = StandardsSettings(
             hypoThreshold = stdM?.num("hypoThreshold")
@@ -170,9 +208,12 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
             countedAt = supM?.str("countedAt") ?: "",
         ),
         glucagonExpiryDate = m.str("glucagonExpiryDate") ?: "",
-        suppliesPenOpenedDate = m.str("suppliesPenOpenedDate") ?: "",
-        suppliesPenExpiryDate = m.str("suppliesPenExpiryDate") ?: "",
-        suppliesStripExpiryDate = m.str("suppliesStripExpiryDate") ?: "",
+        suppliesPenOpenedDate = m.str("suppliesPenOpenedDate")
+            ?: supM?.str("penOpenedDate") ?: "",
+        suppliesPenExpiryDate = m.str("suppliesPenExpiryDate")
+            ?: supM?.str("penExpiryDate") ?: "",
+        suppliesStripExpiryDate = m.str("suppliesStripExpiryDate")
+            ?: supM?.str("stripExpiryDate") ?: "",
     )
 }
 
@@ -279,6 +320,17 @@ fun settingsToMap(
         put("doctorConfirmed", s.learning.doctorConfirmed)
         put("resetAtMs", s.learning.resetAtMs)
     }
+    out["doctorTitration"] = mapOf(
+        "enabled" to s.doctorTitration.enabled,
+        "targetLow" to s.doctorTitration.targetLow,
+        "targetHigh" to s.doctorTitration.targetHigh,
+        "coefficientSteps" to s.doctorTitration.coefficientSteps,
+        "basalStepUnits" to s.doctorTitration.basalStepUnits,
+        "appliedKeys" to s.doctorTitration.appliedKeys,
+        "orderVersion" to s.doctorTitration.orderVersion,
+        "rapidTiming" to "afterMeal",
+        "correctionFormula" to "(glucose-150)/100*coefficient",
+    )
     out["standards"] = mapOf(
         "hypoThreshold" to s.standards.hypoThreshold,
         "hypoMinutes" to s.standards.hypoMinutes,
@@ -290,7 +342,7 @@ fun settingsToMap(
         "exercisePlanFa" to s.standards.exercisePlanFa,
         "bedtimePlanFa" to s.standards.bedtimePlanFa,
     )
-    out["supplies"] = mapOf(
+    out["supplies"] = LinkedHashMap(previous?.obj("supplies") ?: emptyMap()) + mapOf(
         "rapidPens" to s.supplies.rapidPens,
         "basalPens" to s.supplies.basalPens,
         "strips" to s.supplies.strips,
@@ -298,7 +350,51 @@ fun settingsToMap(
         "lowStrips" to s.supplies.lowStrips,
         "lowNeedles" to s.supplies.lowNeedles,
         "countedAt" to s.supplies.countedAt,
+        "penOpenedDate" to s.suppliesPenOpenedDate,
+        "penExpiryDate" to s.suppliesPenExpiryDate,
+        "stripExpiryDate" to s.suppliesStripExpiryDate,
     )
+    // Server-schema aliases (validate_settings reads these names).
+    out["hypoTreatment"] = s.hypoTreatmentFa
+    out["doctorQuestions"] = s.doctorQuestionsFa
+    out["exactThresholdBehavior"] = if (d.exactThresholdUp) "up" else "down"
+    out["exactThresholdDoctorConfirmed"] = d.exactThresholdDoctorConfirmed
+    out["ketoneDoctorConfirmed"] = d.ketoneDoctorConfirmed
+    out["snackRule"] = snackRuleSettingsMap(d.snackRule)
+    out["fatProtein"] = fatProteinSettingsMap(d.fatProtein)
+    if (out["reminders"] == null) {
+        out["reminders"] = mapOf(
+            "fasting" to s.alarms.fasting.enabled,
+            "beforeLunch" to s.alarms.beforeLunch.enabled,
+            "beforeDinner" to s.alarms.beforeDinner.enabled,
+            "bedtime" to s.alarms.bedtime.enabled,
+            "night" to s.nightCheckEnabled,
+        )
+    }
+    if (out["emergency"] == null) {
+        out["emergency"] = mapOf(
+            "doctorPhone" to "", "parentPhone" to "",
+            "hypoTreatmentFa" to s.hypoTreatmentFa,
+        )
+    }
+    @Suppress("UNCHECKED_CAST")
+    val alarmsOut = LinkedHashMap(out["alarms"] as Map<String, Any?>)
+    alarmsOut["basal"] = mapOf("enabled" to s.alarms.basalEnabled)
+    alarmsOut["twoHourAfterMeal"] =
+        mapOf("enabled" to s.alarms.twoHourAfterMealEnabled)
+    alarmsOut["hypoRetest"] = mapOf("enabled" to s.alarms.hypoRetestEnabled)
+    out["alarms"] = alarmsOut
+    @Suppress("UNCHECKED_CAST")
+    val learnOut = LinkedHashMap(out["learning"] as Map<String, Any?>)
+    learnOut.putIfAbsent("aiEnabled", false)
+    learnOut.putIfAbsent("aiConsentAt", null)
+    learnOut.putIfAbsent("dismissedSuggestionIds", emptyList<String>())
+    learnOut.putIfAbsent("aiPending", null)
+    learnOut.putIfAbsent("aiAnalysis", null)
+    learnOut["resetAt"] = s.learning.resetAtMs?.let {
+        java.time.Instant.ofEpochMilli(it).toString()
+    }
+    out["learning"] = learnOut
     return out
 }
 
@@ -329,3 +425,22 @@ object PinHash {
             .generateSecret(PBEKeySpec(pin.toCharArray(), salt, iter, 256))
             .encoded
 }
+
+fun snackRuleSettingsMap(s: ir.example.diabetesapp.domain.SnackRuleSettings):
+    Map<String, Any?> = mapOf(
+    "enabled" to s.enabled, "doctorConfirmed" to s.doctorConfirmed,
+    "maxFoodUnits" to s.maxFoodUnits, "glucoseMin" to s.glucoseMin,
+    "glucoseMax" to s.glucoseMax,
+    "minMinutesSinceRapid" to s.minMinutesSinceRapid,
+    "insulinDurationHours" to s.insulinDurationHours,
+    "mode" to s.mode.name.lowercase(),
+)
+
+fun fatProteinSettingsMap(s: ir.example.diabetesapp.domain.FatProteinSettings):
+    Map<String, Any?> = mapOf(
+    "enabled" to s.enabled, "lateCheckEnabled" to s.lateCheckEnabled,
+    "lateCheckMinutes" to s.lateCheckMinutes,
+    "doseAdjustmentEnabled" to s.doseAdjustmentEnabled,
+    "doctorConfirmed" to s.doctorConfirmed,
+    "extraInsulinUnits" to s.extraInsulinUnits,
+)

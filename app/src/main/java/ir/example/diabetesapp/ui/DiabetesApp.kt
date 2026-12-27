@@ -99,8 +99,11 @@ class AppCallbacks(
     val continueWithoutGlucose: () -> Unit = {},
     val wantFreshGlucose: () -> Unit = {},
     val saveLogEdit: (String, String) -> Unit = { _, _ -> },
-    val injected: () -> Unit = {},
+    val injected: (String, String) -> Unit = { _, _ -> },
     val notInjected: () -> Unit = {},
+    val setWarningsAck: (Boolean) -> Unit = {},
+    val setMealContext: (Boolean, Boolean) -> Unit = { _, _ -> },
+    val bedtimeSoon: () -> Unit = {},
     val saveNoInsulin: () -> Unit = {},
     val askDone: () -> Unit = {},
     val hypoGlucose: (String) -> Unit = {},
@@ -118,6 +121,7 @@ class AppCallbacks(
     val unlockManager: (String) -> Unit = {},
     val lockManager: () -> Unit = {},
     val saveDoctorOrder: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    val applyTitration: (String) -> Unit = {},
     val requestNotifications: () -> Unit = {},
     val openExactAlarmSettings: () -> Unit = {},
     val openBatterySettings: () -> Unit = {},
@@ -237,13 +241,14 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         Destination.HOME -> HomeScreen(
             state.home, callbacks.navigate, callbacks.startMeal,
             showMainAction = state.migrationWarningFa == null,
+            onBedtimeSoon = callbacks.bedtimeSoon,
         )
         Destination.GLUCOSE -> GlucoseScreen(state.glucose, callbacks.saveGlucose, callbacks.back)
         Destination.MEAL -> when (state.mealStep) {
             MealStep.FOOD -> MealFoodScreen(
                 state.meal, callbacks.searchFood, callbacks.selectCategory,
                 callbacks.changeQuantity, callbacks.mealContinue, callbacks.back,
-                callbacks.addCustomFood,
+                callbacks.addCustomFood, callbacks.setMealContext,
             )
             MealStep.GLUCOSE_NEED -> MealGlucoseScreen(
                 state.glucoseNeed, state.mealGlucoseErrorFa, state.busy,
@@ -254,12 +259,14 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 state.decision, state.busy, callbacks.injected, callbacks.notInjected,
                 callbacks.saveNoInsulin, callbacks.askDone,
                 onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
+                onWarningsAck = callbacks.setWarningsAck,
             )
         }
         Destination.RESULT -> DoseResultScreen(
             state.decision, state.busy, callbacks.injected, callbacks.notInjected,
             callbacks.saveNoInsulin, callbacks.askDone,
             onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
+            onWarningsAck = callbacks.setWarningsAck,
         )
         Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
             state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,
@@ -288,7 +295,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         }
         Destination.MANAGER_PIN -> ManagerPinScreen(state.manager, callbacks.unlockManager, callbacks.back)
         Destination.MANAGER_MENU -> ManagerMenuScreen(callbacks.navigate, callbacks.lockManager)
-        Destination.DOCTOR_ORDER -> DoctorOrderScreen(state.doctorOrder, callbacks.saveDoctorOrder, callbacks.back)
+        Destination.DOCTOR_ORDER -> DoctorOrderScreen(state.doctorOrder, callbacks.saveDoctorOrder, callbacks.applyTitration, callbacks.back)
         Destination.ALARMS_PERMISSIONS -> AlarmsPermissionsScreen(
             state.permissions, callbacks.requestNotifications, callbacks.openExactAlarmSettings,
             callbacks.openBatterySettings, callbacks.testAlarm, callbacks.back,

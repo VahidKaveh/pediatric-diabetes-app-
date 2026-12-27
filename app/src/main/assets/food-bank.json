@@ -2,7 +2,7 @@
   "schema_version": 1,
   "title_fa": "بانک غذای ایرانی برای محاسبه واحد غذا",
   "language": "fa",
-  "checked_date": "2026-12-26",
+  "checked_date": "2026-12-27",
   "food_unit_carbs_g": 15,
   "family_rules_fa": [
     "برنج پخته: هر ۵ قاشق غذاخوری = ۱ واحد غذا.",
@@ -97,6 +97,16 @@
       "id": "drinks-fa",
       "title_fa": "کالری و کربوهیدرات شربت خاکشیر و دلستر، نکست‌تریب",
       "url": "https://nextribe.app/foods/khakshir"
+    },
+    {
+      "id": "usda-fdc",
+      "title_fa": "USDA FoodData Central (مقادیر کربوهیدرات در ۱۰۰ گرم و وزن واحدهای خانگی)",
+      "url": "https://fdc.nal.usda.gov/"
+    },
+    {
+      "id": "cdc-carb-choices",
+      "title_fa": "CDC، Carb Choices (هر انتخاب کربوهیدرات = ۱۵ گرم)",
+      "url": "https://www.cdc.gov/diabetes/healthy-eating/carbohydrate-lists-starchy-foods.html"
     }
   ],
   "items": [
@@ -2313,7 +2323,7 @@
       "name_fa": "خورش قیمه (بدون برنج)",
       "category_fa": "برنج و خورش‌ها",
       "reference": {
-        "label_fa": "نصف لیوان خورش غلیظ بدون آب و گوشت، یا کاسه کوچک",
+        "label_fa": "یک کاسه کوچک خورش غلیظ، حدود ۱۵۰ گرم",
         "grams": 150,
         "milliliters": null
       },
@@ -4797,7 +4807,7 @@
       "name_fa": "کورن‌فلکس / غلات صبحانه",
       "category_fa": "صبحانه",
       "reference": {
-        "label_fa": "سه‌چهارم لیوان خشک، حدود ۳۰ گرم",
+        "label_fa": "حدود یک لیوان خشک، حدود ۳۰ گرم",
         "grams": 30,
         "milliliters": null
       },
@@ -6361,8 +6371,8 @@
       "name_fa": "نارنگی",
       "category_fa": "میوه",
       "reference": {
-        "label_fa": "۲ عدد کوچک، حدود ۱۵۰ گرم خوراکی",
-        "grams": 150,
+        "label_fa": "۲ عدد کوچک، حدود ۱۱۵ گرم خوراکی بدون پوست",
+        "grams": 115,
         "milliliters": null
       },
       "carbs_g": {
@@ -6424,7 +6434,7 @@
         }
       ],
       "confidence_fa": "متوسط",
-      "uncertainty_note_fa": "اندازه‌ها خیلی فرق دارند؛ وزن بهتر است.",
+      "uncertainty_note_fa": "اندازه‌ها خیلی فرق دارند؛ وزن خوراکی بدون پوست ملاک است. ۱۵۰ گرم خوراکی حدود ۲۰ گرم کربوهیدرات دارد.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -6453,8 +6463,8 @@
       "name_fa": "گلابی",
       "category_fa": "میوه",
       "reference": {
-        "label_fa": "۱ عدد کوچک، حدود ۱۲۰ گرم",
-        "grams": 120,
+        "label_fa": "۱ عدد کوچک، حدود ۱۰۰ گرم",
+        "grams": 100,
         "milliliters": null
       },
       "carbs_g": {
@@ -6516,7 +6526,7 @@
         }
       ],
       "confidence_fa": "متوسط",
-      "uncertainty_note_fa": "گلابی بزرگ بیشتر است.",
+      "uncertainty_note_fa": "گلابی ۱۲۰ گرمی حدود ۱۸ گرم و گلابی بزرگ بیشتر است؛ وزن ملاک است.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -9954,65 +9964,65 @@
         "milliliters": null
       },
       "carbs_g": {
-        "typical": 15,
-        "min": 12,
-        "max": 18,
+        "typical": 18,
+        "min": 15,
+        "max": 21,
         "approximate": true
       },
       "food_units": {
-        "typical": 1.0,
+        "typical": 1.2,
         "basis_carbs_g": 15,
         "range_from_carbs": [
-          0.8,
-          1.2
+          1.0,
+          1.4
         ]
       },
       "multipliers": [
         {
           "factor": 0.5,
           "label_fa": "نیم برابر",
-          "carbs_g": 7.5,
+          "carbs_g": 9.0,
           "carbs_range_g": [
-            6.0,
-            9.0
+            7.5,
+            10.5
           ],
-          "food_units": 0.5,
+          "food_units": 0.6,
           "food_units_range": [
-            0.4,
-            0.6
+            0.5,
+            0.7
           ]
         },
         {
           "factor": 1,
           "label_fa": "یک برابر (مقدار مرجع)",
-          "carbs_g": 15,
+          "carbs_g": 18,
           "carbs_range_g": [
-            12,
-            18
+            15,
+            21
           ],
-          "food_units": 1.0,
+          "food_units": 1.2,
           "food_units_range": [
-            0.8,
-            1.2
+            1.0,
+            1.4
           ]
         },
         {
           "factor": 2,
           "label_fa": "دو برابر",
-          "carbs_g": 30,
+          "carbs_g": 36,
           "carbs_range_g": [
-            24,
-            36
+            30,
+            42
           ],
-          "food_units": 2.0,
+          "food_units": 2.4,
           "food_units_range": [
-            1.6,
-            2.4
+            2.0,
+            2.8
           ]
         }
       ],
       "confidence_fa": "متوسط",
-      "uncertainty_note_fa": "نوع شیرین یا کره‌ای شیرین بالاتر است.",
+      "uncertainty_note_fa": "کربوهیدرات کل حساب شده و حدود ۳٫۵ گرم آن فیبر است؛ بعضی جدول‌های آموزشی ۳ لیوان را ۱ واحد گرد می‌کنند. نوع شیرین یا کره‌ای شیرین بالاتر است.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -10782,65 +10792,65 @@
         "milliliters": null
       },
       "carbs_g": {
-        "typical": 64,
-        "min": 52,
-        "max": 75,
+        "typical": 78,
+        "min": 63,
+        "max": 93,
         "approximate": true
       },
       "food_units": {
-        "typical": 4.27,
+        "typical": 5.2,
         "basis_carbs_g": 15,
         "range_from_carbs": [
-          3.47,
-          5.0
+          4.2,
+          6.2
         ]
       },
       "multipliers": [
         {
           "factor": 0.5,
           "label_fa": "نیم برابر",
-          "carbs_g": 32.0,
+          "carbs_g": 39.0,
           "carbs_range_g": [
-            26.0,
-            37.5
+            31.5,
+            46.5
           ],
-          "food_units": 2.13,
+          "food_units": 2.6,
           "food_units_range": [
-            1.73,
-            2.5
+            2.1,
+            3.1
           ]
         },
         {
           "factor": 1,
           "label_fa": "یک برابر (مقدار مرجع)",
-          "carbs_g": 64,
+          "carbs_g": 78,
           "carbs_range_g": [
-            52,
-            75
+            63,
+            93
           ],
-          "food_units": 4.27,
+          "food_units": 5.2,
           "food_units_range": [
-            3.47,
-            5.0
+            4.2,
+            6.2
           ]
         },
         {
           "factor": 2,
           "label_fa": "دو برابر",
-          "carbs_g": 128,
+          "carbs_g": 156,
           "carbs_range_g": [
-            104,
-            150
+            126,
+            186
           ],
-          "food_units": 8.54,
+          "food_units": 10.4,
           "food_units_range": [
-            6.93,
-            10.0
+            8.4,
+            12.4
           ]
         }
       ],
       "confidence_fa": "کم",
-      "uncertainty_note_fa": "نان و فلافل هر دو کربوهیدرات دارند؛ اندازه باگت تعیین‌کننده است.",
+      "uncertainty_note_fa": "نان و فلافل هر دو کربوهیدرات دارند؛ اندازه باگت تعیین‌کننده است. ساندویچ کوچک‌تر (حدود ۲۵۰ گرم) حدود ۶۵ تا ۷۵ گرم کربوهیدرات دارد.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -10874,65 +10884,65 @@
         "milliliters": null
       },
       "carbs_g": {
-        "typical": 22,
-        "min": 17,
-        "max": 28,
+        "typical": 29,
+        "min": 24,
+        "max": 33,
         "approximate": true
       },
       "food_units": {
-        "typical": 1.47,
+        "typical": 1.93,
         "basis_carbs_g": 15,
         "range_from_carbs": [
-          1.13,
-          1.87
+          1.6,
+          2.2
         ]
       },
       "multipliers": [
         {
           "factor": 0.5,
           "label_fa": "نیم برابر",
-          "carbs_g": 11.0,
+          "carbs_g": 14.5,
           "carbs_range_g": [
-            8.5,
-            14.0
+            12.0,
+            16.5
           ],
-          "food_units": 0.73,
+          "food_units": 0.97,
           "food_units_range": [
-            0.57,
-            0.93
+            0.8,
+            1.1
           ]
         },
         {
           "factor": 1,
           "label_fa": "یک برابر (مقدار مرجع)",
-          "carbs_g": 22,
+          "carbs_g": 29,
           "carbs_range_g": [
-            17,
-            28
+            24,
+            33
           ],
-          "food_units": 1.47,
+          "food_units": 1.93,
           "food_units_range": [
-            1.13,
-            1.87
+            1.6,
+            2.2
           ]
         },
         {
           "factor": 2,
           "label_fa": "دو برابر",
-          "carbs_g": 44,
+          "carbs_g": 58,
           "carbs_range_g": [
-            34,
-            56
+            48,
+            66
           ],
-          "food_units": 2.94,
+          "food_units": 3.86,
           "food_units_range": [
-            2.27,
-            3.73
+            3.2,
+            4.4
           ]
         }
       ],
       "confidence_fa": "کم",
-      "uncertainty_note_fa": "نخود و آرد؛ اندازه قرص‌ها فرق دارد.",
+      "uncertainty_note_fa": "نخود و آرد؛ در ۱۰۰ گرم حدود ۲۹ تا ۳۲ گرم کربوهیدرات گزارش شده. اندازه قرص‌ها فرق دارد.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -11668,7 +11678,7 @@
         }
       ],
       "confidence_fa": "کم",
-      "uncertainty_note_fa": "لیوان کامل حدود ۲ واحد و قوطی ۳۳۰ میلی‌لیتری حدود ۳٫۵ واحد؛ قند سریع.",
+      "uncertainty_note_fa": "لیوان کامل (۲۴۰ میلی‌لیتر) حدود ۲۶ گرم کربوهیدرات، یعنی حدود ۱٫۷ واحد، و قوطی ۳۳۰ میلی‌لیتری حدود ۳۵ گرم، یعنی حدود ۲٫۳ واحد؛ قند سریع. برچسب مقدم است.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -13784,7 +13794,7 @@
         }
       ],
       "confidence_fa": "بالا",
-      "uncertainty_note_fa": "واحد قابل توجه ندارد؛ مقدار زیاد و آجیل شیرین/کشمش‌دار جدا حساب شود.",
+      "uncertainty_note_fa": "کم‌واحد است و در این مقدار ۰٫۲ واحد حساب می‌شود؛ مقدار زیاد و آجیل شیرین/کشمش‌دار جدا حساب شود.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -13906,8 +13916,8 @@
       "category_fa": "غذاهای بدون واحد قابل توجه",
       "reference": {
         "label_fa": "۱ لیوان",
-        "grams": 240,
-        "milliliters": null
+        "grams": null,
+        "milliliters": 240
       },
       "carbs_g": {
         "typical": 0,
@@ -13998,8 +14008,8 @@
       "category_fa": "غذاهای بدون واحد قابل توجه",
       "reference": {
         "label_fa": "۱ لیوان",
-        "grams": 240,
-        "milliliters": null
+        "grams": null,
+        "milliliters": 240
       },
       "carbs_g": {
         "typical": 0,
@@ -14336,7 +14346,7 @@
         }
       ],
       "confidence_fa": "متوسط",
-      "uncertainty_note_fa": "قاعده خانواده: ۲ عدد حدود ۱ واحد غذا. برچسب بسته ملاک است؛ نوع دوبل‌کرم بیشتر است.",
+      "uncertainty_note_fa": "قاعده خانواده: ۲ عدد حدود ۱ واحد غذا. برچسب بسته ملاک است؛ اوریوی اصل ۲ عدد حدود ۲۳ گرم و حدود ۱۷ گرم کربوهیدرات دارد، پس اگر برچسب همان است بالای بازه ملاک است. نوع دوبل‌کرم بیشتر است.",
       "family_rule": true,
       "fat_protein": {
         "fat_g": {
@@ -16118,65 +16128,65 @@
         "milliliters": null
       },
       "carbs_g": {
-        "typical": 18,
-        "min": 16,
-        "max": 20,
+        "typical": 20,
+        "min": 17,
+        "max": 22,
         "approximate": true
       },
       "food_units": {
-        "typical": 1.2,
+        "typical": 1.33,
         "basis_carbs_g": 15,
         "range_from_carbs": [
-          1.07,
-          1.33
+          1.13,
+          1.47
         ]
       },
       "multipliers": [
         {
           "factor": 0.5,
           "label_fa": "نیم برابر",
-          "carbs_g": 9.0,
+          "carbs_g": 10.0,
           "carbs_range_g": [
-            8.0,
-            10.0
+            8.5,
+            11.0
           ],
-          "food_units": 0.6,
+          "food_units": 0.67,
           "food_units_range": [
-            0.53,
-            0.67
+            0.57,
+            0.73
           ]
         },
         {
           "factor": 1,
           "label_fa": "یک برابر (مقدار مرجع)",
-          "carbs_g": 18,
+          "carbs_g": 20,
           "carbs_range_g": [
-            16,
-            20
+            17,
+            22
           ],
-          "food_units": 1.2,
+          "food_units": 1.33,
           "food_units_range": [
-            1.07,
-            1.33
+            1.13,
+            1.47
           ]
         },
         {
           "factor": 2,
           "label_fa": "دو برابر",
-          "carbs_g": 36,
+          "carbs_g": 40,
           "carbs_range_g": [
-            32,
-            40
+            34,
+            44
           ],
-          "food_units": 2.4,
+          "food_units": 2.66,
           "food_units_range": [
-            2.13,
-            2.67
+            2.27,
+            2.93
           ]
         }
       ],
       "confidence_fa": "متوسط",
-      "uncertainty_note_fa": "تقریبی است.",
+      "uncertainty_note_fa": "برچسب بسته ملاک است؛ تقریبی است.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -16941,7 +16951,7 @@
       "name_fa": "بادام‌زمینی بدون پوست",
       "category_fa": "میان‌وعده‌ها",
       "reference": {
-        "label_fa": "یک مشت کوچک، حدود ۳۰ گرم (۲۰ تا ۲۵ دانه کامل)",
+        "label_fa": "یک مشت کوچک، حدود ۳۰ گرم",
         "grams": 30,
         "milliliters": null
       },
@@ -17004,7 +17014,7 @@
         }
       ],
       "confidence_fa": "متوسط",
-      "uncertainty_note_fa": "کربوهیدراتش کم است؛ در این مقدار معمولاً حسابش به صفر گرد می‌شود. چربی‌اش اثر غذا را کند می‌کند.",
+      "uncertainty_note_fa": "کربوهیدراتش کم است ولی در این مقدار حدود یک‌سوم واحد حساب می‌شود، نه صفر. چربی‌اش اثر غذا را کند می‌کند.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -17217,7 +17227,7 @@
       "name_fa": "گردو",
       "category_fa": "میان‌وعده‌ها",
       "reference": {
-        "label_fa": "حدود ۳۰ گرم مغز (۷ تا ۸ نیمه)",
+        "label_fa": "حدود ۳۰ گرم مغز (حدود ۶ مغز کامل)",
         "grams": 30,
         "milliliters": null
       },
@@ -19524,7 +19534,7 @@
       "carbs_g": {
         "typical": 2,
         "min": 1,
-        "max": 4,
+        "max": 3,
         "approximate": true
       },
       "food_units": {
@@ -19532,7 +19542,7 @@
         "basis_carbs_g": 15,
         "range_from_carbs": [
           0.07,
-          0.27
+          0.2
         ]
       },
       "multipliers": [
@@ -19542,12 +19552,12 @@
           "carbs_g": 1.0,
           "carbs_range_g": [
             0.5,
-            2.0
+            1.5
           ],
           "food_units": 0.0,
           "food_units_range": [
             0.03,
-            0.13
+            0.1
           ]
         },
         {
@@ -19556,12 +19566,12 @@
           "carbs_g": 2,
           "carbs_range_g": [
             1,
-            4
+            3
           ],
           "food_units": 0.0,
           "food_units_range": [
             0.07,
-            0.27
+            0.2
           ]
         },
         {
@@ -19570,17 +19580,17 @@
           "carbs_g": 4,
           "carbs_range_g": [
             2,
-            8
+            6
           ],
           "food_units": 0.0,
           "food_units_range": [
             0.13,
-            0.53
+            0.4
           ]
         }
       ],
       "confidence_fa": "متوسط",
-      "uncertainty_note_fa": "چربی و نمکش زیاد است؛ نان کنارش جدا حساب می‌شود.",
+      "uncertainty_note_fa": "۸۰ تا ۱۰۰ گرم آن حدود ۳ تا ۶ گرم کربوهیدرات دارد؛ کمتر از نیم واحد غذا. چربی و نمکش زیاد است؛ نان کنارش جدا حساب می‌شود و برچسب محصول مقدم است.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
@@ -22800,7 +22810,7 @@
         }
       ],
       "confidence_fa": "متوسط",
-      "uncertainty_note_fa": "در مقدار معمول واحد قابل توجه ندارد.",
+      "uncertainty_note_fa": "بیشتر کربوهیدراتش قند الکلی است و در این مقدار ۰٫۱۳ واحد حساب شده؛ برچسب بسته ملاک است.",
       "family_rule": false,
       "fat_protein": {
         "fat_g": {
