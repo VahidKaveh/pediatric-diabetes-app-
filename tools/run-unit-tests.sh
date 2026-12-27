@@ -14,15 +14,15 @@ STDLIB="$(find "$C/org.jetbrains.kotlin/kotlin-stdlib" -name 'kotlin-stdlib-2*.j
 COROUTINES="$(find "$C/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm" -name 'kotlinx-coroutines-core-jvm-1.8*.jar' | head -1)"
 CP="app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug/processDebugResources/R.jar:app/build/tmp/kotlin-classes/debugUnitTest:app/build/tmp/kotlin-classes/debug:app/build/intermediates/javac/debug/classes:app/src/main/assets:$JUNIT:$HAMCREST:$STDLIB:$COROUTINES:$TOOLCHAIN_DIR/sdk/platforms/android-35/android.jar"
 "$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" org.junit.runner.JUnitCore \
-  ir.example.diabetesapp.data.BackupRestoreTest \
-  ir.example.diabetesapp.data.LegacyMigrationTest \
-  ir.example.diabetesapp.sync.JsonTest \
-  ir.example.diabetesapp.sync.MutationQueueTest \
-  ir.example.diabetesapp.sync.SettingsCasTest \
-  ir.example.diabetesapp.sync.SyncProtocolTest \
-  ir.example.diabetesapp.sync.SyncProtocolPairingAndPagingTest \
-  ir.example.diabetesapp.integration.IntegrationTest \
-  ir.example.diabetesapp.ui.CardTextTest \
-  ir.example.diabetesapp.platform.WidgetStateTest \
-  ir.example.diabetesapp.domain.FoodSourceLayerTest
-"$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" ir.example.diabetesapp.domain.DomainGoldenTestsKt
+  ir.ckar.diabetesapp.data.BackupRestoreTest \
+  ir.ckar.diabetesapp.data.LegacyMigrationTest \
+  ir.ckar.diabetesapp.sync.JsonTest \
+  ir.ckar.diabetesapp.sync.MutationQueueTest \
+  ir.ckar.diabetesapp.sync.SettingsCasTest \
+  ir.ckar.diabetesapp.sync.SyncProtocolTest \
+  ir.ckar.diabetesapp.sync.SyncProtocolPairingAndPagingTest \
+  ir.ckar.diabetesapp.integration.IntegrationTest \
+  ir.ckar.diabetesapp.ui.CardTextTest \
+  ir.ckar.diabetesapp.platform.WidgetStateTest \
+  ir.ckar.diabetesapp.domain.FoodSourceLayerTest
+"$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" ir.ckar.diabetesapp.domain.DomainGoldenTestsKt

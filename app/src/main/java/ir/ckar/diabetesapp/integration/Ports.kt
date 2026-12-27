@@ -1,0 +1,138 @@
+package ir.ckar.diabetesapp.integration
+
+import ir.ckar.diabetesapp.platform.WidgetSnapshot
+import ir.ckar.diabetesapp.sync.ActionOutcome
+import ir.ckar.diabetesapp.sync.MutationQueue
+import ir.ckar.diabetesapp.sync.PairOutcome
+
+/* Seams between the pure app controller and Android / network.
+ * Production impls live in AndroidPorts.kt; unit tests use fakes and
+ * synthetic data only — the live family server is never called here. */
+
+/** One stored log row: identity columns + open-ended payload map. */
+data class StoredEntry(
+    val localId: Long = 0,
+    val serverId: Long? = null,
+    val clientMutationId: String? = null,
+    val kind: String,
+    val status: String,
+    val occurredAtIso: String,
+    val occurredAtMs: Long,
+    val payload: Map<String, Any?> = emptyMap(),
+    val history: List<Map<String, Any?>> = emptyList(),
+    val deletedAtIso: String? = null,
+    val corrupt: Boolean = false,
+    /** SYNCED | QUEUED | FAILED | LOCAL_ONLY */
+    val syncState: String = "LOCAL_ONLY",
+)
+
+interface LogStore {
+    suspend fun allEntries(): List<StoredEntry>
+    /** Insert or update by clientMutationId/localId; returns stored row. */
+    suspend fun upsert(entry: StoredEntry): StoredEntry
+    suspend fun settings(): Pair<Map<String, Any?>?, String?> // json, updatedAt
+    suspend fun saveSettings(
+        settings: Map<String, Any?>, updatedAtIso: String?,
+        reasonFa: String, doctorConfirmed: Boolean,
+        before: Map<String, Any?>?,
+    )
+    suspend fun customFoods(): List<Map<String, Any?>>
+    suspend fun saveCustomFood(food: Map<String, Any?>)
+    suspend fun unknownFoods(): List<Map<String, Any?>>
+    suspend fun favorites(): List<String>
+    suspend fun usualMeals(): List<Map<String, Any?>>
+    suspend fun educationRead(): List<String>
+    suspend fun importBackupRows(
+        entries: List<StoredEntry>,
+        customFoods: List<Map<String, Any?>>,
+        unknownFoods: List<Map<String, Any?>>,
+        favorites: List<String>,
+        usualMeals: List<Map<String, Any?>>,
+        educationRead: List<String>,
+    )
+}
+
+data class SyncConfigState(
+    val endpoint: String = "",
+    val alternateEndpoint: String = "",
+    val deviceName: String = "",
+    val deviceId: String? = null,
+    val wasPaired: Boolean = false,
+    val lastSyncAtMs: Long? = null,
+    val lastSyncErrorFa: String? = null,
+    val migrationDone: Boolean = false,
+)
+
+interface PrefsStore {
+    suspend fun syncConfig(): SyncConfigState
+    suspend fun blob(key: String): String?
+    suspend fun putBlob(key: String, value: String?)
+    suspend fun setMigrationDone()
+}
+
+sealed interface SecretRead {
+    data class Present(val value: String) : SecretRead
+    data object Absent : SecretRead
+    data object Unreadable : SecretRead
+}
+
+interface SecretStore {
+    fun readToken(): SecretRead
+    fun readPinHash(): SecretRead
+    fun writePinHash(hash: String?): Boolean
+}
+
+/** Pairing / queue / read actions. Implemented over SyncRepository. */
+interface SyncPort {
+    suspend fun pair(
+        endpoint: String, alternate: String, code: String, deviceName: String,
+    ): PairOutcome
+    suspend fun disconnect()
+    /** Enqueue a write (PIN writes are refused by the queue itself). */
+    suspend fun enqueue(
+        action: String, args: Map<String, Any?>,
+        localEntry: Map<String, Any?>?,
+    ): String? // clientMutationId, null if refused
+    suspend fun flush(includeFailed: Boolean = false): MutationQueue.FlushReport?
+    suspend fun queueCounts(): Pair<Int, Int> // pending, failed
+    suspend fun callRead(action: String, args: Map<String, Any?>): ActionOutcome?
+    /** Online-only PIN write; never queued, PIN never persisted. */
+    suspend fun callPinWrite(action: String, args: Map<String, Any?>): ActionOutcome?
+    /** Persist last successful sync time / last plain error for UI. */
+    suspend fun saveSyncStatus(atMs: Long?, errorFa: String?)
+    /** Fill server ids into held updateEntry queue items. */
+    suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>): Int
+}
+
+data class PlatformAlarm(
+    val id: String,
+    val kind: String,
+    val atMs: Long,
+    val titleFa: String,
+    val bodyFa: String,
+    val destination: String,
+)
+
+interface PlatformPort {
+    fun scheduleAlarms(alarms: List<PlatformAlarm>)
+    fun cancelAlarm(id: String)
+    fun updateWidget(snapshot: WidgetSnapshot)
+    fun enqueueSyncWork()
+    fun notifySync(titleFa: String, bodyFa: String)
+    /** Legacy WebView data present on disk (detect only, never parse). */
+    fun legacyWebViewPresent(): Boolean
+    fun legacyTokenPresent(): Boolean
+}
+
+/** One-shot effects the Activity performs (share sheet / SAF). */
+sealed interface AppEffect {
+    data class ShareTextFile(
+        val fileName: String, val mimeType: String,
+        val titleFa: String, val content: String,
+        val pdfLinesFa: List<String>? = null,
+    ) : AppEffect
+    data class SaveTextFile(
+        val fileName: String, val mimeType: String, val content: String,
+    ) : AppEffect
+    data object PickBackupFile : AppEffect
+}

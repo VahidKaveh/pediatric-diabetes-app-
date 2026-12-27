@@ -1,0 +1,482 @@
+package ir.ckar.diabetesapp.integration
+
+import ir.ckar.diabetesapp.domain.DoctorDefaults
+import ir.ckar.diabetesapp.domain.MealKey
+import ir.ckar.diabetesapp.sync.ActionOutcome
+import ir.ckar.diabetesapp.sync.MutationQueue
+import ir.ckar.diabetesapp.sync.PairOutcome
+import ir.ckar.diabetesapp.ui.Destination
+import ir.ckar.diabetesapp.ui.DoseDecisionUi
+import ir.ckar.diabetesapp.ui.MealKind
+import ir.ckar.diabetesapp.ui.MealStep
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/* Integration tests with fakes + synthetic data only.
+ * The live family server is never called. */
+class IntegrationTest {
+
+    class FakeStore : LogStore {
+        val rows = mutableListOf<StoredEntry>()
+        var settingsMap: Map<String, Any?>? = null
+        var settingsAt: String? = null
+        var nextId = 1L
+        override suspend fun allEntries() = rows.toList()
+        override suspend fun upsert(entry: StoredEntry): StoredEntry {
+            val i = rows.indexOfFirst {
+                (entry.clientMutationId != null &&
+                    it.clientMutationId == entry.clientMutationId) ||
+                    (entry.localId > 0 && it.localId == entry.localId)
+            }
+            val stored = if (entry.localId == 0L && i < 0) {
+                entry.copy(localId = nextId++)
+            } else entry
+            if (i >= 0) rows[i] = stored.copy(localId = rows[i].localId)
+            else rows += stored
+            return rows.first {
+                it.clientMutationId == stored.clientMutationId &&
+                    stored.clientMutationId != null
+            }
+        }
+        override suspend fun settings() = settingsMap to settingsAt
+        override suspend fun saveSettings(
+            settings: Map<String, Any?>, updatedAtIso: String?,
+            reasonFa: String, doctorConfirmed: Boolean,
+            before: Map<String, Any?>?,
+        ) { settingsMap = settings; settingsAt = updatedAtIso }
+        val custom = mutableListOf<Map<String, Any?>>()
+        override suspend fun customFoods() = custom.toList()
+        override suspend fun saveCustomFood(food: Map<String, Any?>) { custom.removeAll { it["clientKey"] == food["clientKey"] }; custom += food }
+        override suspend fun unknownFoods() = emptyList<Map<String, Any?>>()
+        override suspend fun favorites() = emptyList<String>()
+        override suspend fun usualMeals() = emptyList<Map<String, Any?>>()
+        override suspend fun educationRead() = emptyList<String>()
+        override suspend fun importBackupRows(
+            entries: List<StoredEntry>,
+            customFoods: List<Map<String, Any?>>,
+            unknownFoods: List<Map<String, Any?>>,
+            favorites: List<String>,
+            usualMeals: List<Map<String, Any?>>,
+            educationRead: List<String>,
+        ) { entries.forEach { upsert(it) } }
+    }
+
+    class FakePrefs(var config: SyncConfigState = SyncConfigState()) : PrefsStore {
+        val blobs = mutableMapOf<String, String>()
+        override suspend fun syncConfig() = config
+        override suspend fun blob(key: String) = blobs[key]
+        override suspend fun putBlob(key: String, value: String?) {
+            if (value == null) blobs.remove(key) else blobs[key] = value
+        }
+        override suspend fun setMigrationDone() {
+            config = config.copy(migrationDone = true)
+        }
+    }
+
+    class FakeSecrets : SecretStore {
+        var token: SecretRead = SecretRead.Absent
+        var pinHash: SecretRead = SecretRead.Absent
+        override fun readToken() = token
+        override fun readPinHash() = pinHash
+        override fun writePinHash(hash: String?): Boolean {
+            pinHash = hash?.let { SecretRead.Present(it) } ?: SecretRead.Absent
+            return true
+        }
+    }
+
+    class FakeSync : SyncPort {
+        val enqueued = mutableListOf<Pair<String, Map<String, Any?>>>()
+        var idSeq = 0
+        var pinWrites = mutableListOf<String>()
+        override suspend fun pair(
+            endpoint: String, alternate: String, code: String,
+            deviceName: String,
+        ): PairOutcome = PairOutcome.Paired("fake-token-123456", "dev-1")
+        override suspend fun disconnect() {}
+        override suspend fun enqueue(
+            action: String, args: Map<String, Any?>,
+            localEntry: Map<String, Any?>?,
+        ): String? {
+            if (args.keys.any { it in setOf("pin", "managerPin") }) return null
+            enqueued += action to args
+            return (args["clientMutationId"] as? String)
+                ?: "mut-${++idSeq}"
+        }
+        override suspend fun flush(includeFailed: Boolean) =
+            MutationQueue.FlushReport(enqueued.size, 0, false, null, 0)
+        override suspend fun queueCounts() = 0 to 0
+        override suspend fun callRead(
+            action: String, args: Map<String, Any?>,
+        ): ActionOutcome? = if (pullFails && action == "getState") {
+            ActionOutcome.NetworkError("سرور جواب نداد؛ اینترنت را بررسی کن.")
+        } else ActionOutcome.Answered(
+            mapOf("ok" to true, "entries" to emptyList<Any?>())
+        )
+        var savedSyncAtMs: Long? = null
+        var savedSyncErrorFa: String? = null
+        var pullFails = false
+        override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) {
+            savedSyncAtMs = atMs; savedSyncErrorFa = errorFa
+        }
+        override suspend fun resolveUpdateIds(
+            serverIdsByMutation: Map<String, Any?>,
+        ): Int = 0
+        override suspend fun callPinWrite(
+            action: String, args: Map<String, Any?>,
+        ): ActionOutcome? {
+            pinWrites += action
+            return ActionOutcome.Answered(
+                mapOf("ok" to true, "settingsUpdatedAt" to "2026-01-01T00:00:00Z")
+            )
+        }
+    }
+
+    class FakePlatform(
+        var legacy: Boolean = false, var legacyToken: Boolean = false,
+    ) : PlatformPort {
+        var alarms: List<PlatformAlarm> = emptyList()
+        var widgetTitle: String? = null
+        override fun scheduleAlarms(alarms: List<PlatformAlarm>) {
+            this.alarms = alarms
+        }
+        override fun cancelAlarm(id: String) {}
+        override fun updateWidget(
+            snapshot: ir.ckar.diabetesapp.platform.WidgetSnapshot,
+        ) {
+            widgetTitle = snapshot.nextStepTitleFa
+        }
+        override fun enqueueSyncWork() {}
+        override fun notifySync(titleFa: String, bodyFa: String) {}
+        override fun legacyWebViewPresent() = legacy
+        override fun legacyTokenPresent() = legacyToken
+    }
+
+    private var clock = 1767225600000L // synthetic instant
+    private fun controller(
+        store: FakeStore = FakeStore(),
+        prefs: FakePrefs = FakePrefs(),
+        secrets: FakeSecrets = FakeSecrets(),
+        sync: FakeSync = FakeSync(),
+        platform: FakePlatform = FakePlatform(),
+    ): AppController {
+        var seq = 0
+        return AppController(
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            store = store, prefs = prefs, secrets = secrets, sync = sync,
+            platform = platform, clockMs = { clock },
+            idGen = { "id-${++seq}" },
+        )
+    }
+
+    private suspend fun settle() { delay(400) }
+
+    @Test fun defaultsAreDoctorOrder() {
+        val s = settingsFromMap(null)
+        assertEquals(1.5, s.fixedCoefficient, 0.0)
+        assertEquals(150.0, s.dose.threshold, 0.0)
+        assertEquals(21.0, s.dose.basalUnits, 0.0)
+        assertEquals("11:00", s.dose.basalTime)
+        assertEquals(
+            DoctorDefaults.COEFFICIENT,
+            s.dose.coefficients[MealKey.SNACK]!!, 0.0,
+        )
+        val roundTrip = settingsFromMap(settingsToMap(s, null))
+        assertEquals(1.5, roundTrip.fixedCoefficient, 0.0)
+        assertEquals(21.0, roundTrip.dose.basalUnits, 0.0)
+        assertEquals(listOf(1.5, 1.7, 2.0, 2.2, 2.5),
+            roundTrip.doctorTitration.coefficientSteps)
+        val migrated = settingsFromMap(mapOf(
+            "fixedCoefficient" to 1.2, "basalUnits" to 21.0,
+            "threshold" to 150.0,
+        ))
+        assertEquals(1.5, migrated.fixedCoefficient, 0.0)
+        assertEquals(1.5, migrated.dose.coefficients[MealKey.LUNCH]!!, 0.0)
+        val wire = settingsToMap(s, null)
+        for (key in listOf("exactThresholdBehavior",
+            "exactThresholdDoctorConfirmed", "ketoneDoctorConfirmed",
+            "hypoTreatment", "doctorQuestions", "reminders",
+            "snackRule", "fatProtein", "emergency")) {
+            assertTrue("missing server key $key", wire.containsKey(key))
+        }
+        @Suppress("UNCHECKED_CAST")
+        val supplies = wire["supplies"] as Map<String, Any?>
+        assertTrue(supplies.containsKey("penOpenedDate"))
+        assertTrue(supplies.containsKey("penExpiryDate"))
+        assertTrue(supplies.containsKey("stripExpiryDate"))
+        @Suppress("UNCHECKED_CAST")
+        val alarms = wire["alarms"] as Map<String, Any?>
+        assertTrue(alarms.containsKey("basal"))
+        assertTrue(alarms.containsKey("twoHourAfterMeal"))
+        assertTrue(alarms.containsKey("hypoRetest"))
+        @Suppress("UNCHECKED_CAST")
+        val learning = wire["learning"] as Map<String, Any?>
+        assertTrue(learning.containsKey("aiEnabled"))
+        assertTrue(learning.containsKey("resetAt"))
+    }
+
+    @Test fun hypoNormalFirstReadingNoSession() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.hypoGlucose("95"); settle()
+        assertEquals(Destination.HOME, c.state.value.destination)
+        assertTrue(store.rows.none { it.kind == "hypo" })
+        assertTrue(c.state.value.home.glucoseAdviceFa
+            ?.contains("پایین نیست") == true)
+    }
+
+    @Test fun glucoseSaveAndLog() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.saveGlucose("116", emptyList(), null); settle()
+        assertEquals(1, store.rows.size)
+        assertEquals("glucose", store.rows[0].kind)
+        assertEquals(116.0, store.rows[0].payload["glucose"])
+        assertTrue(c.state.value.logEntries.isNotEmpty())
+        assertNotNull(c.state.value.home.lastGlucoseFa)
+    }
+
+    @Test fun snackOreoGoldenOneUnit() = runBlocking {
+        // Golden case: 2 cream biscuits, glucose 116, no active
+        // insulin -> exactly 1 unit (domain decides, UI does not).
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.startMeal(MealKind.SNACK)
+        c.searchFood("اوریو")
+        val food = c.state.value.meal.foods.first()
+        c.changeQuantity(food.id, 1.0) // one reference = 2 biscuits
+        c.mealContinue()
+        c.submitMealGlucose("116"); settle()
+        val decision = c.state.value.decision
+        assertTrue(decision is DoseDecisionUi.Inject)
+        assertEquals("۱", (decision as DoseDecisionUi.Inject).unitsFa)
+        // Pending entry exists until زدم/نزدم.
+        assertEquals("pending", store.rows.last().status)
+        assertNotNull(c.state.value.home.pendingConfirmFa)
+        c.injected(); settle()
+        assertEquals("injected", store.rows.last().status)
+        assertNull(c.state.value.home.pendingConfirmFa)
+    }
+
+    @Test fun notInjectedConfirm() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.startMeal(MealKind.SNACK)
+        c.searchFood("اوریو")
+        c.changeQuantity(c.state.value.meal.foods.first().id, 1.0)
+        c.mealContinue(); c.submitMealGlucose("116"); settle()
+        c.notInjected(); settle()
+        assertEquals("not_injected", store.rows.last().status)
+    }
+
+    @Test fun hypoFlowSavesEntry() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.navigate(Destination.HYPO)
+        c.hypoGlucose("62"); settle()
+        assertTrue(c.state.value.home.hypoInProgress)
+        c.hypoTreatmentGiven(); settle()
+        clock += 15 * 60000
+        c.hypoGlucose("95"); settle()
+        assertEquals("hypo", store.rows.last().kind)
+        c.hypoDoneHome(); settle()
+        assertTrue(!c.state.value.home.hypoInProgress)
+    }
+
+    @Test fun basalRecord() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        // Doctor-order default basal 21 at 11:00 is preloaded.
+        c.recordBasal(true); settle()
+        assertEquals("basal", store.rows.last().kind)
+        assertEquals("done", store.rows.last().status)
+        assertEquals(21.0, store.rows.last().payload["basalUnits"])
+    }
+
+    @Test fun pinSetUnlockAndDoctorOrder() = runBlocking {
+        val store = FakeStore(); val secrets = FakeSecrets()
+        val c = controller(store = store, secrets = secrets)
+        c.start(); settle()
+        c.navigate(Destination.DOCTOR_ORDER)
+        assertEquals(Destination.MANAGER_PIN, c.state.value.destination)
+        c.unlockManager("1234"); settle() // first entry sets PIN
+        // Lands directly on the page the manager asked for.
+        assertEquals(Destination.DOCTOR_ORDER, c.state.value.destination)
+        c.saveDoctorOrder("1.2", "150", "21", "11:00", "دستور پزشک"); settle()
+        assertNull(c.state.value.doctorOrder.errorFa)
+        assertNotNull(store.settingsMap)
+        c.lockManager()
+        c.unlockManager("9999"); settle()
+        assertNotNull(c.state.value.manager.pinErrorFa)
+    }
+
+    @Test fun migrationWarningShownAndDismissKeepsData() = runBlocking {
+        val platform = FakePlatform(legacy = true, legacyToken = true)
+        val c = controller(platform = platform)
+        c.start(); settle()
+        val warning = c.state.value.migrationWarningFa
+        assertNotNull(warning)
+        assertTrue(warning!!.contains("پاک نشده"))
+        assertTrue(warning.contains("توکن"))
+        c.migrationDismiss(); settle()
+        assertNull(c.state.value.migrationWarningFa)
+    }
+
+    @Test fun syncNowShowsSuccessAndClearsMigration() = runBlocking {
+        val prefs = FakePrefs(SyncConfigState(
+            endpoint = "https://ckar.invalid/actions",
+            deviceName = "synthetic",
+        ))
+        val secrets = FakeSecrets().apply {
+            token = SecretRead.Present("fake-token")
+        }
+        val sync = FakeSync()
+        val platform = FakePlatform(legacy = true, legacyToken = true)
+        val c = controller(prefs = prefs, secrets = secrets, sync = sync,
+            platform = platform)
+        c.start(); settle()
+        // Start already pulled successfully: migration resolved and
+        // a visible success message with record count exists.
+        assertNull(c.state.value.migrationWarningFa)
+        assertTrue(prefs.config.migrationDone)
+        c.syncNow(); settle()
+        assertNotNull(sync.savedSyncAtMs)
+        assertNull(sync.savedSyncErrorFa)
+        assertTrue(
+            c.state.value.pairing.messageFa!!.contains("همگام شد")
+        )
+        assertNull(c.state.value.pairing.errorFa)
+        assertEquals(false, c.state.value.pairing.busy)
+    }
+
+    @Test fun syncNowShowsExactError() = runBlocking {
+        val prefs = FakePrefs(SyncConfigState(
+            endpoint = "https://ckar.invalid/actions",
+            deviceName = "synthetic",
+        ))
+        val secrets = FakeSecrets().apply {
+            token = SecretRead.Present("fake-token")
+        }
+        val sync = FakeSync().apply { pullFails = true }
+        val c = controller(prefs = prefs, secrets = secrets, sync = sync)
+        c.start(); settle()
+        c.syncNow(); settle()
+        assertTrue(
+            c.state.value.pairing.errorFa!!.contains("سرور جواب نداد")
+        )
+        assertEquals(false, c.state.value.pairing.busy)
+    }
+
+    @Test fun backupRestoreIdempotent() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.saveGlucose("120", emptyList(), null); settle()
+        c.unlockManager("1234"); settle() // restore requires manager PIN
+        // Export through effect capture is Activity-side; build the
+        // same file shape here and restore twice.
+        val json = ir.ckar.diabetesapp.data.migration.buildBackupJson(
+            exportedAtIso = "2026-01-01T00:00:00Z", settings = null,
+            entries = store.rows.map { it.toWireMap() },
+            customFoods = emptyList(), unknownFoods = emptyList(),
+            favorites = emptyList(), usualMeals = emptyList(),
+            educationRead = emptyList(),
+        )
+        c.onBackupFilePicked(json); settle()
+        assertEquals(1, store.rows.size) // duplicate skipped
+        val store2 = FakeStore()
+        val c2 = controller(store = store2)
+        c2.start(); settle()
+        c2.unlockManager("1234"); settle()
+        c2.onBackupFilePicked(json); settle()
+        assertEquals(1, store2.rows.size)
+        c2.onBackupFilePicked(json); settle()
+        assertEquals(1, store2.rows.size)
+    }
+
+    @Test fun pairedQueueAndSync() = runBlocking {
+        val store = FakeStore()
+        val prefs = FakePrefs(SyncConfigState(
+            endpoint = "https://server.invalid/actions",
+            deviceName = "test-phone", wasPaired = true,
+        ))
+        val secrets = FakeSecrets().apply {
+            token = SecretRead.Present("fake-token")
+        }
+        val sync = FakeSync()
+        val c = controller(
+            store = store, prefs = prefs, secrets = secrets, sync = sync,
+        )
+        c.start(); settle()
+        c.saveGlucose("130", emptyList(), null); settle()
+        assertTrue(sync.enqueued.any { it.first == "addEntry" })
+        assertTrue(sync.enqueued.none {
+            it.second.keys.any { k -> k == "pin" }
+        })
+    }
+
+    @Test fun analysisIsSuggestionOnly() = runBlocking {
+        val c = controller()
+        c.start(); settle()
+        c.requestAnalysis(); settle()
+        assertNotNull(c.state.value.analysis.resultFa)
+        assertTrue(
+            c.state.value.analysis.resultFa!!.contains("عوض نمی‌کند")
+        )
+    }
+
+    @Test fun logEditKeepsHistory() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.saveGlucose("200", emptyList(), null); settle()
+        val id = c.state.value.logEntries.first().id
+        c.editEntry(id)
+        c.saveLogEdit("180", "عدد اشتباه خوانده شد"); settle()
+        assertEquals(180.0, store.rows.last().payload["glucose"])
+        assertEquals(1, store.rows.last().history.size)
+    }
+
+    @Test fun customLabelFoodAndUnknownCarbs() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.startMeal(MealKind.SNACK)
+        c.addCustomFood("خوراکی آزمایشی", "30", "100", "50", false, false)
+        settle()
+        assertEquals(1, store.custom.size)
+        assertTrue(c.state.value.meal.selectedSummaryFa!!.contains("۱"))
+        c.mealContinue()
+        c.submitMealGlucose("116"); settle()
+        assertTrue(c.state.value.decision is DoseDecisionUi.Inject)
+        // Unknown total carbohydrate: never zero, dose engine asks.
+        val c2 = controller()
+        c2.start(); settle()
+        c2.startMeal(MealKind.SNACK)
+        c2.addCustomFood("بسته بدون کربوهیدرات", "", "", "", false, true)
+        c2.mealContinue()
+        c2.submitMealGlucose("116"); settle()
+        assertTrue(c2.state.value.decision is DoseDecisionUi.Ask)
+    }
+
+    @Test fun ketoneSymptomsRecorded() = runBlocking {
+        val store = FakeStore()
+        val c = controller(store = store)
+        c.start(); settle()
+        c.saveGlucose("280", listOf("تب دارد"), "small"); settle()
+        assertEquals("small", store.rows.last().payload["ketoneResult"])
+        assertEquals(true, store.rows.last().payload["sickDay"])
+    }
+}

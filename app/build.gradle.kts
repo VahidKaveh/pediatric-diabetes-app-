@@ -7,9 +7,9 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// Family install identity + signing live ONLY in an untracked local
+// Signing lives ONLY in an untracked local
 // properties file (keystore.properties, gitignored). Public source
-// builds with the neutral applicationId and no release signing.
+// builds with the CKAR applicationId and no release signing.
 val localProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -18,15 +18,15 @@ fun localProp(name: String): String? =
     localProps.getProperty(name)?.takeIf { it.isNotBlank() }
 
 android {
-    namespace = "ir.example.diabetesapp"
+    namespace = "ir.ckar.diabetesapp"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = localProp("applicationId") ?: "ir.example.diabetesapp"
+        applicationId = "ir.ckar.diabetesapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "2.0.0-native-test5"
+        versionCode = 36
+        versionName = "2.0.0-native-test6"
     }
 
     signingConfigs {

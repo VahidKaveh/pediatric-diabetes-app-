@@ -1,0 +1,392 @@
+package ir.ckar.diabetesapp.integration
+
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import ir.ckar.diabetesapp.MainActivity
+import ir.ckar.diabetesapp.data.AppDatabase
+import ir.ckar.diabetesapp.data.AppPrefs
+import ir.ckar.diabetesapp.data.CustomFoodEntity
+import ir.ckar.diabetesapp.data.EducationReadEntity
+import ir.ckar.diabetesapp.data.EntryEntity
+import ir.ckar.diabetesapp.data.FavoriteEntity
+import ir.ckar.diabetesapp.data.SecureStore
+import ir.ckar.diabetesapp.data.SettingsEntity
+import ir.ckar.diabetesapp.data.SettingsHistoryEntity
+import ir.ckar.diabetesapp.data.SyncRepository
+import ir.ckar.diabetesapp.data.UnknownFoodEntity
+import ir.ckar.diabetesapp.data.UsualMealEntity
+import ir.ckar.diabetesapp.data.migration.WebViewLegacyProbe
+import ir.ckar.diabetesapp.domain.isoOf
+import ir.ckar.diabetesapp.platform.AlarmScheduler
+import ir.ckar.diabetesapp.platform.NextStepWidget
+import ir.ckar.diabetesapp.platform.WidgetSnapshot
+import ir.ckar.diabetesapp.platform.NotificationChannels
+import ir.ckar.diabetesapp.platform.PlatformWorkers
+import ir.ckar.diabetesapp.platform.ScheduledAlarm
+import ir.ckar.diabetesapp.sync.ActionOutcome
+import ir.ckar.diabetesapp.sync.EnqueueResult
+import ir.ckar.diabetesapp.sync.Json
+import ir.ckar.diabetesapp.sync.MutationQueue
+import ir.ckar.diabetesapp.sync.PairOutcome
+import ir.ckar.diabetesapp.sync.SyncClient
+import ir.ckar.diabetesapp.sync.asList
+import ir.ckar.diabetesapp.sync.asObject
+import ir.ckar.diabetesapp.sync.num
+import ir.ckar.diabetesapp.sync.str
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/* Production ports over Room / DataStore / Keystore / SyncRepository /
+ * AlarmManager / WorkManager / widget. No endpoint, token or family
+ * name is baked in anywhere here. */
+
+class RoomLogStore(private val db: AppDatabase) : LogStore {
+    override suspend fun allEntries(): List<StoredEntry> =
+        withContext(Dispatchers.IO) { db.entries().all().map { it.toStored() } }
+
+    override suspend fun upsert(entry: StoredEntry): StoredEntry =
+        withContext(Dispatchers.IO) {
+            val dao = db.entries()
+            val existing = entry.clientMutationId
+                ?.let { dao.byClientMutationId(it) }
+                ?: entry.localId.takeIf { it > 0 }
+                    ?.let { id -> dao.all().firstOrNull { it.localId == id } }
+            val nowIso = isoOf(System.currentTimeMillis())
+            if (existing != null) {
+                val updated = entry.toEntity(existing.localId)
+                    .copy(createdAt = existing.createdAt, updatedAt = nowIso)
+                dao.update(updated)
+                updated.toStored()
+            } else {
+                val id = dao.insert(entry.toEntity(0)
+                    .copy(createdAt = nowIso, updatedAt = nowIso))
+                entry.copy(localId = id)
+            }
+        }
+
+    override suspend fun settings(): Pair<Map<String, Any?>?, String?> =
+        withContext(Dispatchers.IO) {
+            val row = db.settings().get()
+            Json.parseOrNull(row?.settingsJson).asObject() to
+                row?.settingsUpdatedAt
+        }
+
+    override suspend fun saveSettings(
+        settings: Map<String, Any?>, updatedAtIso: String?,
+        reasonFa: String, doctorConfirmed: Boolean,
+        before: Map<String, Any?>?,
+    ) = withContext(Dispatchers.IO) {
+        db.settings().put(SettingsEntity(
+            settingsJson = Json.stringify(settings),
+            settingsUpdatedAt = updatedAtIso,
+        ))
+        db.settings().insertHistory(SettingsHistoryEntity(
+            changedAt = isoOf(System.currentTimeMillis()),
+            actor = "manager", reason = reasonFa,
+            doctorConfirmed = doctorConfirmed,
+            beforeJson = Json.stringify(before ?: emptyMap<String, Any?>()),
+            afterJson = Json.stringify(settings),
+        ))
+        Unit
+    }
+
+    override suspend fun customFoods(): List<Map<String, Any?>> =
+        withContext(Dispatchers.IO) {
+            db.foods().customFoods().map {
+                mapOf<String, Any?>(
+                    "clientKey" to it.clientKey, "name" to it.name,
+                    "labelCarbsG" to it.labelCarbsG,
+                    "labelFatG" to it.labelFatG,
+                    "labelProteinG" to it.labelProteinG,
+                    "labelAmount" to it.labelAmount,
+                    "labelUnit" to it.labelUnit,
+                    "zeroConfirmed" to it.zeroConfirmed,
+                )
+            }
+        }
+
+    override suspend fun saveCustomFood(food: Map<String, Any?>) =
+        withContext(Dispatchers.IO) {
+            db.foods().putCustomFood(CustomFoodEntity(
+                clientKey = food.str("clientKey") ?: return@withContext,
+                name = food.str("name") ?: "",
+                labelCarbsG = food.num("labelCarbsG") ?: 0.0,
+                labelFatG = food.num("labelFatG"),
+                labelProteinG = food.num("labelProteinG"),
+                labelAmount = food.num("labelAmount") ?: 1.0,
+                labelUnit = food.str("labelUnit") ?: "gram",
+                zeroConfirmed = food["zeroConfirmed"] == true,
+            ))
+        }
+
+    override suspend fun unknownFoods(): List<Map<String, Any?>> =
+        withContext(Dispatchers.IO) {
+            db.foods().unknownFoods().map {
+                mapOf<String, Any?>(
+                    "clientKey" to it.clientKey, "name" to it.name,
+                    "eaten" to it.eaten, "unitFa" to it.unitFa,
+                )
+            }
+        }
+
+    override suspend fun favorites(): List<String> =
+        withContext(Dispatchers.IO) { db.foods().favorites() }
+
+    override suspend fun usualMeals(): List<Map<String, Any?>> =
+        withContext(Dispatchers.IO) {
+            db.foods().usualMeals().map {
+                mapOf<String, Any?>(
+                    "name" to it.name,
+                    "items" to Json.parseOrNull(it.itemsJson).asList(),
+                )
+            }
+        }
+
+    override suspend fun educationRead(): List<String> =
+        withContext(Dispatchers.IO) { db.foods().educationRead() }
+
+    override suspend fun importBackupRows(
+        entries: List<StoredEntry>,
+        customFoods: List<Map<String, Any?>>,
+        unknownFoods: List<Map<String, Any?>>,
+        favorites: List<String>,
+        usualMeals: List<Map<String, Any?>>,
+        educationRead: List<String>,
+    ) = withContext(Dispatchers.IO) {
+        val nowIso = isoOf(System.currentTimeMillis())
+        entries.forEach { e ->
+            val exists = e.clientMutationId
+                ?.let { db.entries().byClientMutationId(it) }
+            if (exists == null) {
+                db.entries().insert(e.toEntity(0)
+                    .copy(createdAt = nowIso, updatedAt = nowIso))
+            }
+        }
+        customFoods.forEach { m ->
+            val key = m.str("clientKey") ?: return@forEach
+            db.foods().putCustomFood(CustomFoodEntity(
+                clientKey = key, name = m.str("name") ?: "",
+                labelCarbsG = m.num("labelCarbsG") ?: 0.0,
+                labelFatG = m.num("labelFatG"),
+                labelProteinG = m.num("labelProteinG"),
+                labelAmount = m.num("labelAmount") ?: 1.0,
+                labelUnit = m.str("labelUnit") ?: "",
+                zeroConfirmed = m["zeroConfirmed"] == true,
+            ))
+        }
+        unknownFoods.forEach { m ->
+            val key = m.str("clientKey") ?: m.str("name") ?: return@forEach
+            db.foods().putUnknownFood(UnknownFoodEntity(
+                clientKey = key, name = m.str("name") ?: "",
+                eaten = m.num("eaten") ?: 0.0,
+                unitFa = m.str("unitFa") ?: "",
+            ))
+        }
+        favorites.forEach { db.foods().addFavorite(FavoriteEntity(it)) }
+        usualMeals.forEach { m ->
+            db.foods().insertUsualMeal(UsualMealEntity(
+                name = m.str("name") ?: "",
+                itemsJson = Json.stringify(m["items"] ?: emptyList<Any?>()),
+            ))
+        }
+        educationRead.forEach {
+            db.foods().markEducation(EducationReadEntity(it))
+        }
+        Unit
+    }
+
+    private fun EntryEntity.toStored() = StoredEntry(
+        localId = localId, serverId = serverId,
+        clientMutationId = clientMutationId, kind = kind, status = status,
+        occurredAtIso = occurredAt, occurredAtMs = occurredAtMs,
+        payload = Json.parseOrNull(payloadJson).asObject() ?: emptyMap(),
+        history = Json.parseOrNull(historyJson).asList()
+            ?.mapNotNull { it.asObject() } ?: emptyList(),
+        deletedAtIso = deletedAt, corrupt = corrupt,
+        syncState = syncState,
+    )
+
+    private fun StoredEntry.toEntity(id: Long) = EntryEntity(
+        localId = id, serverId = serverId,
+        clientMutationId = clientMutationId, kind = kind, status = status,
+        occurredAt = occurredAtIso, occurredAtMs = occurredAtMs,
+        payloadJson = Json.stringify(payload),
+        historyJson = Json.stringify(history),
+        deletedAt = deletedAtIso, corrupt = corrupt,
+        syncState = syncState,
+        createdAt = occurredAtIso, updatedAt = occurredAtIso,
+    )
+}
+
+class DataStorePrefs(private val prefs: AppPrefs) : PrefsStore {
+    override suspend fun syncConfig(): SyncConfigState {
+        val c = prefs.syncConfigNow()
+        return SyncConfigState(
+            endpoint = c.endpoint, alternateEndpoint = c.alternateEndpoint,
+            deviceName = c.deviceName, deviceId = c.deviceId,
+            wasPaired = c.wasPaired, lastSyncAtMs = c.lastSyncAtMs,
+            lastSyncErrorFa = c.lastSyncErrorFa,
+            migrationDone = c.migrationDone,
+        )
+    }
+    override suspend fun blob(key: String): String? = prefs.blob(key)
+    override suspend fun putBlob(key: String, value: String?) =
+        prefs.putBlob(key, value)
+    override suspend fun setMigrationDone() = prefs.setMigrationDone()
+}
+
+class KeystoreSecrets(private val secure: SecureStore) : SecretStore {
+    override fun readToken(): SecretRead = secure.readToken().toPort()
+    override fun readPinHash(): SecretRead = secure.readPinHash().toPort()
+    override fun writePinHash(hash: String?): Boolean =
+        secure.writePinHash(hash)
+    private fun SecureStore.ReadResult.toPort(): SecretRead = when (this) {
+        is SecureStore.ReadResult.Present -> SecretRead.Present(value)
+        SecureStore.ReadResult.Absent -> SecretRead.Absent
+        SecureStore.ReadResult.Unreadable -> SecretRead.Unreadable
+    }
+}
+
+class RepositorySyncPort(
+    private val repo: SyncRepository,
+) : SyncPort {
+    override suspend fun pair(
+        endpoint: String, alternate: String, code: String, deviceName: String,
+    ): PairOutcome = repo.pair(endpoint, alternate, code, deviceName)
+
+    override suspend fun disconnect() = repo.disconnect()
+
+    override suspend fun enqueue(
+        action: String, args: Map<String, Any?>,
+        localEntry: Map<String, Any?>?,
+    ): String? = withContext(Dispatchers.IO) {
+        when (val r = repo.queue.enqueue(action, args, localEntry)) {
+            is EnqueueResult.Queued -> r.mutation.clientMutationId
+            is EnqueueResult.AlreadyQueued -> r.mutation.clientMutationId
+            is EnqueueResult.IdMismatch -> null
+            EnqueueResult.RejectedPin -> null
+        }
+    }
+
+    override suspend fun flush(
+        includeFailed: Boolean,
+    ): MutationQueue.FlushReport? = repo.flushQueue(includeFailed)
+
+    override suspend fun queueCounts(): Pair<Int, Int> =
+        withContext(Dispatchers.IO) {
+            repo.queue.pending().size to repo.queue.failed().size
+        }
+
+    override suspend fun callRead(
+        action: String, args: Map<String, Any?>,
+    ): ActionOutcome? = repo.callReadAction(action, args)
+
+    override suspend fun callPinWrite(
+        action: String, args: Map<String, Any?>,
+    ): ActionOutcome? = repo.callReadAction(action, args)
+
+    override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) =
+        repo.saveSyncStatus(atMs, errorFa)
+
+    override suspend fun resolveUpdateIds(
+        serverIdsByMutation: Map<String, Any?>,
+    ): Int = withContext(Dispatchers.IO) {
+        repo.queue.resolveUpdateIds(serverIdsByMutation)
+    }
+}
+
+class AndroidPlatform(
+    private val context: Context,
+    private val secure: SecureStore,
+) : PlatformPort {
+    override fun scheduleAlarms(alarms: List<PlatformAlarm>) {
+        val now = System.currentTimeMillis()
+        val wanted = alarms.filter { it.atMs > now }
+            .associateBy { it.id }
+        // Cancel domain alarms that no longer exist (edit/delete moved
+        // them); keep test/confirm alarms managed elsewhere.
+        AlarmScheduler.scheduled(context)
+            .filter { it.id !in wanted && it.kind != "test" &&
+                it.id != "hypo-retest" }
+            .forEach { AlarmScheduler.cancel(context, it.id) }
+        wanted.values.forEach { a ->
+            AlarmScheduler.schedule(context, ScheduledAlarm(
+                id = a.id, kind = a.kind, triggerAtMillis = a.atMs,
+                titleFa = a.titleFa, bodyFa = a.bodyFa,
+                destination = a.destination,
+            ))
+        }
+    }
+
+    override fun cancelAlarm(id: String) = AlarmScheduler.cancel(context, id)
+
+    override fun updateWidget(snapshot: WidgetSnapshot) =
+        NextStepWidget.update(context, snapshot)
+
+    override fun enqueueSyncWork() = PlatformWorkers.enqueueSync(context)
+
+    override fun notifySync(titleFa: String, bodyFa: String) {
+        NotificationChannels.ensure(context)
+        val open = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(AlarmScheduler.EXTRA_DESTINATION, "ANALYSIS")
+        }
+        val pending = PendingIntent.getActivity(
+            context, titleFa.hashCode(), open,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(
+            context, NotificationChannels.SYNC,
+        )
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(titleFa).setContentText(bodyFa)
+            .setAutoCancel(true).setContentIntent(pending).build()
+        context.getSystemService(NotificationManager::class.java)
+            ?.notify(titleFa.hashCode(), notification)
+    }
+
+    override fun legacyWebViewPresent(): Boolean =
+        WebViewLegacyProbe.probe(
+            context,
+            secure.readToken() is SecureStore.ReadResult.Present,
+        ).webViewDataPresent
+
+    override fun legacyTokenPresent(): Boolean =
+        secure.readToken() is SecureStore.ReadResult.Present
+
+}
+
+/** Build the production controller. Alternate endpoint is read live
+ *  from DataStore cache filled by the controller's config load. */
+object AppFactory {
+    @Volatile private var controller: AppController? = null
+    @Volatile var alternateEndpointCache: String = ""
+
+    fun controller(
+        context: Context, scope: kotlinx.coroutines.CoroutineScope,
+    ): AppController = controller ?: synchronized(this) {
+        controller ?: run {
+            val app = context.applicationContext
+            val db = AppDatabase.get(app)
+            val prefs = AppPrefs(app)
+            val secure = SecureStore(app)
+            val client = SyncClient(
+                alternateEndpoint = { alternateEndpointCache },
+            )
+            val repo = SyncRepository(db, prefs, secure, client)
+            AppController(
+                scope = scope,
+                store = RoomLogStore(db),
+                prefs = DataStorePrefs(prefs),
+                secrets = KeystoreSecrets(secure),
+                sync = RepositorySyncPort(repo),
+                platform = AndroidPlatform(app, secure),
+            ).also { controller = it }
+        }
+    }
+}

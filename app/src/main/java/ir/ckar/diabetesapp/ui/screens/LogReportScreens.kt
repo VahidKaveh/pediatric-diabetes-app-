@@ -1,0 +1,172 @@
+package ir.ckar.diabetesapp.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import ir.ckar.diabetesapp.R
+import ir.ckar.diabetesapp.ui.LogEntryUi
+import ir.ckar.diabetesapp.ui.ReportUiState
+import ir.ckar.diabetesapp.ui.components.BigButton
+import ir.ckar.diabetesapp.ui.components.InfoCard
+import ir.ckar.diabetesapp.ui.components.Page
+import ir.ckar.diabetesapp.ui.components.ScreenTitle
+import ir.ckar.diabetesapp.ui.components.SecondaryButton
+import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
+
+/** Log book: read first; editing is a deliberate, reasoned action. */
+@Composable
+fun LogScreen(
+    entries: List<LogEntryUi>,
+    showDeleted: Boolean,
+    onToggleDeleted: (Boolean) -> Unit,
+    onEdit: (String) -> Unit,
+    onLoadMore: () -> Unit,
+    hasMore: Boolean,
+) {
+    Page {
+        ScreenTitle("دفتر ثبت")
+        if (entries.isEmpty()) {
+            InfoCard("دفتر هنوز خالی است؛ چیزی گم نشده.", Tone.PLAIN)
+        }
+        entries.forEach { entry ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(entry.titleFa, style = MaterialTheme.typography.titleMedium)
+                        Text(entry.timeFa, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(entry.detailFa, style = MaterialTheme.typography.bodyLarge)
+                    entry.statusFa?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (entry.editable) {
+                        OutlinedButton(onClick = { onEdit(entry.id) }, modifier = Modifier.heightIn(min = 52.dp)) {
+                            Text("اصلاح این ثبت")
+                        }
+                    }
+                }
+            }
+        }
+        if (hasMore) SecondaryButton("قدیمی‌ترها را نشان بده") { onLoadMore() }
+        SecondaryButton(if (showDeleted) "حذف‌شده‌ها را پنهان کن" else "نمایش حذف‌شده‌ها") { onToggleDeleted(!showDeleted) }
+    }
+}
+
+/**
+ * Safe edit: previous value stays in history; a reason is mandatory.
+ * The caller validates and performs the correction.
+ */
+@Composable
+fun LogEditScreen(
+    entryTitleFa: String,
+    currentValueFa: String,
+    errorFa: String?,
+    saving: Boolean,
+    onSave: (newValueText: String, reasonFa: String) -> Unit,
+    onBack: () -> Unit,
+) {
+    var value by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    "ذخیره اصلاح",
+                    enabled = value.isNotBlank() && reason.isNotBlank() && !saving,
+                    iconRes = R.drawable.ic_check_circle,
+                    modifier = Modifier.weight(1.6f),
+                ) { onSave(value, reason) }
+                SecondaryButton(
+                    "برگرد", iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
+        ScreenTitle("اصلاح ثبت", entryTitleFa)
+        InfoCard("مقدار قبلی در تاریخچه می‌ماند و پاک نمی‌شود. مقدار فعلی: $currentValueFa", Tone.PLAIN)
+        ir.ckar.diabetesapp.ui.components.BigNumberField(value, { value = it }, "مقدار درست", decimal = true, errorFa = errorFa)
+        androidx.compose.material3.OutlinedTextField(
+            value = reason, onValueChange = { reason = it },
+            label = { Text("دلیل اصلاح (لازم است)") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+        )
+    }
+}
+
+/** Doctor report: summary first, then one export decision at a time. */
+@Composable
+fun ReportScreen(
+    state: ReportUiState,
+    onRange: (String) -> Unit,
+    onSharePdf: () -> Unit,
+    onShareCsv: () -> Unit,
+    onSaveToFile: () -> Unit,
+) {
+    Page(
+        bottomBar = {
+            if (state.emptyFa == null) {
+                BigButton(
+                    "اشتراک‌گذاری PDF", enabled = !state.exporting,
+                    iconRes = R.drawable.ic_share,
+                ) { onSharePdf() }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SecondaryButton(
+                        "اشتراک‌گذاری CSV", enabled = !state.exporting,
+                        modifier = Modifier.weight(1f),
+                    ) { onShareCsv() }
+                    SecondaryButton(
+                        "ذخیره در فایل گوشی", enabled = !state.exporting,
+                        iconRes = R.drawable.ic_backup,
+                        modifier = Modifier.weight(1f),
+                    ) { onSaveToFile() }
+                }
+            }
+        },
+    ) {
+        ScreenTitle("گزارش پزشک", state.rangeLabelFa.ifBlank { null })
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("۷ روز", "۱۴ روز", "۳۰ روز").forEach { range ->
+                OutlinedButton(onClick = { onRange(range) }, modifier = Modifier.heightIn(min = 56.dp)) { Text(range) }
+            }
+        }
+        if (state.emptyFa != null) {
+            InfoCard(state.emptyFa, Tone.PLAIN)
+        } else {
+            state.summaryLinesFa.forEach { line -> InfoCard(line, Tone.PLAIN) }
+        }
+    }
+}
+
+@Preview(showBackground = true, locale = "fa")
+@Composable
+private fun LogPreview() {
+    DiabetesTheme {
+        LogScreen(
+            entries = listOf(LogEntryUi("1", "غذا و انسولین", "نمونه: میان‌وعده، ۱ واحد تزریق شد", "۱۶:۳۰", editable = true)),
+            showDeleted = false, onToggleDeleted = {}, onEdit = {}, onLoadMore = {}, hasMore = false,
+        )
+    }
+}

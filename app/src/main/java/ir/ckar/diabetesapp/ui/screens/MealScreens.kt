@@ -1,0 +1,467 @@
+package ir.ckar.diabetesapp.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import ir.ckar.diabetesapp.R
+import ir.ckar.diabetesapp.ui.DoseDecisionUi
+import ir.ckar.diabetesapp.ui.FoodUiItem
+import ir.ckar.diabetesapp.ui.GlucoseNeedUi
+import ir.ckar.diabetesapp.ui.MealKind
+import ir.ckar.diabetesapp.ui.MealUiState
+import ir.ckar.diabetesapp.ui.components.BigButton
+import ir.ckar.diabetesapp.ui.components.BigNumberField
+import ir.ckar.diabetesapp.ui.components.InfoCard
+import ir.ckar.diabetesapp.ui.components.Page
+import ir.ckar.diabetesapp.ui.components.ScreenTitle
+import ir.ckar.diabetesapp.ui.components.SecondaryButton
+import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.faNumber
+import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
+
+/**
+ * Step 1 — food first. The mother picks the food before any glucose
+ * question, so the app (not her) decides whether a fresh test is
+ * needed. Unknown carbohydrate is labelled, never shown as zero.
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun MealFoodScreen(
+    state: MealUiState,
+    onSearch: (String) -> Unit,
+    onCategory: (String?) -> Unit,
+    onQuantityChange: (foodId: String, quantity: Double) -> Unit,
+    onContinue: () -> Unit,
+    onBack: () -> Unit,
+    onAddCustomFood: (String, String, String, String, Boolean, Boolean) -> Unit =
+        { _, _, _, _, _, _ -> },
+    onContextChange: (Boolean, Boolean) -> Unit = { _, _ -> },
+) {
+    var query by remember { mutableStateOf("") }
+    var showCustom by remember { mutableStateOf(false) }
+    var customName by remember { mutableStateOf("") }
+    var customCarbs by remember { mutableStateOf("") }
+    var customAmount by remember { mutableStateOf("") }
+    var customEaten by remember { mutableStateOf("") }
+    var zeroConfirmed by remember { mutableStateOf(false) }
+    var recipeMode by remember { mutableStateOf(false) }
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    "ادامه", enabled = state.canContinue,
+                    iconRes = R.drawable.ic_food,
+                    modifier = Modifier.weight(1.6f),
+                ) { onContinue() }
+                SecondaryButton(
+                    "برگرد", iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
+        ScreenTitle(
+            if (state.meal == MealKind.SNACK) "میان‌وعده چه می‌خورد؟" else "${state.meal.labelFa} چه می‌خورد؟",
+            "اول خوراکی را انتخاب کن.",
+        )
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it; onSearch(it) },
+            label = { Text("جست‌وجوی خوراکی") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        )
+        if (state.categoriesFa.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilterChip(
+                    selected = state.selectedCategoryFa == null,
+                    onClick = { onCategory(null) },
+                    label = { Text("همه") },
+                    modifier = Modifier.heightIn(min = 52.dp),
+                )
+                state.categoriesFa.forEach { category ->
+                    FilterChip(
+                        selected = state.selectedCategoryFa == category,
+                        onClick = { onCategory(category) },
+                        label = { Text(category) },
+                        modifier = Modifier.heightIn(min = 52.dp),
+                    )
+                }
+            }
+        }
+        state.errorFa?.let { InfoCard(it, Tone.DANGER) }
+        if (state.foods.isEmpty()) {
+            InfoCard("خوراکی پیدا نشد. اسمش را ساده‌تر بنویس یا از دسته‌ها انتخاب کن.", Tone.PLAIN)
+        }
+        state.foods.forEach { food -> FoodRow(food, onQuantityChange) }
+        state.selectedSummaryFa?.let { InfoCard(it, Tone.ACCENT, titleFa = "انتخاب تو") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = state.illness,
+                onCheckedChange = { onContextChange(it, state.activity) })
+            Text("بیمار است یا تب دارد")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = state.activity,
+                onCheckedChange = { onContextChange(state.illness, it) })
+            Text("بازی یا فعالیت داشته")
+        }
+        if (!showCustom) {
+            SecondaryButton("خوراکی در فهرست نیست؛ از روی بسته اضافه کن") {
+                showCustom = true
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !recipeMode,
+                    onClick = { recipeMode = false },
+                    label = { Text("از روی بسته") },
+                    modifier = Modifier.heightIn(min = 52.dp))
+                FilterChip(selected = recipeMode,
+                    onClick = { recipeMode = true },
+                    label = { Text("غذای خانگی") },
+                    modifier = Modifier.heightIn(min = 52.dp))
+            }
+            InfoCard(
+                if (recipeMode)
+                    "کربوهیدرات همه مواد را جمع کن، وزن غذای پخته‌شده را بنویس و مقدار خوردن را مشخص کن."
+                else
+                    "فقط «کربوهیدرات کل» روی بسته مهم است، نه فقط قند. " +
+                    "اگر کربوهیدرات کل نوشته نشده، صفر حساب نمی‌شود.",
+                Tone.WARN,
+                titleFa = if (recipeMode) "غذای خانگی ترکیبی" else "خوراکی تازه از روی بسته",
+            )
+            OutlinedTextField(
+                value = customName, onValueChange = { customName = it },
+                label = { Text("اسم خوراکی") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+            )
+            BigNumberField(customCarbs, { customCarbs = it },
+                if (recipeMode) "کربوهیدرات همه مواد غذا (گرم)" else "کربوهیدرات کل روی بسته (گرم)", decimal = true)
+            BigNumberField(customAmount, { customAmount = it },
+                if (recipeMode) "وزن کل غذای پخته‌شده (گرم)" else "این عدد برای چند گرم است؟", decimal = true)
+            BigNumberField(customEaten, { customEaten = it },
+                "چند گرم می‌خورد؟", decimal = true)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = zeroConfirmed,
+                    onCheckedChange = { zeroConfirmed = it })
+                Text("روی بسته نوشته: کربوهیدرات کل ۰")
+            }
+            BigButton("این خوراکی را اضافه کن",
+                enabled = customName.isNotBlank()) {
+                onAddCustomFood(customName, customCarbs, customAmount,
+                    customEaten, zeroConfirmed, false)
+            }
+            SecondaryButton("کربوهیدرات کل روی بسته نوشته نشده") {
+                onAddCustomFood(customName, "", "", "", false, true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(food.nameFa, style = MaterialTheme.typography.titleMedium)
+            Text(
+                when {
+                    food.unknownCarbs -> "${food.portionFa} — کربوهیدرات نامشخص (صفر حساب نمی‌شود)"
+                    food.unitsFa != null -> "${food.portionFa} — ${food.unitsFa}"
+                    else -> food.portionFa
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = { onQuantityChange(food.id, (food.quantity - 0.5).coerceAtLeast(0.0)) },
+                    enabled = food.quantity > 0,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 72.dp)
+                        .semantics { contentDescription = "کم کن: ${food.nameFa}" },
+                ) { Text("−", style = MaterialTheme.typography.headlineMedium) }
+                Text(
+                    if (food.quantity == 0.0) "انتخاب نشده" else faNumber(food.quantity, if (food.quantity % 1.0 == 0.0) 0 else 1),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Button(
+                    onClick = { onQuantityChange(food.id, food.quantity + 0.5) },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 72.dp)
+                        .semantics { contentDescription = "زیاد کن: ${food.nameFa}" },
+                ) { Text("+", style = MaterialTheme.typography.headlineMedium) }
+            }
+            if (food.gramsPerReference != null && food.gramsPerReference > 0) {
+                var gramsText by remember(food.id, food.quantity) {
+                    mutableStateOf(
+                        if (food.quantity > 0)
+                            (food.quantity * food.gramsPerReference)
+                                .let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+                        else ""
+                    )
+                }
+                BigNumberField(
+                    gramsText,
+                    { raw ->
+                        gramsText = raw
+                        val grams = raw.toDoubleOrNull()
+                        if (grams != null && grams > 0) {
+                            onQuantityChange(
+                                food.id, grams / food.gramsPerReference)
+                        }
+                    },
+                    "با ترازو چند گرم شد؟ (اختیاری)",
+                    helperFa = "وزن واقعی دقیق‌تر است؛ برنامه خودش حساب می‌کند.",
+                    decimal = true,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Step 2 — exactly one glucose state. NeedsFresh shows an EMPTY field
+ * and no «use the old reading» button; FreshReady shows which reading
+ * is used; ZeroCarb never applies a stale reading to a calculation.
+ */
+@Composable
+fun MealGlucoseScreen(
+    need: GlucoseNeedUi,
+    errorFa: String?,
+    saving: Boolean,
+    onSubmitGlucose: (String) -> Unit,
+    onContinueWithoutGlucose: () -> Unit,
+    onWantFreshGlucose: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var glucose by remember { mutableStateOf("") }
+    Page(
+        bottomBar = {
+            when (need) {
+                is GlucoseNeedUi.NeedsFresh -> BigButton(
+                    "ادامه", enabled = glucose.isNotBlank() && !saving,
+                    iconRes = R.drawable.ic_droplet,
+                ) { onSubmitGlucose(glucose) }
+                is GlucoseNeedUi.FreshReady -> {
+                    BigButton(
+                        "ادامه", enabled = !saving,
+                        iconRes = R.drawable.ic_check_circle,
+                    ) { onContinueWithoutGlucose() }
+                    SecondaryButton("قند تازه می‌گیرم", iconRes = R.drawable.ic_droplet) {
+                        onWantFreshGlucose()
+                    }
+                }
+                is GlucoseNeedUi.ZeroCarb -> BigButton(
+                    "ادامه", enabled = !saving,
+                    iconRes = R.drawable.ic_check_circle,
+                ) {
+                    if (glucose.isBlank()) onContinueWithoutGlucose()
+                    else onSubmitGlucose(glucose)
+                }
+            }
+            SecondaryButton("برگرد به خوراکی", iconRes = R.drawable.ic_back) { onBack() }
+        },
+    ) {
+        ScreenTitle("قند")
+        when (need) {
+            is GlucoseNeedUi.NeedsFresh -> {
+                InfoCard(need.messageFa, Tone.WARN, titleFa = "قند تازه بگیر")
+                BigNumberField(glucose, { glucose = it }, "عدد قند تازه", errorFa = errorFa)
+            }
+            is GlucoseNeedUi.FreshReady -> {
+                InfoCard(need.messageFa, Tone.GOOD, titleFa = "قند تازه داریم")
+            }
+            is GlucoseNeedUi.ZeroCarb -> {
+                InfoCard(need.messageFa, Tone.GOOD, titleFa = "انسولین غذا نمی‌خواهد")
+                BigNumberField(glucose, { glucose = it }, "عدد قند الان (اگر گرفتی)", errorFa = errorFa)
+            }
+        }
+    }
+}
+
+/**
+ * Step 3 — the decision. One outcome, one action set:
+ * Inject -> زدم/نزدم. NoInject -> ثبت بدون انسولین (no inject button).
+ * Ask/Recheck -> no dose is shown as an instruction at all.
+ */
+@Composable
+fun DoseResultScreen(
+    decision: DoseDecisionUi,
+    saving: Boolean,
+    onInjected: (String, String) -> Unit,
+    onNotInjected: () -> Unit,
+    onSaveNoInsulin: () -> Unit,
+    onAskDone: () -> Unit,
+    onRecheck: () -> Unit,
+    onWarningsAck: (Boolean) -> Unit = {},
+) {
+    var ack by remember(decision) { mutableStateOf(false) }
+    var actual by remember(decision) { mutableStateOf("") }
+    var duplicateReason by remember(decision) { mutableStateOf("") }
+    val warnings = when (decision) {
+        is DoseDecisionUi.Inject -> decision.warningsFa
+        is DoseDecisionUi.NoInject -> decision.warningsFa
+        else -> emptyList()
+    }
+    val duplicate = when (decision) {
+        is DoseDecisionUi.Inject -> decision.duplicateWarning
+        is DoseDecisionUi.NoInject -> decision.duplicateWarning
+        else -> false
+    }
+    val canAct = warnings.isEmpty() || ack
+    Page(
+        bottomBar = {
+            when (decision) {
+                is DoseDecisionUi.Inject -> Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BigButton(
+                        "زدم", enabled = !saving && canAct && (!duplicate || duplicateReason.trim().length >= 2),
+                        iconRes = R.drawable.ic_check_circle,
+                        modifier = Modifier.weight(1.4f),
+                    ) { onInjected(actual, duplicateReason) }
+                    SecondaryButton(
+                        "نزدم", enabled = !saving && canAct,
+                        modifier = Modifier.weight(1f),
+                    ) { onNotInjected() }
+                }
+                is DoseDecisionUi.NoInject -> BigButton(
+                    "ثبت کن، انسولین نمی‌خواهد", enabled = !saving && canAct,
+                    iconRes = R.drawable.ic_check_circle,
+                ) { onSaveNoInsulin() }
+                is DoseDecisionUi.Ask -> BigButton(
+                    "پرسیدم، برگرد به خانه", iconRes = R.drawable.ic_home,
+                ) { onAskDone() }
+                is DoseDecisionUi.RecheckGlucose -> BigButton(
+                    "ثبت قند تازه", iconRes = R.drawable.ic_droplet,
+                ) { onRecheck() }
+            }
+        },
+    ) {
+        when (decision) {
+            is DoseDecisionUi.Inject -> {
+                InfoCard(decision.reasonFa, Tone.ACCENT, titleFa = "${decision.unitsFa} واحد بزن", alwaysExpanded = true)
+                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true) }
+            }
+            is DoseDecisionUi.NoInject -> {
+                InfoCard(decision.reasonFa, Tone.GOOD, titleFa = "نزن، لازم نیست", alwaysExpanded = true)
+                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true) }
+            }
+            is DoseDecisionUi.Ask -> {
+                InfoCard(decision.reasonFa, Tone.DANGER, titleFa = "از ${decision.askWhoFa} بپرس", alwaysExpanded = true)
+            }
+            is DoseDecisionUi.RecheckGlucose -> {
+                InfoCard(decision.reasonFa, Tone.WARN, titleFa = "اول قند را دوباره بگیر", alwaysExpanded = true)
+            }
+        }
+        if (warnings.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = ack, onCheckedChange = {
+                    ack = it; onWarningsAck(it)
+                })
+                Text("هشدارها را خواندم و مطمئنم")
+            }
+        }
+        if (decision is DoseDecisionUi.Inject) {
+            BigNumberField(actual, { actual = it },
+                "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
+        }
+        if (duplicate) {
+            InfoCard("انسولین سریع در بازه هشدار قبلاً زده شده است.",
+                Tone.DANGER, titleFa = "هشدار دوز تکراری", alwaysExpanded = true)
+            OutlinedTextField(
+                value = duplicateReason, onValueChange = { duplicateReason = it },
+                label = { Text("دلیل ادامه (لازم است)") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+            )
+        }
+    }
+}
+
+/** Pending confirmation (also reachable from Home / notification). */
+@Composable
+fun ConfirmPendingScreen(
+    detailFa: String,
+    saving: Boolean,
+    onInjected: (String, String) -> Unit,
+    onNotInjected: () -> Unit,
+    onStillNotYet: () -> Unit,
+) {
+    var actual by remember(detailFa) { mutableStateOf("") }
+    var duplicateReason by remember(detailFa) { mutableStateOf("") }
+    Page(
+        bottomBar = {
+            BigButton(
+                "زدم، ثبت کن", enabled = !saving,
+                iconRes = R.drawable.ic_check_circle,
+            ) { onInjected(actual, duplicateReason) }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SecondaryButton(
+                    "نزدم", enabled = !saving, modifier = Modifier.weight(1f),
+                ) { onNotInjected() }
+                SecondaryButton(
+                    "هنوز نزدم", iconRes = R.drawable.ic_clock,
+                    modifier = Modifier.weight(1f),
+                ) { onStillNotYet() }
+            }
+        },
+    ) {
+        ScreenTitle("انسولین را زدی؟")
+        InfoCard(detailFa, Tone.WARN, alwaysExpanded = true)
+        BigNumberField(actual, { actual = it },
+            "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
+        OutlinedTextField(
+            value = duplicateReason, onValueChange = { duplicateReason = it },
+            label = { Text("اگر انسولین قبلی نزدیک بوده، دلیل را بنویس") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        )
+    }
+}
+
+@Preview(showBackground = true, locale = "fa")
+@Composable
+private fun ResultPreview() {
+    DiabetesTheme {
+        DoseResultScreen(
+            decision = DoseDecisionUi.Inject("۱", "نمونه: برای این خوراکی ۱ واحد کافی است."),
+            saving = false, onInjected = { _, _ -> }, onNotInjected = {}, onSaveNoInsulin = {}, onAskDone = {}, onRecheck = {},
+        )
+    }
+}

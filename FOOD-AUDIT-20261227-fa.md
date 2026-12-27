@@ -128,7 +128,7 @@
 
 ## تست‌های طلایی
 
-در `app/src/test/java/ir/example/diabetesapp/domain/DomainGoldenTests.kt`
+در `app/src/test/java/ir/ckar/diabetesapp/domain/DomainGoldenTests.kt`
 موارد موجود (۲ بیسکویت کرم‌دار = ۱ واحد و ۱۵ گرم، اصلاحی قند ۳۰۰ با ضریب
 ۱٫۵ برابر ۲٫۲۵، گرد کردن ۵٫۲۵ به ۵) سر جایشان ماندند و موارد جاافتاده
 اضافه شدند:
@@ -155,9 +155,9 @@
 ## فایل‌های تغییرکرده
 
 - `app/src/main/assets/food-bank.json` — ۱۷ اصلاح، تاریخ بررسی و دو منبع.
-- `app/src/main/java/ir/example/diabetesapp/domain/FoodBankData.kt` —
+- `app/src/main/java/ir/ckar/diabetesapp/domain/FoodBankData.kt` —
   بازتولید با ژنراتور پروژه از همان JSON (همگام).
-- `app/src/test/java/ir/example/diabetesapp/domain/DomainGoldenTests.kt` —
+- `app/src/test/java/ir/ckar/diabetesapp/domain/DomainGoldenTests.kt` —
   تست‌های طلایی بالا.
 - همین گزارش: `FOOD-AUDIT-20261227-fa.md`.
 

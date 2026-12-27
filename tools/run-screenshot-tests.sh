@@ -8,8 +8,8 @@ cd "$(dirname "$0")/.."
 TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$HOME/workspace/tools/android-toolchain}"
 if [ ! -x "$TOOLCHAIN_DIR/jdk/bin/java" ]; then
   exec ./gradlew --no-daemon :app:testDebugUnitTest \
-    --tests "ir.example.diabetesapp.ScreenshotTest" \
-    --tests "ir.example.diabetesapp.ui.AccordionUiTest"
+    --tests "ir.ckar.diabetesapp.ScreenshotTest" \
+    --tests "ir.ckar.diabetesapp.ui.AccordionUiTest"
 fi
 ./build.sh :app:compileDebugUnitTestKotlin \
   :app:packageDebugUnitTestForUnitTest --console=plain
@@ -39,7 +39,17 @@ for root, _dirs, files in os.walk(cache):
 PY
 
 ROOT="$PWD"
-CP="$ROOT/app/build/intermediates/unit_test_config_directory/debugUnitTest/generateDebugUnitTestConfig/out"
+# AGP 8.5 no longer emits the old unit-test config directory in this
+# environment; generate the Robolectric properties explicitly so the
+# CKAR manifest/resources (not org.robolectric.default) are used.
+ROBO_CONFIG="$ROOT/app/build/robolectric-config"
+mkdir -p "$ROBO_CONFIG/com/android/tools"
+cat > "$ROBO_CONFIG/com/android/tools/test_config.properties" <<EOF
+android_merged_manifest=$ROOT/app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml
+android_resource_apk=$ROOT/app/build/intermediates/apk_for_local_test/debugUnitTest/packageDebugUnitTestForUnitTest/apk-for-local-test.ap_
+android_custom_package=ir.ckar.diabetesapp
+EOF
+CP="$ROBO_CONFIG"
 CP="$CP:$ROOT/app/build/tmp/kotlin-classes/debugUnitTest"
 CP="$CP:$ROOT/app/build/tmp/kotlin-classes/debug"
 CP="$CP:$ROOT/app/build/intermediates/javac/debug/classes"
@@ -97,8 +107,8 @@ mkdir -p app/build/screenshots
 cd app
 "$TOOLCHAIN_DIR/jdk/bin/java" "${JAVA_PROPS[@]}" -cp "$CP" \
   org.junit.runner.JUnitCore \
-  ir.example.diabetesapp.ui.AccordionUiTest \
-  ir.example.diabetesapp.ui.BottomBarInsetsTest \
-  ir.example.diabetesapp.ScreenshotTest
+  ir.ckar.diabetesapp.ui.AccordionUiTest \
+  ir.ckar.diabetesapp.ui.BottomBarInsetsTest \
+  ir.ckar.diabetesapp.ScreenshotTest
 echo "screenshots: app/build/screenshots"
 ls build/screenshots

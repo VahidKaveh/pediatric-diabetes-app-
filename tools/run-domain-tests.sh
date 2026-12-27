@@ -7,6 +7,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 KOTLINC="${KOTLINC:-kotlinc}"
 OUT="${TMPDIR:-/tmp}/diabetes-domain-tests.jar"
 "$KOTLINC" -nowarn -include-runtime -d "$OUT" \
-  "$ROOT"/app/src/main/java/ir/example/diabetesapp/domain/*.kt \
-  "$ROOT"/app/src/test/java/ir/example/diabetesapp/domain/DomainGoldenTests.kt
+  "$ROOT"/app/src/main/java/ir/ckar/diabetesapp/domain/*.kt \
+  "$ROOT"/app/src/test/java/ir/ckar/diabetesapp/domain/DomainGoldenTests.kt
 java -jar "$OUT"
