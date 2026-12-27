@@ -1,0 +1,369 @@
+package ir.example.diabetesapp.sync
+
+import java.security.MessageDigest
+import java.util.UUID
+
+/**
+ * Offline mutation queue: pure logic, storage and transport injected.
+ *
+ * Contract carried over from 1.8.21 (docs/SYNC-PROTOCOL-fa.md + App.tsx):
+ *  - Every write gets ONE clientMutationId before the first attempt; the
+ *    same id is reused on every resend, so the server's idempotency makes
+ *    a retry after a lost answer safe (no duplicate record).
+ *  - Writes carrying a manager PIN are NEVER queued and the PIN is never
+ *    persisted; they are online-only.
+ *  - A hard server refusal (business ok=false, or HTTP 4xx other than
+ *    401/403/408/429) parks the item in the failed inbox with the reason
+ *    and the rest of the queue continues. Network failure, auth, rate
+ *    limit and 5xx stop the flush: the next item would fail the same way.
+ *  - A meal that depends on a custom food whose save hard-failed is
+ *    parked with that root cause instead of being sent to be refused.
+ *  - Nothing is silently dropped: removal happens only on server accept
+ *    or an explicit manager delete.
+ *
+ * Improvement over 1.8.21: flush mutates the store per item (delete /
+ * update by id) instead of rewriting a whole-queue snapshot, so a write
+ * enqueued while a flush is awaiting the network can neither be lost nor
+ * resurrected by the flush.
+ */
+
+enum class MutationState { PENDING, FAILED }
+
+data class QueuedMutation(
+    val clientMutationId: String,
+    val action: String,
+    /** Args exactly as sent, including clientMutationId. Never contains a PIN. */
+    val args: Map<String, Any?>,
+    /** Optimistic local entry shown in the log while queued, if any. */
+    val localEntry: Map<String, Any?>? = null,
+    val state: MutationState = MutationState.PENDING,
+    val failedReasonFa: String? = null,
+    val failedAtMs: Long? = null,
+    val attempts: Int = 0,
+    val createdAtMs: Long = 0,
+    /** Monotonic enqueue order; flush order. */
+    val seq: Long = 0,
+)
+
+interface QueueStore {
+    fun all(): List<QueuedMutation>
+    fun byId(clientMutationId: String): QueuedMutation?
+    /** Insert; false if the id already exists (never overwrites). */
+    fun insert(m: QueuedMutation): Boolean
+    fun update(m: QueuedMutation)
+    fun delete(clientMutationId: String)
+    fun nextSeq(): Long
+}
+
+sealed interface TransportOutcome {
+    data class Accepted(val result: Map<String, Any?>) : TransportOutcome
+    /** Server answered ok=false with a business reason. Park + continue. */
+    data class Refused(val messageFa: String) : TransportOutcome
+    /** Server answered HTTP [status]. Classified by [classifyHttpStatus]. */
+    data class HttpError(val status: Int, val messageFa: String) : TransportOutcome
+    /** No answer arrived. Stop the flush, keep everything queued. */
+    data class NetworkError(val messageFa: String) : TransportOutcome
+    /** 2xx but unreadable shape. Park this item, continue with the rest. */
+    data class Unreadable(val messageFa: String) : TransportOutcome
+}
+
+fun interface MutationTransport {
+    suspend fun send(m: QueuedMutation): TransportOutcome
+}
+
+enum class FlushDisposition { PARK_AND_CONTINUE, STOP_FLUSH }
+
+/** 401/403/408/429 and 5xx stop; other 4xx park. Mirrors 1.8.21. */
+fun classifyHttpStatus(status: Int): FlushDisposition =
+    if (status in 400..499 && status !in setOf(401, 403, 408, 429)) {
+        FlushDisposition.PARK_AND_CONTINUE
+    } else {
+        FlushDisposition.STOP_FLUSH
+    }
+
+val PIN_ARG_KEYS = setOf("pin", "managerPin", "currentPin", "newPin")
+
+fun argsContainPin(args: Map<String, Any?>): Boolean =
+    args.any { (k, v) -> k in PIN_ARG_KEYS && v is String && v.isNotEmpty() }
+
+/** Strip PIN keys (legacy queued writes); returns cleaned copy. */
+fun stripPinArgs(args: Map<String, Any?>): Map<String, Any?> =
+    args.filterKeys { it !in PIN_ARG_KEYS }
+
+/**
+ * Stable fingerprint binding an idempotency key to its exact body
+ * (clientMutationId and PIN keys excluded), canonical JSON + SHA-256.
+ * Same key + different body is a mismatch, never "already done".
+ * Local use only; the server keeps its own binding.
+ */
+fun mutationBodyFingerprint(action: String, args: Map<String, Any?>): String {
+    val clean = args.filterKeys { it != "clientMutationId" && it !in PIN_ARG_KEYS }
+    val text = action + "\n" + Json.stringify(clean, canonical = true)
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(text.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { "%02x".format(it) }
+}
+
+fun newClientMutationId(): String = UUID.randomUUID().toString()
+
+sealed interface EnqueueResult {
+    data class Queued(val mutation: QueuedMutation) : EnqueueResult
+    /** Same id, same body: already queued, nothing duplicated. */
+    data class AlreadyQueued(val mutation: QueuedMutation) : EnqueueResult
+    /** Same id, different body/action: refused, original kept. */
+    data class IdMismatch(val existing: QueuedMutation) : EnqueueResult
+    /** PIN-carrying writes are online-only and are never queued. */
+    data object RejectedPin : EnqueueResult
+}
+
+class MutationQueue(
+    private val store: QueueStore,
+    private val idGen: () -> String = ::newClientMutationId,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+) {
+    fun pending(): List<QueuedMutation> =
+        store.all().filter { it.state == MutationState.PENDING }
+            .sortedBy { it.seq }
+
+    fun failed(): List<QueuedMutation> =
+        store.all().filter { it.state == MutationState.FAILED }
+            .sortedBy { it.seq }
+
+    fun all(): List<QueuedMutation> = store.all().sortedBy { it.seq }
+
+    /**
+     * Enqueue a write. If [args] already carries a clientMutationId it is
+     * kept verbatim (migration / retry path); otherwise one is generated
+     * and stamped into args + localEntry before any send attempt.
+     */
+    fun enqueue(
+        action: String,
+        args: Map<String, Any?>,
+        localEntry: Map<String, Any?>? = null,
+    ): EnqueueResult {
+        if (argsContainPin(args)) return EnqueueResult.RejectedPin
+        val existingId = args["clientMutationId"] as? String
+        val id = if (!existingId.isNullOrBlank()) existingId else idGen()
+        val stampedArgs = LinkedHashMap(args).apply { put("clientMutationId", id) }
+        val stampedEntry = localEntry?.let {
+            LinkedHashMap(it).apply { put("clientMutationId", id) }
+        }
+        store.byId(id)?.let { existing ->
+            return if (existing.action == action &&
+                mutationBodyFingerprint(existing.action, existing.args) ==
+                mutationBodyFingerprint(action, stampedArgs)
+            ) EnqueueResult.AlreadyQueued(existing)
+            else EnqueueResult.IdMismatch(existing)
+        }
+        val m = QueuedMutation(
+            clientMutationId = id, action = action, args = stampedArgs,
+            localEntry = stampedEntry, createdAtMs = clockMs(),
+            seq = store.nextSeq(),
+        )
+        return if (store.insert(m)) EnqueueResult.Queued(m)
+        else {
+            // Lost a race with a concurrent enqueue of the same id.
+            val existing = store.byId(id)
+            if (existing != null &&
+                mutationBodyFingerprint(existing.action, existing.args) ==
+                mutationBodyFingerprint(action, stampedArgs)
+            ) EnqueueResult.AlreadyQueued(existing)
+            else if (existing != null) EnqueueResult.IdMismatch(existing)
+            else EnqueueResult.Queued(m)
+        }
+    }
+
+    data class FlushReport(
+        val sent: Int,
+        val parked: Int,
+        val stoppedEarly: Boolean,
+        val stopReasonFa: String?,
+        val remainingPending: Int,
+    )
+
+    /**
+     * Send queued writes in enqueue order. FAILED items are skipped
+     * unless [includeFailed] (manager retry from the inbox), optionally
+     * restricted to [onlyFailedId]. A retried item keeps its original
+     * clientMutationId: if the first attempt actually reached the server,
+     * idempotency returns the original record instead of duplicating.
+     * Re-keying is a separate explicit manager decision ([rekeyFailed]).
+     */
+    suspend fun flush(
+        transport: MutationTransport,
+        includeFailed: Boolean = false,
+        onlyFailedId: String? = null,
+    ): FlushReport {
+        var sent = 0
+        var parked = 0
+        var stopReason: String? = null
+
+        // updateEntry queued behind its own addEntry has no numeric
+        // server id yet; rewrite it from the accepted addEntry result.
+        val acceptedEntryIds = HashMap<String, Any?>()
+        val failedCustomKeys = failed()
+            .filter { it.action == "addCustomFood" }
+            .mapNotNull { it.args["clientKey"] as? String }
+            .toMutableSet()
+
+        for (snapshot in all()) {
+            // Re-read: the item may have been deleted/re-keyed/retried
+            // while a previous send was awaiting the network.
+            val item = store.byId(snapshot.clientMutationId) ?: continue
+            if (item.state == MutationState.FAILED &&
+                (!includeFailed ||
+                    (onlyFailedId != null && item.clientMutationId != onlyFailedId))
+            ) continue
+
+            val itemToSend = if (item.action == "updateEntry" &&
+                item.args["id"] == null
+            ) {
+                val key = item.args["entryClientMutationId"] as? String
+                val serverId = key?.let { acceptedEntryIds[it] }
+                if (serverId != null) {
+                    item.copy(args = LinkedHashMap(item.args).apply {
+                        put("id", serverId)
+                    }).also { store.update(it) }
+                } else item
+            } else item
+            val blockedBy = dependentCustomFoodKey(itemToSend, failedCustomKeys)
+            if (blockedBy != null) {
+                park(
+                    item,
+                    "غذای برچسبی این وعده روی سرور ذخیره نشده؛ اول آن غذا را " +
+                        "در صندوق بررسی کن، بعد این وعده را دوباره بفرست.",
+                )
+                parked++
+                continue
+            }
+
+            when (val outcome = transport.send(itemToSend)) {
+                is TransportOutcome.Accepted -> {
+                    if (itemToSend.action == "addEntry") {
+                        outcome.result["id"]?.let {
+                            acceptedEntryIds[itemToSend.clientMutationId] = it
+                        }
+                    }
+                    store.delete(item.clientMutationId)
+                    sent++
+                }
+                is TransportOutcome.Refused -> {
+                    park(item, outcome.messageFa); parked++
+                    if (item.action == "addCustomFood") {
+                        (item.args["clientKey"] as? String)
+                            ?.let { failedCustomKeys.add(it) }
+                    }
+                }
+                is TransportOutcome.Unreadable -> {
+                    park(item, outcome.messageFa); parked++
+                }
+                is TransportOutcome.HttpError -> {
+                    if (classifyHttpStatus(outcome.status) ==
+                        FlushDisposition.PARK_AND_CONTINUE
+                    ) {
+                        park(item, outcome.messageFa); parked++
+                        if (item.action == "addCustomFood") {
+                            (item.args["clientKey"] as? String)
+                                ?.let { failedCustomKeys.add(it) }
+                        }
+                    } else {
+                        touchAttempt(item)
+                        stopReason = outcome.messageFa
+                        break
+                    }
+                }
+                is TransportOutcome.NetworkError -> {
+                    touchAttempt(item)
+                    stopReason = outcome.messageFa
+                    break
+                }
+            }
+        }
+        return FlushReport(
+            sent = sent, parked = parked,
+            stoppedEarly = stopReason != null, stopReasonFa = stopReason,
+            remainingPending = pending().size,
+        )
+    }
+
+    private fun dependentCustomFoodKey(
+        item: QueuedMutation,
+        failedCustomKeys: Set<String>,
+    ): String? {
+        if (item.action != "addEntry" || failedCustomKeys.isEmpty()) return null
+        val items = item.args.obj("payload")?.list("items") ?: return null
+        for (raw in items) {
+            val foodId = raw.asObject()?.str("foodId") ?: continue
+            if (foodId.startsWith("custom:") &&
+                foodId.removePrefix("custom:") in failedCustomKeys
+            ) return foodId
+        }
+        return null
+    }
+
+    private fun park(item: QueuedMutation, reasonFa: String) {
+        store.update(
+            item.copy(
+                state = MutationState.FAILED,
+                failedReasonFa = reasonFa,
+                failedAtMs = clockMs(),
+                attempts = item.attempts + 1,
+            ),
+        )
+    }
+
+    private fun touchAttempt(item: QueuedMutation) {
+        store.update(item.copy(attempts = item.attempts + 1))
+    }
+
+    /**
+     * Explicit manager decision: retry a failed item under a NEW
+     * clientMutationId. Only safe when the manager knows the original
+     * never reached the server (e.g. duplicate-guard refusal that was
+     * then corrected); otherwise the same-id retry is the safe path.
+     * Returns the re-keyed mutation, or null if not found / not failed.
+     */
+    fun rekeyFailed(clientMutationId: String): QueuedMutation? {
+        val item = store.byId(clientMutationId) ?: return null
+        if (item.state != MutationState.FAILED) return null
+        val newId = idGen()
+        val moved = item.copy(
+            clientMutationId = newId,
+            args = LinkedHashMap(item.args).apply {
+                put("clientMutationId", newId)
+            },
+            localEntry = item.localEntry?.let {
+                LinkedHashMap(it).apply { put("clientMutationId", newId) }
+            },
+            state = MutationState.PENDING,
+            failedReasonFa = null, failedAtMs = null,
+        )
+        store.delete(clientMutationId)
+        store.insert(moved)
+        return moved
+    }
+
+    /** Explicit manager delete from the inbox. Never called implicitly. */
+    fun delete(clientMutationId: String) = store.delete(clientMutationId)
+}
+
+/** In-memory store: tests and previews. Room store lives in data/. */
+class InMemoryQueueStore : QueueStore {
+    private val items = LinkedHashMap<String, QueuedMutation>()
+    private var seq = 0L
+    @Synchronized override fun all() = items.values.toList()
+    @Synchronized override fun byId(clientMutationId: String) = items[clientMutationId]
+    @Synchronized override fun insert(m: QueuedMutation): Boolean {
+        if (items.containsKey(m.clientMutationId)) return false
+        items[m.clientMutationId] = m
+        if (m.seq > seq) seq = m.seq
+        return true
+    }
+    @Synchronized override fun update(m: QueuedMutation) {
+        if (items.containsKey(m.clientMutationId)) items[m.clientMutationId] = m
+    }
+    @Synchronized override fun delete(clientMutationId: String) {
+        items.remove(clientMutationId)
+    }
+    @Synchronized override fun nextSeq(): Long = ++seq
+}

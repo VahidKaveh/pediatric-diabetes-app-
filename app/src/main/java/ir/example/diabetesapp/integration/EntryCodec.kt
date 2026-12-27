@@ -1,0 +1,157 @@
+package ir.example.diabetesapp.integration
+
+import ir.example.diabetesapp.domain.EntryItem
+import ir.example.diabetesapp.domain.EntryKind
+import ir.example.diabetesapp.domain.FatProteinSnapshot
+import ir.example.diabetesapp.domain.HypoReading
+import ir.example.diabetesapp.domain.LogEntry
+import ir.example.diabetesapp.domain.MealKey
+import ir.example.diabetesapp.domain.PredictionSnapshot
+import ir.example.diabetesapp.domain.SnackContext
+import ir.example.diabetesapp.domain.isoOf
+import ir.example.diabetesapp.domain.parseIsoMs
+import ir.example.diabetesapp.sync.asList
+import ir.example.diabetesapp.sync.asObject
+import ir.example.diabetesapp.sync.bool
+import ir.example.diabetesapp.sync.list
+import ir.example.diabetesapp.sync.num
+import ir.example.diabetesapp.sync.obj
+import ir.example.diabetesapp.sync.str
+
+/* StoredEntry <-> domain LogEntry. Unknown payload fields are kept in
+ * the stored map untouched; only known fields are read into the typed
+ * model. Unknown values stay null — never silently zero. */
+
+fun StoredEntry.toLogEntry(): LogEntry {
+    val p = payload
+    val items = p.list("items")?.mapNotNull { it.asObject() }?.map { m ->
+        EntryItem(
+            name = m.str("name") ?: "",
+            description = m.str("description") ?: "",
+            foodId = m.str("foodId"),
+            factor = m.num("factor") ?: 1.0,
+        )
+    } ?: emptyList()
+    val readings = p.list("readings")?.mapNotNull { it.asObject() }
+        ?.mapNotNull { m ->
+            val g = m.num("glucose") ?: return@mapNotNull null
+            val at = m.num("atMs")?.toLong()
+                ?: m.str("at")?.let { parseIsoMs(it) }
+                ?: return@mapNotNull null
+            HypoReading(g, at)
+        } ?: emptyList()
+    val ctx = p.obj("snackContext")
+    val fp = p.obj("fatProtein")
+    val pred = p.obj("prediction")
+    return LogEntry(
+        id = serverId?.toString() ?: clientMutationId ?: "local-$localId",
+        clientMutationId = clientMutationId,
+        kind = EntryKind.fromWire(kind),
+        status = status,
+        occurredAtMs = occurredAtMs,
+        deletedAtMs = deletedAtIso?.let { parseIsoMs(it) },
+        unverifiedImport = p.bool("unverifiedImport") == true || corrupt,
+        queueFailed = syncState == "FAILED",
+        meal = MealKey.fromWire(p.str("meal")),
+        label = p.str("label") ?: "",
+        glucose = p.num("glucose"),
+        glucoseMeasuredAtMs = p.num("glucoseMeasuredAtMs")?.toLong()
+            ?: p.str("glucoseMeasuredAt")?.let { parseIsoMs(it) },
+        glucoseContextOnly = p.bool("glucoseContextOnly") == true,
+        glucoseAgeMinutes = p.num("glucoseAgeMinutes"),
+        foodUnits = p.num("foodUnits"),
+        hasUnknownCarbs = p.bool("hasUnknownCarbs") == true,
+        items = items,
+        actualUnits = p.num("actualUnits"),
+        finalUnits = p.num("finalUnits"),
+        rawDose = p.num("rawDose"),
+        coefficient = p.num("coefficient"),
+        correction = p.num("correction"),
+        basalUnits = p.num("basalUnits") ?: p.num("units")
+            ?.takeIf { kind == "basal" },
+        snackContext = SnackContext(
+            activity = ctx?.bool("activity") == true,
+            illness = ctx?.bool("illness") == true,
+            fever = ctx?.bool("fever") == true,
+            highFatProtein = ctx?.bool("highFatProtein") == true,
+        ),
+        fatProtein = fp?.let {
+            FatProteinSnapshot(
+                high = it.bool("high") == true,
+                level = it.str("level") ?: "unknown",
+                knownFatG = it.num("knownFatG"),
+                knownProteinG = it.num("knownProteinG"),
+                unknownCount = it.num("unknownCount")?.toInt() ?: 0,
+                tipDoneCount = it.num("tipDoneCount")?.toInt() ?: 0,
+                tipCount = it.num("tipCount")?.toInt() ?: 0,
+                lateCheckMinutes = it.num("lateCheckMinutes")?.toInt(),
+            )
+        },
+        prediction = pred?.let {
+            PredictionSnapshot(
+                predictedEndGlucose = it.num("predictedEndGlucose"),
+                predictedLateGlucose = it.num("predictedLateGlucose"),
+            )
+        },
+        ketoneResult = p.str("ketoneResult"),
+        ketoneCheckedAtMs = p.num("ketoneCheckedAtMs")?.toLong()
+            ?: p.str("ketoneCheckedAt")?.let { parseIsoMs(it) },
+        sickDay = p.bool("sickDay") == true,
+        symptoms = p.list("symptoms")?.mapNotNull { it as? String }
+            ?: emptyList(),
+        readings = readings,
+        finalGlucose = p.num("finalGlucose"),
+        note = p.str("note") ?: p.str("text") ?: "",
+    )
+}
+
+/** Server/backup entry map: {kind,status,occurredAt,payload,...}. */
+fun StoredEntry.toWireMap(): Map<String, Any?> = linkedMapOf(
+    "kind" to kind,
+    "status" to status,
+    "occurredAt" to occurredAtIso,
+    "payload" to payload,
+    "clientMutationId" to clientMutationId,
+    "deletedAt" to deletedAtIso,
+)
+
+/** Parse a server/backup/legacy entry map into a stored row. */
+fun storedEntryFromWire(m: Map<String, Any?>): StoredEntry? {
+    val kind = m.str("kind") ?: return null
+    val occurredAt = m.str("occurredAt") ?: return null
+    val ms = parseIsoMs(occurredAt) ?: return null
+    val payload = m.obj("payload") ?: emptyMap()
+    val serverId = m.num("id")?.toLong()
+    return StoredEntry(
+        serverId = serverId,
+        clientMutationId = m.str("clientMutationId"),
+        kind = kind,
+        status = m.str("status") ?: "done",
+        occurredAtIso = occurredAt,
+        occurredAtMs = ms,
+        payload = payload,
+        history = m.list("history")?.mapNotNull { it.asObject() }
+            ?: emptyList(),
+        deletedAtIso = m.str("deletedAt"),
+        syncState = if (serverId != null) "SYNCED" else "LOCAL_ONLY",
+    )
+}
+
+fun newStoredEntry(
+    kind: String, status: String, atMs: Long,
+    payload: Map<String, Any?>, clientMutationId: String?,
+    syncState: String = "LOCAL_ONLY",
+): StoredEntry = StoredEntry(
+    clientMutationId = clientMutationId,
+    kind = kind, status = status,
+    occurredAtIso = isoOf(atMs), occurredAtMs = atMs,
+    payload = payload, syncState = syncState,
+)
+
+/** addEntry args exactly as queued/sent (clientMutationId stamped by queue). */
+fun addEntryArgs(e: StoredEntry): Map<String, Any?> = linkedMapOf(
+    "kind" to e.kind,
+    "status" to e.status,
+    "occurredAt" to e.occurredAtIso,
+    "payload" to e.payload,
+)

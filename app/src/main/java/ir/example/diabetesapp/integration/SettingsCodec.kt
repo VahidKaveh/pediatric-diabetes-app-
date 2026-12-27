@@ -1,0 +1,316 @@
+package ir.example.diabetesapp.integration
+
+import ir.example.diabetesapp.domain.AlarmSettings
+import ir.example.diabetesapp.domain.AlarmSlot
+import ir.example.diabetesapp.domain.DoctorDefaults
+import ir.example.diabetesapp.domain.DoseSettings
+import ir.example.diabetesapp.domain.FatProteinSettings
+import ir.example.diabetesapp.domain.LearningSettings
+import ir.example.diabetesapp.domain.ManagerSettings
+import ir.example.diabetesapp.domain.MealKey
+import ir.example.diabetesapp.domain.SnackRuleSettings
+import ir.example.diabetesapp.domain.StandardsSettings
+import ir.example.diabetesapp.domain.SuppliesLite
+import ir.example.diabetesapp.sync.bool
+import ir.example.diabetesapp.sync.num
+import ir.example.diabetesapp.sync.obj
+import ir.example.diabetesapp.sync.str
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+/* ManagerSettings <-> settings JSON map. The map is the shared server
+ * shape; unknown keys are preserved by the caller merging into the
+ * previous map. Missing values fall back to neutral placeholders;
+ * a real clinician order lives only in stored/server settings. */
+
+fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
+    if (m == null) return ManagerSettings()
+    val doseM = m.obj("dose") ?: m
+    val coeffM = doseM.obj("coefficients")
+    val fixed = m.num("fixedCoefficient") ?: doseM.num("coefficient")
+    val coefficients = MealKey.entries.associateWith { meal ->
+        coeffM?.num(meal.wire) ?: fixed ?: DoctorDefaults.COEFFICIENT
+    }
+    val snackM = doseM.obj("snackRule") ?: m.obj("snackRule")
+    val fpM = doseM.obj("fatProtein") ?: m.obj("fatProtein")
+    val alarmsM = m.obj("alarms")
+    fun slot(key: String, def: AlarmSlot): AlarmSlot {
+        val s = alarmsM?.obj(key) ?: return def
+        return AlarmSlot(
+            enabled = s.bool("enabled") ?: def.enabled,
+            time = s.str("time") ?: def.time,
+        )
+    }
+    val defAlarms = AlarmSettings()
+    val learnM = m.obj("learning")
+    val stdM = m.obj("standards")
+    val supM = m.obj("supplies")
+    return ManagerSettings(
+        childName = m.str("childName") ?: "",
+        childBirthdateJalali = m.str("childBirthdateJalali") ?: "",
+        askContactName = m.str("askContactName") ?: "",
+        childWeightKg = m.num("childWeightKg"),
+        hypoTreatmentFa = m.str("hypoTreatmentFa") ?: "",
+        doctorQuestionsFa = m.str("doctorQuestionsFa") ?: "",
+        dose = DoseSettings(
+            coefficients = coefficients,
+            correctionCoefficient = doseM.num("correctionCoefficient"),
+            threshold = doseM.num("threshold")
+                ?: doseM.num("correctionThreshold")
+                ?: DoctorDefaults.CORRECTION_THRESHOLD,
+            correctionDivisor = doseM.num("correctionDivisor")
+                ?: DoctorDefaults.CORRECTION_DIVISOR,
+            roundingStep = doseM.num("roundingStep")
+                ?: DoctorDefaults.ROUNDING_STEP,
+            exactThresholdUp = doseM.bool("exactThresholdUp") == true,
+            exactThresholdDoctorConfirmed =
+                doseM.bool("exactThresholdDoctorConfirmed") == true,
+            hypoThreshold = doseM.num("hypoThreshold")
+                ?: DoctorDefaults.HYPO_THRESHOLD,
+            ketoneThreshold = doseM.num("ketoneThreshold")
+                ?: DoctorDefaults.KETONE_THRESHOLD,
+            ketoneDoctorConfirmed =
+                doseM.bool("ketoneDoctorConfirmed") == true,
+            askContactName = doseM.str("askContactName")
+                ?: m.str("askContactName") ?: "",
+            duplicateHours = doseM.num("duplicateHours")
+                ?: DoctorDefaults.DUPLICATE_HOURS,
+            bedtimeTime = doseM.str("bedtimeTime")
+                ?: DoctorDefaults.BEDTIME_TIME,
+            basalUnits = doseM.num("basalUnits")
+                ?: DoctorDefaults.BASAL_UNITS,
+            basalTime = doseM.str("basalTime") ?: DoctorDefaults.BASAL_TIME,
+            snackRule = SnackRuleSettings(
+                enabled = snackM?.bool("enabled") ?: true,
+                doctorConfirmed = snackM?.bool("doctorConfirmed") == true,
+                maxFoodUnits = snackM?.num("maxFoodUnits") ?: 1.0,
+                glucoseMin = snackM?.num("glucoseMin") ?: 90.0,
+                glucoseMax = snackM?.num("glucoseMax") ?: 180.0,
+                minMinutesSinceRapid =
+                    snackM?.num("minMinutesSinceRapid") ?: 60.0,
+                insulinDurationHours =
+                    snackM?.num("insulinDurationHours") ?: 4.0,
+                mode = if (snackM?.str("mode") == "cover") {
+                    SnackRuleSettings.Mode.COVER
+                } else SnackRuleSettings.Mode.SUBTRACT,
+            ),
+            fatProtein = FatProteinSettings(
+                enabled = fpM?.bool("enabled") ?: true,
+                lateCheckEnabled = fpM?.bool("lateCheckEnabled") ?: true,
+                lateCheckMinutes = fpM?.num("lateCheckMinutes")?.toInt()
+                    ?: 210,
+                doseAdjustmentEnabled =
+                    fpM?.bool("doseAdjustmentEnabled") == true,
+                doctorConfirmed = fpM?.bool("doctorConfirmed") == true,
+                extraInsulinUnits = fpM?.num("extraInsulinUnits") ?: 0.0,
+            ),
+        ),
+        penStepBasal = m.num("penStepBasal") ?: 1.0,
+        useFixedCoefficient = m.bool("useFixedCoefficient") ?: true,
+        fixedCoefficient = fixed ?: DoctorDefaults.COEFFICIENT,
+        hypoMinutes = m.num("hypoMinutes")?.toInt()
+            ?: DoctorDefaults.HYPO_MINUTES,
+        twoHourMinutes = m.num("twoHourMinutes")?.toInt()
+            ?: DoctorDefaults.TWO_HOUR_MINUTES,
+        ketonePersistenceMinutes =
+            m.num("ketonePersistenceMinutes")?.toInt()
+                ?: DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
+        ketoneTestOnFirstHigh = m.bool("ketoneTestOnFirstHigh") == true,
+        nightCheckEnabled = m.bool("nightCheckEnabled") == true,
+        nightCheckTime = m.str("nightCheckTime")
+            ?: DoctorDefaults.NIGHT_CHECK_TIME,
+        remindNight = m.bool("remindNight") == true,
+        alarms = AlarmSettings(
+            sound = alarmsM?.bool("sound") ?: true,
+            vibrate = alarmsM?.bool("vibrate") ?: true,
+            repeatMinutes = alarmsM?.num("repeatMinutes")?.toInt() ?: 15,
+            fasting = slot("fasting", defAlarms.fasting),
+            beforeLunch = slot("beforeLunch", defAlarms.beforeLunch),
+            beforeSnack = slot("beforeSnack", defAlarms.beforeSnack),
+            beforeDinner = slot("beforeDinner", defAlarms.beforeDinner),
+            bedtime = slot("bedtime", defAlarms.bedtime),
+            night = slot("night", defAlarms.night),
+            basalEnabled = alarmsM?.bool("basalEnabled") ?: true,
+            twoHourAfterMealEnabled =
+                alarmsM?.bool("twoHourAfterMealEnabled") ?: true,
+            hypoRetestEnabled = alarmsM?.bool("hypoRetestEnabled") ?: true,
+        ),
+        learning = LearningSettings(
+            enabled = learnM?.bool("enabled") ?: true,
+            applyToDose = learnM?.bool("applyToDose") == true,
+            doctorConfirmed = learnM?.bool("doctorConfirmed") == true,
+            resetAtMs = learnM?.num("resetAtMs")?.toLong(),
+        ),
+        standards = StandardsSettings(
+            hypoThreshold = stdM?.num("hypoThreshold")
+                ?: DoctorDefaults.HYPO_THRESHOLD,
+            hypoMinutes = stdM?.num("hypoMinutes")?.toInt()
+                ?: DoctorDefaults.HYPO_MINUTES,
+            ketoneThreshold = stdM?.num("ketoneThreshold")
+                ?: DoctorDefaults.KETONE_THRESHOLD,
+            childWeightKg = stdM?.num("childWeightKg")
+                ?: m.num("childWeightKg"),
+            glucagonDoseFa = stdM?.str("glucagonDoseFa") ?: "",
+            glucagonExpiryDate = stdM?.str("glucagonExpiryDate")
+                ?: m.str("glucagonExpiryDate") ?: "",
+            sickDayPlanFa = stdM?.str("sickDayPlanFa") ?: "",
+            exercisePlanFa = stdM?.str("exercisePlanFa") ?: "",
+            bedtimePlanFa = stdM?.str("bedtimePlanFa") ?: "",
+        ),
+        supplies = SuppliesLite(
+            rapidPens = supM?.num("rapidPens") ?: 0.0,
+            basalPens = supM?.num("basalPens") ?: 0.0,
+            strips = supM?.num("strips") ?: 0.0,
+            needles = supM?.num("needles") ?: 0.0,
+            lowStrips = supM?.num("lowStrips") ?: 20.0,
+            lowNeedles = supM?.num("lowNeedles") ?: 20.0,
+            countedAt = supM?.str("countedAt") ?: "",
+        ),
+        glucagonExpiryDate = m.str("glucagonExpiryDate") ?: "",
+        suppliesPenOpenedDate = m.str("suppliesPenOpenedDate") ?: "",
+        suppliesPenExpiryDate = m.str("suppliesPenExpiryDate") ?: "",
+        suppliesStripExpiryDate = m.str("suppliesStripExpiryDate") ?: "",
+    )
+}
+
+/** Merge typed settings into the previous map (unknown keys survive). */
+fun settingsToMap(
+    s: ManagerSettings, previous: Map<String, Any?>?,
+): Map<String, Any?> {
+    val out = LinkedHashMap(previous ?: emptyMap())
+    val d = s.dose
+    out["childName"] = s.childName
+    out["childBirthdateJalali"] = s.childBirthdateJalali
+    out["askContactName"] = s.askContactName
+    out["childWeightKg"] = s.childWeightKg
+    out["hypoTreatmentFa"] = s.hypoTreatmentFa
+    out["doctorQuestionsFa"] = s.doctorQuestionsFa
+    out["penStepBasal"] = s.penStepBasal
+    out["useFixedCoefficient"] = s.useFixedCoefficient
+    out["fixedCoefficient"] = s.fixedCoefficient
+    out["hypoMinutes"] = s.hypoMinutes
+    out["twoHourMinutes"] = s.twoHourMinutes
+    out["ketonePersistenceMinutes"] = s.ketonePersistenceMinutes
+    out["ketoneTestOnFirstHigh"] = s.ketoneTestOnFirstHigh
+    out["nightCheckEnabled"] = s.nightCheckEnabled
+    out["nightCheckTime"] = s.nightCheckTime
+    out["remindNight"] = s.remindNight
+    out["glucagonExpiryDate"] = s.glucagonExpiryDate
+    out["suppliesPenOpenedDate"] = s.suppliesPenOpenedDate
+    out["suppliesPenExpiryDate"] = s.suppliesPenExpiryDate
+    out["suppliesStripExpiryDate"] = s.suppliesStripExpiryDate
+    val prevDose = (previous?.obj("dose") ?: emptyMap())
+    val dose = LinkedHashMap(prevDose)
+    dose["coefficients"] = MealKey.entries.associate {
+        it.wire to (d.coefficients[it] ?: s.fixedCoefficient)
+    }
+    dose["correctionCoefficient"] = d.correctionCoefficient
+    dose["threshold"] = d.threshold
+    dose["correctionThreshold"] = d.threshold
+    dose["correctionDivisor"] = d.correctionDivisor
+    dose["roundingStep"] = d.roundingStep
+    dose["exactThresholdUp"] = d.exactThresholdUp
+    dose["exactThresholdDoctorConfirmed"] = d.exactThresholdDoctorConfirmed
+    dose["hypoThreshold"] = d.hypoThreshold
+    dose["ketoneThreshold"] = d.ketoneThreshold
+    dose["ketoneDoctorConfirmed"] = d.ketoneDoctorConfirmed
+    dose["askContactName"] = d.askContactName
+    dose["duplicateHours"] = d.duplicateHours
+    dose["bedtimeTime"] = d.bedtimeTime
+    dose["basalUnits"] = d.basalUnits
+    dose["basalTime"] = d.basalTime
+    dose["snackRule"] = mapOf(
+        "enabled" to d.snackRule.enabled,
+        "doctorConfirmed" to d.snackRule.doctorConfirmed,
+        "maxFoodUnits" to d.snackRule.maxFoodUnits,
+        "glucoseMin" to d.snackRule.glucoseMin,
+        "glucoseMax" to d.snackRule.glucoseMax,
+        "minMinutesSinceRapid" to d.snackRule.minMinutesSinceRapid,
+        "insulinDurationHours" to d.snackRule.insulinDurationHours,
+        "mode" to if (d.snackRule.mode == SnackRuleSettings.Mode.COVER) {
+            "cover"
+        } else "subtract",
+    )
+    dose["fatProtein"] = mapOf(
+        "enabled" to d.fatProtein.enabled,
+        "lateCheckEnabled" to d.fatProtein.lateCheckEnabled,
+        "lateCheckMinutes" to d.fatProtein.lateCheckMinutes,
+        "doseAdjustmentEnabled" to d.fatProtein.doseAdjustmentEnabled,
+        "doctorConfirmed" to d.fatProtein.doctorConfirmed,
+        "extraInsulinUnits" to d.fatProtein.extraInsulinUnits,
+    )
+    out["dose"] = dose
+    fun slotMap(slot: AlarmSlot) =
+        mapOf("enabled" to slot.enabled, "time" to slot.time)
+    out["alarms"] = mapOf(
+        "sound" to s.alarms.sound, "vibrate" to s.alarms.vibrate,
+        "repeatMinutes" to s.alarms.repeatMinutes,
+        "fasting" to slotMap(s.alarms.fasting),
+        "beforeLunch" to slotMap(s.alarms.beforeLunch),
+        "beforeSnack" to slotMap(s.alarms.beforeSnack),
+        "beforeDinner" to slotMap(s.alarms.beforeDinner),
+        "bedtime" to slotMap(s.alarms.bedtime),
+        "night" to slotMap(s.alarms.night),
+        "basalEnabled" to s.alarms.basalEnabled,
+        "twoHourAfterMealEnabled" to s.alarms.twoHourAfterMealEnabled,
+        "hypoRetestEnabled" to s.alarms.hypoRetestEnabled,
+    )
+    out["learning"] = mapOf(
+        "enabled" to s.learning.enabled,
+        "applyToDose" to s.learning.applyToDose,
+        "doctorConfirmed" to s.learning.doctorConfirmed,
+        "resetAtMs" to s.learning.resetAtMs,
+    )
+    out["standards"] = mapOf(
+        "hypoThreshold" to s.standards.hypoThreshold,
+        "hypoMinutes" to s.standards.hypoMinutes,
+        "ketoneThreshold" to s.standards.ketoneThreshold,
+        "childWeightKg" to s.standards.childWeightKg,
+        "glucagonDoseFa" to s.standards.glucagonDoseFa,
+        "glucagonExpiryDate" to s.standards.glucagonExpiryDate,
+        "sickDayPlanFa" to s.standards.sickDayPlanFa,
+        "exercisePlanFa" to s.standards.exercisePlanFa,
+        "bedtimePlanFa" to s.standards.bedtimePlanFa,
+    )
+    out["supplies"] = mapOf(
+        "rapidPens" to s.supplies.rapidPens,
+        "basalPens" to s.supplies.basalPens,
+        "strips" to s.supplies.strips,
+        "needles" to s.supplies.needles,
+        "lowStrips" to s.supplies.lowStrips,
+        "lowNeedles" to s.supplies.lowNeedles,
+        "countedAt" to s.supplies.countedAt,
+    )
+    return out
+}
+
+/* Manager PIN: PBKDF2 hash only, stored via SecretStore (Keystore).
+ * The PIN itself is never persisted and never queued. */
+object PinHash {
+    private const val ITERATIONS = 60_000
+    fun hash(pin: String): String {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val dk = derive(pin, salt, ITERATIONS)
+        val enc = Base64.getEncoder()
+        return "pbkdf2:$ITERATIONS:${enc.encodeToString(salt)}:" +
+            enc.encodeToString(dk)
+    }
+    fun verify(pin: String, stored: String): Boolean {
+        val parts = stored.split(":")
+        if (parts.size != 4 || parts[0] != "pbkdf2") return false
+        val iter = parts[1].toIntOrNull() ?: return false
+        val dec = Base64.getDecoder()
+        val salt = runCatching { dec.decode(parts[2]) }.getOrNull()
+            ?: return false
+        val expected = runCatching { dec.decode(parts[3]) }.getOrNull()
+            ?: return false
+        return MessageDigest.isEqual(derive(pin, salt, iter), expected)
+    }
+    private fun derive(pin: String, salt: ByteArray, iter: Int): ByteArray =
+        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(PBEKeySpec(pin.toCharArray(), salt, iter, 256))
+            .encoded
+}
