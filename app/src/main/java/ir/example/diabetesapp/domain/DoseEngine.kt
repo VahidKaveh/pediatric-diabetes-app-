@@ -1,0 +1,382 @@
+package ir.example.diabetesapp.domain
+
+import kotlin.math.ceil
+import kotlin.math.max
+
+/* Unified dose engine: the one place meal/snack/correction/rounding/
+ * active-insulin decisions are computed (port of 1.8.21
+ * dose-engine.ts, behaviour identical).
+ *
+ * All child-specific numbers come from manager settings (doctor
+ * order), never from constants scattered in the UI. Public defaults
+ * are neutral placeholders (coefficient 1.0, basal 0 = not set); the
+ * manager-entered clinician order in stored/server settings governs. Fat/protein-heavy food only adds a recheck warning
+ * — never an automatic dose change — unless the manager explicitly
+ * enabled a doctor-confirmed extra. */
+
+data class DoseSettings(
+    val coefficients: Map<MealKey, Double> = MealKey.entries.associateWith {
+        DoctorDefaults.COEFFICIENT
+    },
+    val correctionCoefficient: Double? = null,
+    val threshold: Double = DoctorDefaults.CORRECTION_THRESHOLD,
+    val correctionDivisor: Double = DoctorDefaults.CORRECTION_DIVISOR,
+    val roundingStep: Double = DoctorDefaults.ROUNDING_STEP,
+    val exactThresholdUp: Boolean = false,
+    val exactThresholdDoctorConfirmed: Boolean = false,
+    val hypoThreshold: Double = DoctorDefaults.HYPO_THRESHOLD,
+    val ketoneThreshold: Double = DoctorDefaults.KETONE_THRESHOLD,
+    val ketoneDoctorConfirmed: Boolean = false,
+    val askContactName: String = "",
+    val duplicateHours: Double = DoctorDefaults.DUPLICATE_HOURS,
+    val bedtimeTime: String = DoctorDefaults.BEDTIME_TIME,
+    val basalUnits: Double = DoctorDefaults.BASAL_UNITS,
+    val basalTime: String = DoctorDefaults.BASAL_TIME,
+    val snackRule: SnackRuleSettings = SnackRuleSettings(),
+    val fatProtein: FatProteinSettings = FatProteinSettings(),
+)
+
+data class DoseContext(
+    val hasUnknownCarbs: Boolean = false,
+    val activity: Boolean = false,
+    val illness: Boolean = false,
+    val highFatProtein: Boolean = false,
+    val fatProteinHigh: Boolean = false,
+    val trend: Trend? = null,
+    /* Zero-unit snack reusing an older reading as context only: that
+       reading must not generate a correction dose. */
+    val glucoseContextOnly: Boolean = false,
+    val lastRapid: RapidDose? = null,
+    val recentRapids: List<RapidDose> = emptyList(),
+    val entryMs: Long,
+    val learning: LearningDoseInput? = null,
+    val nextMealUnlogged: Boolean = false,
+    val pendingInsulin: Boolean = false,
+    /* Carbs (g) of recent zero-dose carb snacks in the insulin window. */
+    val recentZeroDoseCarbG: Double = 0.0,
+)
+
+enum class DoseOutcome { HYPO, NO_SEPARATE, NORMAL, RECHECK, ASK }
+
+data class DoseResult(
+    val outcome: DoseOutcome,
+    val suggestedUnits: Double,
+    val formulaUnits: Double,
+    val learningSuggestion: LearningSuggestionDose?,
+    val normalFinalUnits: Double,
+    val foodInsulin: Double,
+    val correction: Double,
+    val fatProteinExtraUnits: Double,
+    val raw: Double,
+    val directionUp: Boolean,
+    val exactThreshold: Boolean,
+    val reasonFa: String,
+    val activeInsulin: Double?,
+    val minutesSinceRapid: Double?,
+    val duplicateWarning: Boolean,
+    val iobTrust: Double,
+    val ketoneAlert: Boolean,
+    val warningsFa: List<String>,
+)
+
+fun calculateDose(
+    glucose: Double,
+    foodUnits: Double,
+    meal: MealKey,
+    s: DoseSettings,
+    ctx: DoseContext,
+): DoseResult {
+    val coefficient = s.coefficients[meal] ?: Double.NaN
+    /* Every number that can reach the suggested dose is validated: a
+       corrupt setting becomes ASK, never a NaN/negative dose. */
+    if (!coefficient.isFinite() || coefficient <= 0 ||
+        !glucose.isFinite() || glucose < 0 ||
+        !foodUnits.isFinite() || foodUnits < 0 ||
+        (s.correctionCoefficient != null &&
+            (!s.correctionCoefficient.isFinite() ||
+                s.correctionCoefficient <= 0)) ||
+        !s.hypoThreshold.isFinite() || s.hypoThreshold <= 0 ||
+        !s.ketoneThreshold.isFinite() || s.ketoneThreshold <= 0 ||
+        !s.duplicateHours.isFinite() || s.duplicateHours < 0 ||
+        !s.roundingStep.isFinite() || s.roundingStep <= 0 ||
+        !s.correctionDivisor.isFinite() || s.correctionDivisor <= 0 ||
+        !s.threshold.isFinite() || s.threshold <= 0
+    ) {
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = 0.0, learningSuggestion = null,
+            normalFinalUnits = 0.0, foodInsulin = 0.0, correction = 0.0,
+            fatProteinExtraUnits = 0.0, raw = 0.0, directionUp = false,
+            exactThreshold = false,
+            reasonFa = "وعده یا ضریب غذا مشخص نیست؛ از تیم درمان بپرس.",
+            activeInsulin = null, minutesSinceRapid = null,
+            duplicateWarning = false, ketoneAlert = false,
+            warningsFa = listOf(
+                "وعده یا ضریب غذا مشخص نیست؛ این حساب قابل اعتماد نیست.",
+            ),
+            iobTrust = 1.0,
+        )
+    }
+    val corrCoeff = s.correctionCoefficient ?: coefficient
+    val foodInsulin = foodUnits * coefficient
+    val correction = when {
+        ctx.glucoseContextOnly -> 0.0
+        glucose > s.threshold ->
+            ((glucose - s.threshold) / s.correctionDivisor) * corrCoeff
+        else -> 0.0
+    }
+    val fatExtra = fatProteinExtraUnits(
+        ctx.fatProteinHigh || ctx.highFatProtein, s.fatProtein,
+    )
+    val step = s.roundingStep
+    /* Fat/protein extra is added AFTER formula rounding, in whole pen
+       steps, exempt from snack IOB subtraction. */
+    val fatExtraStep = if (fatExtra > 0) {
+        ceil(fatExtra / step - 1e-9) * step
+    } else 0.0
+    val raw = foodInsulin + correction
+    val exactThreshold = glucose == s.threshold
+    /* Exactly at the threshold the regimen rounds DOWN with no
+       correction; UP applies only when a doctor confirmed it. */
+    val directionUp = when {
+        ctx.glucoseContextOnly -> false
+        glucose > s.threshold -> true
+        glucose < s.threshold -> false
+        else -> s.exactThresholdDoctorConfirmed && s.exactThresholdUp
+    }
+    val normalFinalUnits = max(
+        0.0, roundLike(raw, step, directionUp),
+    ) + fatExtraStep
+
+    val warningsFa = mutableListOf<String>()
+    val ketoneAlert = glucose >= s.ketoneThreshold
+    if (ketoneAlert) {
+        warningsFa += "قند بالاست؛ اصلاحی طبق دستور پزشک و ۲ ساعت دیگر " +
+            "قند را دوباره بگیر. اگر آن وقت هم بالا بود یا بیمار/علامت‌دار " +
+            "بود، کتون تست می‌شود."
+    }
+    if (glucose > 400) {
+        warningsFa += "قند خیلی بزرگ است؛ یک صفر اضافه ننوشتی؟"
+    }
+    if (foodUnits > 10) {
+        warningsFa += "جمع غذا خیلی زیاد است؛ مقدارها درست است؟"
+    }
+    if (ctx.hasUnknownCarbs) {
+        warningsFa += "خوراکی نامشخص در حساب نیامده و صفر حساب نشده است؛ " +
+            "عکس برچسب را نگه دار و از تیم درمان بپرس."
+    }
+    if (ctx.highFatProtein || ctx.fatProteinHigh) {
+        warningsFa += "این غذا چربی/پروتئین زیادی دارد؛ قند ممکن است " +
+            "دیرتر و طولانی‌تر بالا برود."
+    }
+    if (fatExtraStep > 0) {
+        warningsFa += "برای اثر دیررس، طبق تنظیم صریح مدیر/دکتر " +
+            "${faNum(fatExtraStep)} واحد انسولین اضافه جدا از حساب غذا آمده است."
+    }
+    if (ctx.recentZeroDoseCarbG >= 15 && foodUnits > 0) {
+        warningsFa += "در چند ساعت گذشته میان‌وعده‌های کربوهیدراتی بدون " +
+            "انسولین جدا ثبت شده و جمعشان به حدود یک واحد غذا رسیده " +
+            "است؛ این بار را با دقت حساب کن و اگر تکرار می‌شود از تیم " +
+            "درمان بپرس."
+    }
+    if (ctx.pendingInsulin) {
+        warningsFa += "یک انسولین ثبت شده ولی هنوز معلوم نیست زده شده یا " +
+            "نه؛ اول همان را روشن کن."
+    }
+    if (exactThreshold && !s.exactThresholdDoctorConfirmed) {
+        warningsFa += "قند دقیقاً روی مرز است و رفتار مرز هنوز از دکتر " +
+            "پرسیده نشده است."
+    }
+
+    val minutesSinceRapid = ctx.lastRapid?.let {
+        (ctx.entryMs - it.atMs) / 60000.0
+    }
+
+    if (glucose < s.hypoThreshold) {
+        return DoseResult(
+            outcome = DoseOutcome.HYPO, suggestedUnits = 0.0,
+            formulaUnits = normalFinalUnits, learningSuggestion = null,
+            normalFinalUnits = normalFinalUnits,
+            foodInsulin = foodInsulin, correction = correction,
+            fatProteinExtraUnits = fatExtraStep, raw = raw,
+            directionUp = directionUp, exactThreshold = exactThreshold,
+            reasonFa = "قند زیر حد افت است؛ اول حالت افت قند.",
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = false, ketoneAlert = ketoneAlert,
+            warningsFa = warningsFa, iobTrust = 1.0,
+        )
+    }
+
+    if (ctx.glucoseContextOnly && foodUnits > 0) {
+        /* Context-only is defined for a zero-unit snack. With food
+           present that stale value must not drive a dose. */
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = 0.0, learningSuggestion = null,
+            normalFinalUnits = 0.0, foodInsulin = foodInsulin,
+            correction = 0.0, fatProteinExtraUnits = 0.0, raw = raw,
+            directionUp = directionUp, exactThreshold = exactThreshold,
+            reasonFa = "قند این حساب تازه نیست و خوراکی واحد دارد؛ اول " +
+                "قند تازه بگیر، بعد تصمیم بگیر.",
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = false, ketoneAlert = false,
+            warningsFa = warningsFa.filter { !it.startsWith("قند بالاست") },
+            iobTrust = 1.0,
+        )
+    }
+
+    if (meal != MealKey.SNACK) {
+        val recentMinutes = ctx.recentRapids
+            .filter { it.units > 0 }
+            .map { (ctx.entryMs - it.atMs) / 60000.0 }
+            .filter { it.isFinite() }
+        val anyActiveRapid = recentMinutes.any {
+            it >= 0 && it < s.snackRule.insulinDurationHours * 60
+        } || (minutesSinceRapid != null && minutesSinceRapid >= 0 &&
+            minutesSinceRapid < s.snackRule.insulinDurationHours * 60)
+        if (anyActiveRapid) {
+            warningsFa += "هنوز از انسولین سریع قبلی اثر مانده است؛ دوز " +
+                "وعده طبق دستور پزشک است و اپ خودش کم نمی‌کند. اگر این " +
+                "وعده زودتر از معمول است از تیم درمان بپرس."
+        }
+        /* A rapid stamped AFTER this entry is not a prior dose. */
+        val pastMinutes = (listOfNotNull(minutesSinceRapid) + recentMinutes)
+            .filter { it >= 0 }
+        val nearestRapidMinutes = pastMinutes.minOrNull()
+        val duplicateWarning = normalFinalUnits > 0 &&
+            nearestRapidMinutes != null &&
+            nearestRapidMinutes < s.duplicateHours * 60
+        return DoseResult(
+            outcome = if (normalFinalUnits == 0.0) {
+                DoseOutcome.NO_SEPARATE
+            } else DoseOutcome.NORMAL,
+            suggestedUnits = normalFinalUnits,
+            formulaUnits = normalFinalUnits, learningSuggestion = null,
+            normalFinalUnits = normalFinalUnits,
+            foodInsulin = foodInsulin, correction = correction,
+            fatProteinExtraUnits = fatExtraStep, raw = raw,
+            directionUp = directionUp, exactThreshold = exactThreshold,
+            reasonFa = if (normalFinalUnits == 0.0) {
+                if (raw > 0) {
+                    "حساب خام کمتر از یک واحد شد و با قلم واحدی صفر " +
+                        "می‌شود؛ حدود ${faNum(foodUnits * 15)} گرم " +
+                        "کربوهیدرات این وعده پوشش انسولین جدا نمی‌گیرد."
+                } else {
+                    "حساب دستور پزشک صفر شد؛ انسولین لازم نیست."
+                }
+            } else {
+                "بر اساس دستور پزشک و مقدار غذا حساب شد."
+            },
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = duplicateWarning,
+            ketoneAlert = ketoneAlert, warningsFa = warningsFa,
+            iobTrust = 1.0,
+        )
+    }
+
+    if (ctx.glucoseContextOnly && foodUnits == 0.0 &&
+        !ctx.hasUnknownCarbs && !ctx.illness
+    ) {
+        if (fatExtraStep > 0) {
+            return DoseResult(
+                outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+                formulaUnits = fatExtraStep, learningSuggestion = null,
+                normalFinalUnits = fatExtraStep,
+                foodInsulin = foodInsulin, correction = correction,
+                fatProteinExtraUnits = fatExtraStep, raw = raw,
+                directionUp = directionUp,
+                exactThreshold = exactThreshold,
+                reasonFa = "برای این خوراکی پرچرب/پرپروتئین انسولین اضافه " +
+                    "طبق تنظیم دکتر هست، ولی قند تازه نداریم؛ اول قند " +
+                    "تازه بگیر، بعد تصمیم بگیر.",
+                activeInsulin = null,
+                minutesSinceRapid = minutesSinceRapid,
+                duplicateWarning = false, ketoneAlert = ketoneAlert,
+                warningsFa = warningsFa, iobTrust = 1.0,
+            )
+        }
+        return DoseResult(
+            outcome = DoseOutcome.NO_SEPARATE, suggestedUnits = 0.0,
+            formulaUnits = 0.0, learningSuggestion = null,
+            normalFinalUnits = 0.0, foodInsulin = foodInsulin,
+            correction = correction,
+            fatProteinExtraUnits = fatExtraStep, raw = raw,
+            directionUp = directionUp, exactThreshold = exactThreshold,
+            reasonFa = if (glucose >= s.ketoneThreshold) {
+                "خوراکی بدون واحد است، ولی قند قبلی بالا بوده است؛ قند " +
+                    "تازه بگیر تا اصلاحی و کتون روشن شود."
+            } else {
+                "خوراکی بدون واحد است و قند قبلی فقط برای اطلاع است؛ " +
+                    "انسولین جدا نمی‌خواهد و تست تازه لازم نیست."
+            },
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = false, ketoneAlert = ketoneAlert,
+            warningsFa = warningsFa, iobTrust = 1.0,
+        )
+    }
+
+    val advice = snackAdvice(
+        SnackAdviceInput(
+            glucose = glucose, foodUnits = foodUnits, rawDose = raw,
+            normalFinalUnits = normalFinalUnits - fatExtraStep,
+            roundingStep = step, directionUp = directionUp,
+            hasUnknownCarbs = ctx.hasUnknownCarbs,
+            hypoThreshold = s.hypoThreshold,
+            correctionThreshold = s.threshold,
+            lastRapid = ctx.lastRapid, recentRapids = ctx.recentRapids,
+            entryMs = ctx.entryMs, rule = s.snackRule,
+            askContactName = s.askContactName,
+            nextMealWithin2h = nextMealWithin2h(ctx.entryMs),
+            activity = ctx.activity, illness = ctx.illness,
+            trend = ctx.trend, learning = ctx.learning,
+            nextMealUnlogged = ctx.nextMealUnlogged,
+            pendingInsulin = ctx.pendingInsulin,
+        ),
+    )
+    /* Doctor-confirmed fat/protein extra rides on top of the snack
+       decision; ask/recheck never carry an actionable dose. */
+    var suggested = advice.suggestedUnits
+    var outcome = when (advice.outcome) {
+        SnackOutcome.NO_SEPARATE -> DoseOutcome.NO_SEPARATE
+        SnackOutcome.NORMAL -> DoseOutcome.NORMAL
+        SnackOutcome.RECHECK -> DoseOutcome.RECHECK
+        SnackOutcome.ASK -> DoseOutcome.ASK
+    }
+    if (fatExtraStep > 0 &&
+        (outcome == DoseOutcome.NORMAL || outcome == DoseOutcome.NO_SEPARATE)
+    ) {
+        suggested += fatExtraStep
+        if (outcome == DoseOutcome.NO_SEPARATE) outcome = DoseOutcome.NORMAL
+    }
+    val duplicateWarning = suggested > 0 &&
+        advice.minutesSinceRapid != null &&
+        advice.minutesSinceRapid >= 0 &&
+        advice.minutesSinceRapid < s.duplicateHours * 60
+    return DoseResult(
+        outcome = outcome, suggestedUnits = suggested,
+        formulaUnits = advice.formulaUnits + fatExtraStep,
+        learningSuggestion = advice.learningSuggestion,
+        normalFinalUnits = normalFinalUnits,
+        foodInsulin = foodInsulin, correction = correction,
+        fatProteinExtraUnits = fatExtraStep, raw = raw,
+        directionUp = directionUp, exactThreshold = exactThreshold,
+        reasonFa = advice.reasonFa,
+        activeInsulin = advice.activeInsulin,
+        minutesSinceRapid = advice.minutesSinceRapid,
+        duplicateWarning = duplicateWarning, ketoneAlert = ketoneAlert,
+        warningsFa = warningsFa, iobTrust = advice.iobTrust,
+    )
+}
+
+/** Label food: total carbohydrate grams for a stated amount, scaled to
+ *  what was eaten. 15 g carbohydrate = 1 food unit. Unknown
+ *  carbohydrate is handled by callers as unknown, never zero. */
+fun labelFoodUnits(
+    labelCarbsG: Double, labelAmount: Double, eatenAmount: Double,
+): Double? {
+    if (!labelCarbsG.isFinite() || !labelAmount.isFinite() ||
+        !eatenAmount.isFinite() || labelAmount <= 0 ||
+        labelCarbsG < 0 || eatenAmount < 0
+    ) return null
+    return (labelCarbsG / 15) * (eatenAmount / labelAmount)
+}

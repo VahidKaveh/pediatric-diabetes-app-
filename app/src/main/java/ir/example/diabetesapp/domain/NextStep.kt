@@ -1,0 +1,256 @@
+package ir.example.diabetesapp.domain
+
+import kotlin.math.abs
+
+/* Home «قدم بعدی» decision + bedtime-check decision (port of 1.8.21
+ * next-step.ts / bedtime-check.ts).
+ *
+ * One clear next stage only, derived from what is already logged —
+ * never from the clock alone. A meal registered today is done; its
+ * start card never shows again that day. Due-now items are all shown;
+ * a future stage is never stacked under them. Hypo / pending-insulin
+ * confirmation are rendered by their own urgent cards; the caller
+ * hides this card then. All times are Tehran wall time. */
+
+data class NextStepInput(
+    val nowMs: Long,
+    val entries: List<LogEntry>,
+    val basalTime: String,
+    val bedtimeTime: String,
+    val twoHourMinutes: Int,
+    val nightCheckEnabled: Boolean,
+    val nightCheckTime: String = DoctorDefaults.NIGHT_CHECK_TIME,
+    val remindBasal: Boolean = true,
+    val remindTwoHour: Boolean = true,
+    val remindBedtime: Boolean = true,
+    val remindNight: Boolean = false,
+    val remindBeforeMeal: Boolean = true,
+    /* Earliest future alarm, already excluding a done basal. */
+    val nextAlarm: TimedAlarm? = null,
+)
+
+enum class DueKind { BASAL, NIGHT, TWO_HOUR, BEDTIME }
+
+data class NextStepDecision(
+    val due: List<DueKind>,
+    val mealStart: MealKey?,
+    val futureTitleFa: String?,
+    val futureAtMs: Long?,
+    val futureTomorrow: Boolean,
+)
+
+/** Tehran windows in which a meal start card may show. */
+private val MEAL_WINDOWS = listOf(
+    Triple(MealKey.BREAKFAST, 6 * 60 + 30, 10 * 60 + 30),
+    Triple(MealKey.LUNCH, 12 * 60, 15 * 60),
+    Triple(MealKey.SNACK, 16 * 60, 18 * 60 + 30),
+    Triple(MealKey.DINNER, 18 * 60 + 30, 23 * 60),
+)
+
+fun decideNextStep(input: NextStepInput): NextStepDecision {
+    val nowMs = input.nowMs
+    val entries = input.entries
+    val nowMin = tehranMinutesOfDay(nowMs)
+    val today = tehranDayKey(nowMs)
+    fun minutesOf(e: LogEntry) = tehranMinutesOfDay(e.occurredAtMs)
+    fun dayOf(e: LogEntry) = tehranDayKey(e.occurredAtMs)
+    val basalMin = timeToMinutes(input.basalTime) ?: 0
+
+    /* Only a DONE basal clears the due card. */
+    val basalToday = entries.any {
+        it.kind == EntryKind.BASAL && it.trusted && it.status == "done" &&
+            dayOf(it) == today && minutesOf(it) >= basalMin - 240
+    }
+    val basalDue = input.remindBasal && !basalToday && nowMin >= basalMin
+
+    val readings = entries
+        .filter {
+            (it.kind == EntryKind.GLUCOSE || it.kind == EntryKind.MEAL) &&
+                it.trusted && !it.isContextOnly && it.glucose != null
+        }
+        .map { it.occurredAtMs to (it.occurredAtMs.toString() + it.kind.wire) }
+    val twoHourDue = input.remindTwoHour && entries.any { e ->
+        if (e.kind != EntryKind.MEAL || !e.trusted) return@any false
+        if (e.status !in listOf("injected", "no_insulin",
+                "not_injected")) return@any false
+        if (e.status != "injected" && !((e.foodUnits ?: 0.0) > 0)) {
+            return@any false
+        }
+        val dueMs = e.occurredAtMs + input.twoHourMinutes * 60000L
+        if (nowMs < dueMs - 20 * 60000) return@any false
+        if (nowMs > dueMs + 240 * 60000) return@any false
+        /* A future-stamped reading cannot cover the check. */
+        readings.none { (ms, key) ->
+            key != e.occurredAtMs.toString() + e.kind.wire &&
+                ms >= dueMs - 30 * 60000 && ms <= nowMs + 5 * 60000
+        }
+    }
+
+    val bedtimeMin = timeToMinutes(input.bedtimeTime) ?: 22 * 60
+    val bedtimeDone = entries.any {
+        it.kind == EntryKind.GLUCOSE && it.trusted && !it.isContextOnly &&
+            dayOf(it) == today &&
+            it.occurredAtMs <= nowMs + 5 * 60000 &&
+            ((it.label == "قبل خواب" && minutesOf(it) >= bedtimeMin - 120) ||
+                minutesOf(it) >= bedtimeMin - 30)
+    }
+    val bedtimeDue = input.remindBedtime && nowMin >= bedtimeMin &&
+        !bedtimeDone
+
+    val nightMin = timeToMinutes(input.nightCheckTime) ?: 3 * 60
+    val nightDone = entries.any {
+        it.kind == EntryKind.GLUCOSE && it.trusted && !it.isContextOnly &&
+            dayOf(it) == today &&
+            it.occurredAtMs <= nowMs + 5 * 60000 &&
+            (it.label == "۳ بامداد" || it.label == "چک شب" ||
+                abs(minutesOf(it) - nightMin) <= 90)
+    }
+    val nightDue = input.nightCheckEnabled && input.remindNight &&
+        nowMin >= nightMin && nowMin < nightMin + 180 && !nightDone
+
+    val due = mutableListOf<DueKind>()
+    if (basalDue) due += DueKind.BASAL
+    if (nightDue) due += DueKind.NIGHT
+    if (twoHourDue) due += DueKind.TWO_HOUR
+    if (bedtimeDue) due += DueKind.BEDTIME
+    if (due.isNotEmpty()) {
+        return NextStepDecision(due, null, null, null, false)
+    }
+
+    var mealStart: MealKey? = null
+    if (input.remindBeforeMeal) {
+        for ((meal, from, until) in MEAL_WINDOWS) {
+            if (nowMin < from || nowMin >= until) continue
+            val logged = entries.any {
+                it.kind == EntryKind.MEAL && it.trusted &&
+                    it.meal == meal && dayOf(it) == today
+            }
+            if (!logged) mealStart = meal
+            break
+        }
+    }
+    if (mealStart != null) {
+        return NextStepDecision(due, mealStart, null, null, false)
+    }
+
+    val next = input.nextAlarm
+    if (next != null && next.atMs > nowMs) {
+        return NextStepDecision(
+            due, null, next.titleFa, next.atMs,
+            tehranDayKey(next.atMs) != today,
+        )
+    }
+    return NextStepDecision(due, null, null, null, false)
+}
+
+/** Food-entry default: clock meal only while not yet registered
+ *  today; after dinner is logged, default to snack. */
+fun smartMealDefault(
+    nowMs: Long, entries: List<LogEntry>, clockMeal: MealKey,
+): MealKey {
+    if (clockMeal == MealKey.SNACK) return MealKey.SNACK
+    val today = tehranDayKey(nowMs)
+    val logged = entries.any {
+        it.kind == EntryKind.MEAL && it.trusted && it.meal == clockMeal &&
+            tehranDayKey(it.occurredAtMs) == today
+    }
+    return if (logged) MealKey.SNACK else clockMeal
+}
+
+/** Glucose label default: 90-210 min after a meal is its two-hour
+ *  check, whatever the clock says. */
+fun smartGlucoseLabel(
+    nowMs: Long, entries: List<LogEntry>, clockLabel: String,
+): String {
+    val meal = entries
+        .filter {
+            it.kind == EntryKind.MEAL && it.status != "pending" && it.trusted
+        }
+        .maxByOrNull { it.occurredAtMs } ?: return clockLabel
+    val mins = (nowMs - meal.occurredAtMs) / 60000.0
+    return if (mins in 90.0..210.0) "دو ساعت بعد غذا" else clockLabel
+}
+
+/* ---------- «به‌زودی می‌خوابد» bedtime decision ---------- */
+
+const val BEDTIME_FRESH_MINUTES = 60
+
+sealed interface BedtimeDecision {
+    data class Fresh(
+        val value: Double, val measuredAtMs: Long, val ageMinutes: Int,
+    ) : BedtimeDecision
+
+    data class Test(
+        val reason: Reason,
+        val lastValue: Double?,
+        val lastMeasuredAtMs: Long?,
+        val ageMinutes: Int?,
+    ) : BedtimeDecision {
+        enum class Reason { NONE, STALE, MEAL_AFTER, MERGED_TWO_HOUR, LOW, HIGH }
+    }
+}
+
+/** A reading is fresh for bedtime when at most 60 minutes old, no
+ *  food was eaten after it, and no pending two-hour check merges.
+ *  Hypo symptoms always override (UI keeps that button). */
+fun decideBedtimeCheck(
+    nowMs: Long,
+    entries: List<LogEntry>,
+    lastReading: LastGlucoseReading?,
+    twoHourMinutes: Int,
+    hypoThreshold: Double = DoctorDefaults.HYPO_THRESHOLD,
+    ketoneThreshold: Double = DoctorDefaults.KETONE_THRESHOLD,
+): BedtimeDecision {
+    if (lastReading == null) {
+        return BedtimeDecision.Test(
+            BedtimeDecision.Test.Reason.NONE, null, null, null,
+        )
+    }
+    val readMs = lastReading.measuredAtMs
+    val exactAgeMinutes = (nowMs - readMs) / 60000.0
+    val ageMinutes = maxOf(0, kotlin.math.round(exactAgeMinutes).toInt())
+    fun test(reason: BedtimeDecision.Test.Reason) = BedtimeDecision.Test(
+        reason, lastReading.value, readMs, ageMinutes,
+    )
+
+    /* Any food eaten after the reading invalidates it, including
+       zero-unit/high-fat food; the meal whose own pre-meal reading
+       this is (same instant, carb) does not. Future meals don't. */
+    val carbMealAfter = entries.any { e ->
+        if (e.kind != EntryKind.MEAL || !e.trusted) return@any false
+        val t = e.occurredAtMs
+        if (t > nowMs + 5 * 60000) return@any false
+        t > readMs || (t >= readMs && (e.foodUnits ?: 0.0) > 0)
+    }
+    if (carbMealAfter) return test(BedtimeDecision.Test.Reason.MEAL_AFTER)
+
+    val mergedDue = entries.any { e ->
+        if (e.kind != EntryKind.MEAL || !e.trusted) return@any false
+        if (e.status !in listOf("injected", "no_insulin",
+                "not_injected")) return@any false
+        if (e.status != "injected" && !((e.foodUnits ?: 0.0) > 0)) {
+            return@any false
+        }
+        val dueMs = e.occurredAtMs + twoHourMinutes * 60000L
+        readMs < dueMs - 30 * 60000 &&
+            dueMs - nowMs <= 30 * 60000 &&
+            dueMs - nowMs > -240 * 60000
+    }
+    if (mergedDue) {
+        return test(BedtimeDecision.Test.Reason.MERGED_TWO_HOUR)
+    }
+
+    if (exactAgeMinutes > BEDTIME_FRESH_MINUTES || exactAgeMinutes < -5 ||
+        !exactAgeMinutes.isFinite()
+    ) {
+        return test(BedtimeDecision.Test.Reason.STALE)
+    }
+    /* A fresh low/high reading never snoozes the bedtime alarm. */
+    if (lastReading.value < maxOf(hypoThreshold, 90.0)) {
+        return test(BedtimeDecision.Test.Reason.LOW)
+    }
+    if (lastReading.value >= ketoneThreshold) {
+        return test(BedtimeDecision.Test.Reason.HIGH)
+    }
+    return BedtimeDecision.Fresh(lastReading.value, readMs, ageMinutes)
+}
