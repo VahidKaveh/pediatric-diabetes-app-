@@ -225,7 +225,7 @@ class AppController(
             "startedAtMs" to hypoStartedAtMs,
             "treated" to hypoTreated,
             "readings" to hypoReadings.map {
-                mapOf("glucose" to it.first, "atMs" to it.second)
+                mapOf("glucose" to it.first, "atMs" to it.second, "at" to isoOf(it.second))
             },
         )))
     }
@@ -852,6 +852,7 @@ class AppController(
             if (ketone != null) {
                 payload["ketoneResult"] = ketone.wire
                 payload["ketoneCheckedAtMs"] = nowMs
+                payload["ketoneCheckedAt"] = isoOf(nowMs)
             }
             saveEntryAndQueue(newStoredEntry(
                 "glucose", "done", nowMs, payload, idGen(),
@@ -908,13 +909,17 @@ class AppController(
         }
         launchBusy {
             val nowMs = now()
-            saveEntryAndQueue(newStoredEntry(
+            val basalEntry = newStoredEntry(
                 "basal", if (done) "done" else "missed", nowMs,
                 mapOf(
                     "basalUnits" to settings.dose.basalUnits,
                     "units" to settings.dose.basalUnits,
+                    "scheduledTime" to settings.dose.basalTime,
                 ), idGen(),
-            ))
+            )
+            // Server accepts only basal status "done"; a missed basal is
+            // kept in the local log and never queued with an invented status.
+            if (done) saveEntryAndQueue(basalEntry) else store.upsert(basalEntry)
             update { it.copy(destination = Destination.HOME) }
             refreshAll()
         }
@@ -1070,7 +1075,22 @@ class AppController(
                 "hasUnknownCarbs" to hasUnknownSelection(),
                 "items" to items,
                 "finalUnits" to result.suggestedUnits,
+                "formulaUnits" to result.suggestedUnits,
+                "raw" to result.raw,
                 "rawDose" to result.raw,
+                "foodInsulin" to totals.units * (settings.dose.coefficients[mealKeyOf(mealKind)] ?: settings.fixedCoefficient),
+                "threshold" to settings.dose.threshold,
+                "correctionDivisor" to settings.dose.correctionDivisor,
+                "roundingStep" to settings.dose.roundingStep,
+                "correctionCoefficient" to settings.dose.correctionCoefficient,
+                "hypoThreshold" to settings.dose.hypoThreshold,
+                "ketoneThreshold" to settings.dose.ketoneThreshold,
+                "exactThresholdBehavior" to if (settings.dose.exactThresholdUp) "up" else "down",
+                "snackRule" to mapOf("outcome" to when (result.outcome) {
+                    DoseOutcome.ASK -> "ask"; DoseOutcome.RECHECK, DoseOutcome.HYPO -> "recheck"
+                    DoseOutcome.NO_SEPARATE -> "no_separate"; DoseOutcome.NORMAL -> "normal"
+                }),
+                "glucoseMeasuredAt" to measuredAtMs?.let { isoOf(it) },
                 "coefficient" to (settings.dose.coefficients[mealKeyOf(mealKind)]
                     ?: settings.fixedCoefficient),
                 "correction" to result.correction,
@@ -1144,6 +1164,9 @@ class AppController(
             val payload = LinkedHashMap(target.payload)
             if (injected) {
                 payload["actualUnits"] = log.finalUnits
+                payload["finalUnits"] = log.finalUnits
+            } else {
+                payload["actualUnits"] = null
             }
             val updated = target.copy(
                 status = if (injected) "injected" else "not_injected",
@@ -1164,7 +1187,9 @@ class AppController(
     }
     fun saveNoInsulin() {
         launchBusy {
-            val payload = pendingPayload ?: return@launchBusy
+            val payload = LinkedHashMap(pendingPayload ?: return@launchBusy)
+            payload["finalUnits"] = 0.0
+            payload["actualUnits"] = null
             saveEntryAndQueue(newStoredEntry(
                 "meal", "no_insulin", pendingMealAtMs, payload, idGen(),
             ))
@@ -1204,7 +1229,7 @@ class AppController(
                     "hypo", "done", hypoStartedAtMs ?: nowMs,
                     mapOf(
                         "readings" to hypoReadings.map {
-                            mapOf("glucose" to it.first, "atMs" to it.second)
+                            mapOf("glucose" to it.first, "atMs" to it.second, "at" to isoOf(it.second))
                         },
                         "finalGlucose" to glucose,
                         "glucose" to glucose,
@@ -1661,7 +1686,7 @@ class AppController(
                 }
             }
         val serverSettings = result.obj("settings")
-        val serverUpdatedAt = result.str("settingsUpdatedAt")
+        val serverUpdatedAt = serverSettings?.str("settingsUpdatedAt") ?: result.str("settingsUpdatedAt")
         if (serverSettings != null &&
             serverUpdatedAt != null &&
             serverUpdatedAt != settingsUpdatedAt

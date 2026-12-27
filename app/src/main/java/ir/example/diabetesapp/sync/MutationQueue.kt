@@ -121,6 +121,17 @@ class MutationQueue(
     private val idGen: () -> String = ::newClientMutationId,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
+    companion object {
+        /** Real server write actions; anything else is a bug, never queued. */
+        val ALLOWED_ACTIONS = setOf(
+            "addEntry", "updateEntry", "deleteEntry", "addCustomFood",
+            "deleteCustomFood", "addUnknownFood", "updateUnknownFood",
+            "deleteUnknownFood", "toggleFavorite", "saveUsualMeal",
+            "deleteUsualMeal", "markEducation", "updateSettings",
+            "updateLearningState", "importBackup",
+        )
+    }
+
     fun pending(): List<QueuedMutation> =
         store.all().filter { it.state == MutationState.PENDING }
             .sortedBy { it.seq }
@@ -142,6 +153,7 @@ class MutationQueue(
         localEntry: Map<String, Any?>? = null,
     ): EnqueueResult {
         if (argsContainPin(args)) return EnqueueResult.RejectedPin
+        require(action in ALLOWED_ACTIONS) { "unknown sync action: $action" }
         val existingId = args["clientMutationId"] as? String
         val id = if (!existingId.isNullOrBlank()) existingId else idGen()
         val stampedArgs = LinkedHashMap(args).apply { put("clientMutationId", id) }

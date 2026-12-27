@@ -148,8 +148,10 @@ fun newStoredEntry(
     payload = payload, syncState = syncState,
 )
 
-/** addEntry args exactly as queued/sent (clientMutationId stamped by queue). */
+/** addEntry args; the entry's own clientMutationId is the one identity
+ * shared by local row, queue and server (queue keeps it verbatim). */
 fun addEntryArgs(e: StoredEntry): Map<String, Any?> = linkedMapOf(
+    "clientMutationId" to e.clientMutationId,
     "kind" to e.kind,
     "status" to e.status,
     "occurredAt" to e.occurredAtIso,

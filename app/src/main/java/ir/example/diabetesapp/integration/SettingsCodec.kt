@@ -243,9 +243,22 @@ fun settingsToMap(
         "extraInsulinUnits" to d.fatProtein.extraInsulinUnits,
     )
     out["dose"] = dose
+    // Flat reference shape the server validates (validate_settings /
+    // validate_meal read top-level keys); mirror every dose field.
+    out["coefficients"] = dose["coefficients"]
+    out["correctionCoefficient"] = d.correctionCoefficient
+    out["threshold"] = d.threshold
+    out["correctionDivisor"] = d.correctionDivisor
+    out["roundingStep"] = d.roundingStep
+    out["hypoThreshold"] = d.hypoThreshold
+    out["ketoneThreshold"] = d.ketoneThreshold
+    out["duplicateHours"] = d.duplicateHours
+    out["bedtimeTime"] = d.bedtimeTime
+    out["basalUnits"] = d.basalUnits
+    out["basalTime"] = d.basalTime
     fun slotMap(slot: AlarmSlot) =
         mapOf("enabled" to slot.enabled, "time" to slot.time)
-    out["alarms"] = mapOf(
+    out["alarms"] = LinkedHashMap(previous?.obj("alarms") ?: emptyMap()) + mapOf(
         "sound" to s.alarms.sound, "vibrate" to s.alarms.vibrate,
         "repeatMinutes" to s.alarms.repeatMinutes,
         "fasting" to slotMap(s.alarms.fasting),
@@ -258,12 +271,14 @@ fun settingsToMap(
         "twoHourAfterMealEnabled" to s.alarms.twoHourAfterMealEnabled,
         "hypoRetestEnabled" to s.alarms.hypoRetestEnabled,
     )
-    out["learning"] = mapOf(
-        "enabled" to s.learning.enabled,
-        "applyToDose" to s.learning.applyToDose,
-        "doctorConfirmed" to s.learning.doctorConfirmed,
-        "resetAtMs" to s.learning.resetAtMs,
-    )
+    out["learning"] = LinkedHashMap(previous?.obj("learning") ?: emptyMap()).apply {
+        // Preserve server-owned aiEnabled/aiConsentAt/aiPending/aiAnalysis/
+        // dismissedSuggestionIds; only typed fields are overwritten.
+        put("enabled", s.learning.enabled)
+        put("applyToDose", s.learning.applyToDose)
+        put("doctorConfirmed", s.learning.doctorConfirmed)
+        put("resetAtMs", s.learning.resetAtMs)
+    }
     out["standards"] = mapOf(
         "hypoThreshold" to s.standards.hypoThreshold,
         "hypoMinutes" to s.standards.hypoMinutes,
