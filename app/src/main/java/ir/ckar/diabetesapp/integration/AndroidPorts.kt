@@ -296,6 +296,20 @@ class RepositorySyncPort(
     ): Int = withContext(Dispatchers.IO) {
         repo.queue.resolveUpdateIds(serverIdsByMutation)
     }
+    override suspend fun queuePendingIds(): Set<String> =
+        withContext(Dispatchers.IO) {
+            repo.queue.pending().map { it.clientMutationId }.toSet() +
+                repo.queue.pending().mapNotNull {
+                    it.args["entryClientMutationId"] as? String
+                }
+        }
+    override suspend fun queueFailedIds(): Set<String> =
+        withContext(Dispatchers.IO) {
+            repo.queue.failed().map { it.clientMutationId }.toSet() +
+                repo.queue.failed().mapNotNull {
+                    it.args["entryClientMutationId"] as? String
+                }
+        }
 }
 
 class AndroidPlatform(
@@ -309,7 +323,7 @@ class AndroidPlatform(
         // Cancel domain alarms that no longer exist (edit/delete moved
         // them); keep test/confirm alarms managed elsewhere.
         AlarmScheduler.scheduled(context)
-            .filter { it.id !in wanted && it.kind != "test" &&
+            .filter { it.id !in wanted && it.kind != "test" && !it.id.endsWith(":late") &&
                 it.id != "hypo-retest" }
             .forEach { AlarmScheduler.cancel(context, it.id) }
         wanted.values.forEach { a ->
@@ -380,7 +394,12 @@ object AppFactory {
             )
             val repo = SyncRepository(db, prefs, secure, client)
             AppController(
-                scope = scope,
+                // Own application scope: a cancelled ViewModel scope
+                // must not kill worker/composition work (U31).
+                scope = kotlinx.coroutines.CoroutineScope(
+                    kotlinx.coroutines.SupervisorJob() +
+                        kotlinx.coroutines.Dispatchers.Main.immediate
+                ),
                 store = RoomLogStore(db),
                 prefs = DataStorePrefs(prefs),
                 secrets = KeystoreSecrets(secure),

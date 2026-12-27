@@ -8,9 +8,10 @@ import kotlin.math.max
  * dose-engine.ts, behaviour identical).
  *
  * All child-specific numbers come from manager settings (doctor
- * order), never from constants scattered in the UI. Public defaults
- * are neutral placeholders (coefficient 1.0, basal 0 = not set); the
- * manager-entered clinician order in stored/server settings governs. Fat/protein-heavy food only adds a recheck warning
+ * order), never from constants scattered in the UI. This family
+ * build ships the current clinician order as its configured
+ * defaults (DoctorDefaults); stored/server settings govern after
+ * pairing and any manager-confirmed change. Fat/protein-heavy food only adds a recheck warning
  * — never an automatic dose change — unless the manager explicitly
  * enabled a doctor-confirmed extra. */
 
@@ -177,7 +178,11 @@ fun calculateDose(
         warningsFa += "یک انسولین ثبت شده ولی هنوز معلوم نیست زده شده یا " +
             "نه؛ اول همان را روشن کن."
     }
-    // Exactly 150: no correction (correction only above 150).
+    if (exactThreshold && !ctx.glucoseContextOnly &&
+        !s.exactThresholdDoctorConfirmed
+    ) {
+        warningsFa += "قند دقیقاً روی مرز ${faNum(s.threshold)} است؛ اصلاحی فقط بالای مرز داده می‌شود. عدد را دوباره چک کن و اگر درست است تیک هشدار را بزن."
+    }
 
     val minutesSinceRapid = ctx.lastRapid?.let {
         (ctx.entryMs - it.atMs) / 60000.0

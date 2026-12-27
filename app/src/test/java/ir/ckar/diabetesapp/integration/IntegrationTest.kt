@@ -311,7 +311,7 @@ class IntegrationTest {
         c.start(); settle()
         c.navigate(Destination.DOCTOR_ORDER)
         assertEquals(Destination.MANAGER_PIN, c.state.value.destination)
-        c.unlockManager("1234"); settle() // first entry sets PIN
+        c.unlockManager("123456", "123456"); settle() // first entry sets PIN (6+ with confirm)
         // Lands directly on the page the manager asked for.
         assertEquals(Destination.DOCTOR_ORDER, c.state.value.destination)
         c.saveDoctorOrder("1.2", "150", "21", "11:00", "دستور پزشک"); settle()
@@ -384,7 +384,7 @@ class IntegrationTest {
         val c = controller(store = store)
         c.start(); settle()
         c.saveGlucose("120", emptyList(), null); settle()
-        c.unlockManager("1234"); settle() // restore requires manager PIN
+        c.unlockManager("123456", "123456"); settle() // restore requires manager PIN
         // Export through effect capture is Activity-side; build the
         // same file shape here and restore twice.
         val json = ir.ckar.diabetesapp.data.migration.buildBackupJson(
@@ -399,7 +399,7 @@ class IntegrationTest {
         val store2 = FakeStore()
         val c2 = controller(store = store2)
         c2.start(); settle()
-        c2.unlockManager("1234"); settle()
+        c2.unlockManager("123456", "123456"); settle()
         c2.onBackupFilePicked(json); settle()
         assertEquals(1, store2.rows.size)
         c2.onBackupFilePicked(json); settle()
@@ -430,6 +430,7 @@ class IntegrationTest {
     @Test fun analysisIsSuggestionOnly() = runBlocking {
         val c = controller()
         c.start(); settle()
+        c.unlockManager("123456", "123456"); settle() // analysis is manager-gated
         c.requestAnalysis(); settle()
         assertNotNull(c.state.value.analysis.resultFa)
         assertTrue(

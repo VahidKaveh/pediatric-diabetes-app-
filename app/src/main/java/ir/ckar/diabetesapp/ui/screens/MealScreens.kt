@@ -179,8 +179,12 @@ fun MealFoodScreen(
                 onAddCustomFood(customName, customCarbs, customAmount,
                     customEaten, zeroConfirmed, false)
             }
-            SecondaryButton("کربوهیدرات کل روی بسته نوشته نشده") {
-                onAddCustomFood(customName, "", "", "", false, true)
+            if (customName.isBlank()) {
+                InfoCard("اول اسم خوراکی را بنویس.", Tone.WARN)
+            }
+            SecondaryButton("کربوهیدرات کل روی بسته نوشته نشده",
+                enabled = customName.isNotBlank()) {
+                onAddCustomFood(customName, "", "", customEaten, false, true)
             }
         }
     }
@@ -225,13 +229,25 @@ private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit
                 ) { Text("+", style = MaterialTheme.typography.headlineMedium) }
             }
             if (food.gramsPerReference != null && food.gramsPerReference > 0) {
-                var gramsText by remember(food.id, food.quantity) {
-                    mutableStateOf(
-                        if (food.quantity > 0)
-                            (food.quantity * food.gramsPerReference)
-                                .let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
-                        else ""
-                    )
+                // Keyed by food only: typing must not be overwritten
+                // by recomposition. External +/- changes sync via the
+                // tracked quantity below.
+                var gramsText by remember(food.id) { mutableStateOf("") }
+                var lastQuantity by remember(food.id) { mutableStateOf(-1.0) }
+                if (food.quantity != lastQuantity) {
+                    val typedGrams = gramsText.toDoubleOrNull()
+                    val typedQuantity = typedGrams?.div(food.gramsPerReference)
+                    if (typedQuantity == null ||
+                        kotlin.math.abs(typedQuantity - food.quantity) > 0.001
+                    ) {
+                        gramsText = if (food.quantity > 0) {
+                            val g = food.quantity * food.gramsPerReference
+                            val r = kotlin.math.round(g * 10) / 10
+                            if (r % 1.0 == 0.0) r.toLong().toString()
+                            else r.toString()
+                        } else ""
+                    }
+                    lastQuantity = food.quantity
                 }
                 BigNumberField(
                     gramsText,
@@ -327,6 +343,7 @@ fun DoseResultScreen(
     onAskDone: () -> Unit,
     onRecheck: () -> Unit,
     onWarningsAck: (Boolean) -> Unit = {},
+    onAskSaveNoInsulin: () -> Unit = {},
 ) {
     var ack by remember(decision) { mutableStateOf(false) }
     var actual by remember(decision) { mutableStateOf("") }
@@ -363,9 +380,15 @@ fun DoseResultScreen(
                     "ثبت کن، انسولین نمی‌خواهد", enabled = !saving && canAct,
                     iconRes = R.drawable.ic_check_circle,
                 ) { onSaveNoInsulin() }
-                is DoseDecisionUi.Ask -> BigButton(
-                    "پرسیدم، برگرد به خانه", iconRes = R.drawable.ic_home,
-                ) { onAskDone() }
+                is DoseDecisionUi.Ask -> {
+                    BigButton(
+                        "ثبت خوراکی و قند بدون انسولین",
+                        iconRes = R.drawable.ic_check_circle,
+                    ) { onAskSaveNoInsulin() }
+                    SecondaryButton(
+                        "پرسیدم، برگرد به خانه", iconRes = R.drawable.ic_home,
+                    ) { onAskDone() }
+                }
                 is DoseDecisionUi.RecheckGlucose -> BigButton(
                     "ثبت قند تازه", iconRes = R.drawable.ic_droplet,
                 ) { onRecheck() }
@@ -400,8 +423,8 @@ fun DoseResultScreen(
             BigNumberField(actual, { actual = it },
                 "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
         }
-        if (duplicate) {
-            InfoCard("انسولین سریع در بازه هشدار قبلاً زده شده است.",
+        if (duplicate || actual.isNotBlank()) {
+            if (duplicate) InfoCard("انسولین سریع در بازه هشدار قبلاً زده شده است.",
                 Tone.DANGER, titleFa = "هشدار دوز تکراری", alwaysExpanded = true)
             OutlinedTextField(
                 value = duplicateReason, onValueChange = { duplicateReason = it },
@@ -420,13 +443,20 @@ fun ConfirmPendingScreen(
     onInjected: (String, String) -> Unit,
     onNotInjected: () -> Unit,
     onStillNotYet: () -> Unit,
+    warningsFa: List<String> = emptyList(),
+    duplicateWarning: Boolean = false,
+    onWarningsAck: (Boolean) -> Unit = {},
 ) {
     var actual by remember(detailFa) { mutableStateOf("") }
     var duplicateReason by remember(detailFa) { mutableStateOf("") }
+    var ack by remember(detailFa) { mutableStateOf(false) }
+    val canAct = warningsFa.isEmpty() || ack
     Page(
         bottomBar = {
             BigButton(
-                "زدم، ثبت کن", enabled = !saving,
+                "زدم، ثبت کن", enabled = !saving && canAct &&
+                    (!duplicateWarning || duplicateReason.trim().length >= 2) &&
+                    (actual.isBlank() || duplicateReason.trim().length >= 2),
                 iconRes = R.drawable.ic_check_circle,
             ) { onInjected(actual, duplicateReason) }
             Row(
@@ -434,7 +464,7 @@ fun ConfirmPendingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SecondaryButton(
-                    "نزدم", enabled = !saving, modifier = Modifier.weight(1f),
+                    "نزدم", enabled = !saving && canAct, modifier = Modifier.weight(1f),
                 ) { onNotInjected() }
                 SecondaryButton(
                     "هنوز نزدم", iconRes = R.drawable.ic_clock,
@@ -445,11 +475,26 @@ fun ConfirmPendingScreen(
     ) {
         ScreenTitle("انسولین را زدی؟")
         InfoCard(detailFa, Tone.WARN, alwaysExpanded = true)
+        warningsFa.forEach {
+            InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
+        }
+        if (duplicateWarning) {
+            InfoCard("انسولین سریع در بازه هشدار قبلاً زده شده است؛ اگر مطمئنی دلیل را بنویس.",
+                Tone.DANGER, titleFa = "هشدار دوز تکراری", alwaysExpanded = true)
+        }
+        if (warningsFa.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = ack, onCheckedChange = {
+                    ack = it; onWarningsAck(it)
+                })
+                Text("هشدارها را خواندم و مطمئنم")
+            }
+        }
         BigNumberField(actual, { actual = it },
             "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
         OutlinedTextField(
             value = duplicateReason, onValueChange = { duplicateReason = it },
-            label = { Text("اگر انسولین قبلی نزدیک بوده، دلیل را بنویس") },
+            label = { Text("دلیل (برای دوز تکراری یا عدد واقعی متفاوت لازم است)") },
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         )
     }

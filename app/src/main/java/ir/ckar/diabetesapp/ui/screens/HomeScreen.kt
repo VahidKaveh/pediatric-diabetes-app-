@@ -41,6 +41,7 @@ fun HomeScreen(
     // mother never faces two competing primary buttons.
     showMainAction: Boolean = true,
     onBedtimeSoon: () -> Unit = {},
+    onDismissGlucoseAdvice: () -> Unit = {},
 ) {
     Page(
         bottomBar = if (!showMainAction) null else {
@@ -91,10 +92,10 @@ fun HomeScreen(
         }
 
         state.titrationFa?.let {
-            InfoCard(it, Tone.WARN, titleFa = "قانون افزایش دوز پزشک",
+            InfoCard(it, Tone.WARN, titleFa = state.titrationTitleFa,
                 summaryFa = "شرایط تغییر دوز طبق دستور پزشک پیش آمده؛ مدیر باید تأیید کند.")
             SecondaryButton("بررسی و تأیید مدیر", iconRes = R.drawable.ic_settings) {
-                onNavigate(Destination.MANAGER_PIN)
+                onNavigate(Destination.DOCTOR_ORDER)
             }
         }
         state.alarmWarningFa?.let {
@@ -103,8 +104,16 @@ fun HomeScreen(
         state.syncWarningFa?.let {
             InfoCard(it, Tone.PLAIN, titleFa = "همگام‌سازی")
         }
+        state.basalReturnFa?.let {
+            InfoCard(it, Tone.WARN, titleFa = "برگرداندن انسولین پایه",
+                alwaysExpanded = true)
+            SecondaryButton("تنظیمات مدیر", iconRes = R.drawable.ic_settings) {
+                onNavigate(Destination.DOCTOR_ORDER)
+            }
+        }
         state.glucoseAdviceFa?.let {
             InfoCard(it, Tone.WARN, titleFa = "توجه قند", alwaysExpanded = true)
+            SecondaryButton("خواندم، ببند") { onDismissGlucoseAdvice() }
         }
 
         // Quiet summary: information only, no second decision.

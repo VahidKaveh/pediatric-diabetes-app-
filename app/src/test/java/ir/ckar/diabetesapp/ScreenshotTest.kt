@@ -233,7 +233,7 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
     }
 
     @Test fun managerPin() = shot("20-manager-pin") {
-        ManagerPinScreen(ManagerUiState(), {}, {})
+        ManagerPinScreen(ManagerUiState(), { _, _ -> }, {})
     }
 
     @Test fun managerMenu() = shot("21-manager-menu") {

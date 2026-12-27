@@ -5,6 +5,7 @@ import ir.ckar.diabetesapp.sync.asList
 import ir.ckar.diabetesapp.sync.asObject
 import ir.ckar.diabetesapp.sync.bool
 import ir.ckar.diabetesapp.sync.list
+import ir.ckar.diabetesapp.sync.num
 import ir.ckar.diabetesapp.sync.obj
 import ir.ckar.diabetesapp.sync.str
 
@@ -121,6 +122,11 @@ fun planRestore(
     existingEducation: Set<String>,
     validateEntry: (entry: Map<String, Any?>) -> String?,
 ): RestorePlan {
+    if (backupJson.length > 10_000_000) {
+        return RestorePlan(emptyList(),0,0,0,emptyList(),emptyList(),
+            emptyList(),emptyList(),emptyList(),null,
+            errorFa = "فایل پشتیبان خیلی بزرگ است و خوانده نشد.")
+    }
     val root = Json.parseOrNull(backupJson).asObject()
     val entriesRaw = root?.list("entries")
     if (root == null || !isBackupAppId(root["app"]) || entriesRaw == null) {
@@ -187,29 +193,34 @@ fun planRestore(
             val key = f.str("clientKey")
             key != null && key.length in 8..80 &&
                 key !in existingCustomFoodKeys &&
-                !f.str("name").isNullOrBlank()
-        }
+                (f.str("name")?.trim()?.length ?: 0) in 2..80 &&
+                (f.num("units")?.let { it > 0 && it <= 20 } ?: true) &&
+                (f.num("carbsG")?.let { it >= 0 && it <= 300 } ?: true) &&
+                (f.num("fatG")?.let { it >= 0 && it <= 200 } ?: true) &&
+                (f.num("proteinG")?.let { it >= 0 && it <= 200 } ?: true)
+        }.take(RESTORE_BATCH_FOODS)
     val unknownFoods = (root.list("unknownFoods") ?: emptyList())
         .mapNotNull { it.asObject() }
         .filter { u ->
             val name = u.str("name")?.trim()
-            !name.isNullOrEmpty() && name !in existingUnknownFoodNames
-        }
+            !name.isNullOrEmpty() && name.length <= 80 &&
+                name !in existingUnknownFoodNames
+        }.take(RESTORE_BATCH_FOODS)
     val favorites = (root.list("favorites") ?: emptyList())
         .mapNotNull { it as? String }
         .filter { it.length in 1..80 && it !in existingFavorites }
-        .distinct()
+        .distinct().take(500)
     val usualMeals = (root.list("usualMeals") ?: emptyList())
         .mapNotNull { it.asObject() }
         .filter { m ->
             val name = m.str("name")?.trim()
             !name.isNullOrEmpty() && name !in existingUsualMealNames &&
-                (m.list("items")?.size ?: 0) in 1..30
-        }
+                name.length <= 80 && (m.list("items")?.size ?: 0) in 1..30
+        }.take(RESTORE_BATCH_MEALS)
     val education = (root.list("educationRead") ?: emptyList())
         .mapNotNull { it as? String }
         .filter { it.length in 1..80 && it !in existingEducation }
-        .distinct()
+        .distinct().take(500)
 
     return RestorePlan(
         entriesToImport = toImport,

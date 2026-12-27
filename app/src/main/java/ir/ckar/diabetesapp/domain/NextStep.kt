@@ -160,19 +160,21 @@ fun smartMealDefault(
     return if (logged) MealKey.SNACK else clockMeal
 }
 
-/** Glucose label default: 90-210 min after a meal is its two-hour
- *  check, whatever the clock says. */
+/** Glucose label default: 90-150 min after a MAIN meal is its
+ *  two-hour check. A snack never creates this label (titration and
+ *  post-meal correction are main-meal rules). */
 fun smartGlucoseLabel(
     nowMs: Long, entries: List<LogEntry>, clockLabel: String,
 ): String {
     val meal = entries
         .filter {
             it.kind == EntryKind.MEAL && it.status != "pending" &&
-                it.trusted && !it.isPostMealCorrection
+                it.trusted && !it.isPostMealCorrection &&
+                it.meal in setOf(MealKey.BREAKFAST, MealKey.LUNCH, MealKey.DINNER)
         }
         .maxByOrNull { it.occurredAtMs } ?: return clockLabel
     val mins = (nowMs - meal.occurredAtMs) / 60000.0
-    return if (mins in 90.0..210.0) "دو ساعت بعد غذا" else clockLabel
+    return if (mins in 90.0..150.0) "دو ساعت بعد غذا" else clockLabel
 }
 
 /* ---------- «به‌زودی می‌خوابد» bedtime decision ---------- */

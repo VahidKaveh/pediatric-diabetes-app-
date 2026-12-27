@@ -121,6 +121,7 @@ fun ReportScreen(
     onSharePdf: () -> Unit,
     onShareCsv: () -> Unit,
     onSaveToFile: () -> Unit,
+    onBack: () -> Unit = {},
 ) {
     Page(
         bottomBar = {
@@ -138,7 +139,7 @@ fun ReportScreen(
                         modifier = Modifier.weight(1f),
                     ) { onShareCsv() }
                     SecondaryButton(
-                        "ذخیره در فایل گوشی", enabled = !state.exporting,
+                        "ذخیره CSV در فایل گوشی", enabled = !state.exporting,
                         iconRes = R.drawable.ic_backup,
                         modifier = Modifier.weight(1f),
                     ) { onSaveToFile() }
@@ -147,6 +148,7 @@ fun ReportScreen(
         },
     ) {
         ScreenTitle("گزارش پزشک", state.rangeLabelFa.ifBlank { null })
+        SecondaryButton("برگرد") { onBack() }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("۷ روز", "۱۴ روز", "۳۰ روز").forEach { range ->
                 OutlinedButton(onClick = { onRange(range) }, modifier = Modifier.heightIn(min = 56.dp)) { Text(range) }

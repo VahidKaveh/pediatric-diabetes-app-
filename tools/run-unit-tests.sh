@@ -24,5 +24,6 @@ CP="app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug
   ir.ckar.diabetesapp.integration.IntegrationTest \
   ir.ckar.diabetesapp.ui.CardTextTest \
   ir.ckar.diabetesapp.platform.WidgetStateTest \
-  ir.ckar.diabetesapp.domain.FoodSourceLayerTest
+  ir.ckar.diabetesapp.domain.FoodSourceLayerTest \
+  ir.ckar.diabetesapp.domain.Test7RegressionTest
 "$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" ir.ckar.diabetesapp.domain.DomainGoldenTestsKt

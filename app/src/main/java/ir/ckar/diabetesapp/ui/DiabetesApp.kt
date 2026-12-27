@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -81,6 +83,9 @@ data class AppUiState(
     val analysis: AnalysisUiState = AnalysisUiState(),
     val emergency: EmergencyUiState = EmergencyUiState(),
     val backupMessageFa: String? = null,
+    val backupSettingsAvailable: Boolean = false,
+    val pendingWarningsFa: List<String> = emptyList(),
+    val pendingDuplicateWarning: Boolean = false,
     val basalDetailFa: String = "",
     val basalSet: Boolean = false,
     /** First-run legacy-data warning; null when resolved/dismissed. */
@@ -125,7 +130,7 @@ class AppCallbacks(
     val shareCsv: () -> Unit = {},
     val saveReportToFile: () -> Unit = {},
     val callPhone: (String) -> Unit = {},
-    val unlockManager: (String) -> Unit = {},
+    val unlockManager: (String, String) -> Unit = { _, _ -> },
     val lockManager: () -> Unit = {},
     val saveDoctorOrder: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
     val applyTitration: (String) -> Unit = {},
@@ -144,6 +149,10 @@ class AppCallbacks(
     val migrationGoPairing: () -> Unit = {},
     val migrationDismiss: () -> Unit = {},
     val dismissNotice: () -> Unit = {},
+    val askSaveNoInsulin: () -> Unit = {},
+    val applyBackupSettings: () -> Unit = {},
+    val openFullScreenSettings: () -> Unit = {},
+    val dismissGlucoseAdvice: () -> Unit = {},
 )
 
 
@@ -178,7 +187,10 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
             // actions and tabs must never sit under the translucent
             // system navigation / keyboard layer.
             Column(
-                Modifier.windowInsetsPadding(WindowInsets.ime)
+                Modifier.windowInsetsPadding(
+                    if (showTabs) WindowInsets.ime
+                    else WindowInsets.navigationBars.union(WindowInsets.ime)
+                )
             ) {
                 if (showMigrationActions) {
                     Surface(
@@ -239,7 +251,8 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
             if (state.busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            state.noticeFa?.let { notice ->
+            state.noticeFa?.takeIf { state.destination != Destination.RESULT &&
+                !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT) }?.let { notice ->
                 Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     InfoCard(notice, Tone.GOOD, titleFa = "انجام شد")
                 }
@@ -270,6 +283,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             state.home, callbacks.navigate, callbacks.startMeal,
             showMainAction = state.migrationWarningFa == null,
             onBedtimeSoon = callbacks.bedtimeSoon,
+            onDismissGlucoseAdvice = callbacks.dismissGlucoseAdvice,
         )
         Destination.GLUCOSE -> GlucoseScreen(state.glucose, callbacks.saveGlucose, callbacks.back)
         Destination.MEAL -> when (state.mealStep) {
@@ -288,6 +302,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 callbacks.saveNoInsulin, callbacks.askDone,
                 onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
                 onWarningsAck = callbacks.setWarningsAck,
+                onAskSaveNoInsulin = callbacks.askSaveNoInsulin,
             )
         }
         Destination.RESULT -> DoseResultScreen(
@@ -295,10 +310,14 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             callbacks.saveNoInsulin, callbacks.askDone,
             onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
             onWarningsAck = callbacks.setWarningsAck,
+            onAskSaveNoInsulin = callbacks.askSaveNoInsulin,
         )
         Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
             state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,
             onStillNotYet = { callbacks.navigate(Destination.HOME) },
+            warningsFa = state.pendingWarningsFa,
+            duplicateWarning = state.pendingDuplicateWarning,
+            onWarningsAck = callbacks.setWarningsAck,
         )
         Destination.HYPO -> HypoScreen(
             state.hypo, callbacks.hypoGlucose, callbacks.hypoTreatmentGiven,
@@ -315,7 +334,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         )
         Destination.REPORT -> ReportScreen(
             state.report, callbacks.reportRange, callbacks.sharePdf,
-            callbacks.shareCsv, callbacks.saveReportToFile,
+            callbacks.shareCsv, callbacks.saveReportToFile, callbacks.back,
         )
         Destination.MORE -> MoreScreen(callbacks.navigate)
         Destination.EMERGENCY -> EmergencyScreen(state.emergency, callbacks.callPhone) {
@@ -327,6 +346,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         Destination.ALARMS_PERMISSIONS -> AlarmsPermissionsScreen(
             state.permissions, callbacks.requestNotifications, callbacks.openExactAlarmSettings,
             callbacks.openBatterySettings, callbacks.testAlarm, callbacks.back,
+            callbacks.openFullScreenSettings,
         )
         Destination.PAIRING -> PairingScreen(
             state.pairing, callbacks.pair, callbacks.syncNow, callbacks.disconnect, callbacks.back,
@@ -334,6 +354,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         Destination.ANALYSIS -> AnalysisScreen(state.analysis, callbacks.requestAnalysis, callbacks.back)
         Destination.BACKUP -> BackupScreen(
             state.backupMessageFa, state.busy, callbacks.exportBackup, callbacks.importBackup, callbacks.back,
+            state.backupSettingsAvailable, callbacks.applyBackupSettings,
         )
         Destination.BASAL -> BasalScreen(
             state.basalDetailFa, state.busy, callbacks.recordBasal, callbacks.back, state.basalSet,

@@ -28,20 +28,45 @@ class AlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notification = NotificationCompat.Builder(context, NotificationChannels.channelForKind(kind))
+        val publicVersion = NotificationCompat.Builder(
+            context, NotificationChannels.channelForKind(kind))
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle("یادآوری CKAR")
+            .setContentText("برای دیدن، برنامه را باز کن.")
+            .build()
+        val builder = NotificationCompat.Builder(context, NotificationChannels.channelForKind(kind))
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setAutoCancel(true)
             .setContentIntent(openPending)
             // Full-screen only where the platform grants it; otherwise
             // this degrades to a heads-up notification.
             .setFullScreenIntent(openPending, true)
-            .build()
+        if (kind.startsWith("confirmInsulin")) {
+            // Actions open the confirm screen (warnings + duplicate
+            // guard live there); they never inject-record directly.
+            fun actionPending(label: String, code: Int): PendingIntent {
+                val ai = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(AlarmScheduler.EXTRA_DESTINATION, "CONFIRM_PENDING")
+                    putExtra("confirm_choice", label)
+                }
+                return PendingIntent.getActivity(context, code, ai,
+                    PendingIntent.FLAG_UPDATE_CURRENT or
+                        PendingIntent.FLAG_IMMUTABLE)
+            }
+            builder.addAction(0, "زدم", actionPending("injected", id.hashCode() + 1))
+            builder.addAction(0, "نزدم", actionPending("not_injected", id.hashCode() + 2))
+        }
+        val notification = builder.build()
 
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.notify(id.hashCode(), notification)

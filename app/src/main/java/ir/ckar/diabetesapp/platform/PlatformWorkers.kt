@@ -76,6 +76,11 @@ object PlatformWorkers {
         )
     }
 
+    fun enqueueRefreshNow(context: Context) {
+        val request = OneTimeWorkRequestBuilder<ReminderCheckWorker>().build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "refresh-now", ExistingWorkPolicy.REPLACE, request)
+    }
     fun enqueueSync(context: Context) {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(

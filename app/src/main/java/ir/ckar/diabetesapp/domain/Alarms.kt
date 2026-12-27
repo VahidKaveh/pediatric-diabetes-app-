@@ -392,7 +392,20 @@ fun upcomingAlarms(
                 it.kind == CheckAlarmKind.KETONE_RECHECK,
         )
     }
-    return mergeNearbyAlarms(daily + checks)
+    // Pending insulin confirmation: remind 15 min after the pending
+    // meal was recorded, urgent (never merged away).
+    val confirm = entries.filter {
+        it.kind == EntryKind.MEAL && it.status == "pending" &&
+            it.deletedAtMs == null && it.trusted
+    }.maxByOrNull { it.occurredAtMs }?.let { e ->
+        TimedAlarm(
+            "confirm-${e.clientMutationId ?: e.id}",
+            "انسولین را زدی؟ تأییدش کن.",
+            maxOf(e.occurredAtMs + 15 * 60000L, nowMs + 60000L),
+            urgent = true,
+        )
+    }
+    return mergeNearbyAlarms(daily + checks + listOfNotNull(confirm))
 }
 
 /** Alarms due right now (slots + basal + staleness + checks). */

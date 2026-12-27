@@ -48,11 +48,15 @@ class MainActivity : ComponentActivity() {
         pendingSave = null
         val uri = result.data?.data
         if (pending != null && uri != null) {
-            runCatching {
+            val ok = runCatching {
                 contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(pending.content.toByteArray(Charsets.UTF_8))
-                }
-            }
+                } ?: error("no stream")
+            }.isSuccess
+            viewModel.controller.showNotice(
+                if (ok) "فایل ذخیره شد." else "ذخیره فایل انجام نشد؛ دوباره تلاش کن.")
+        } else if (pending != null) {
+            viewModel.controller.showNotice("ذخیره لغو شد؛ فایلی ساخته نشد.")
         }
     }
 
@@ -110,6 +114,15 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     },
+                    openFullScreenSettings = {
+                        val ok = runCatching {
+                            startActivity(
+                                PlatformPermissions.fullScreenSettingsIntent(this)
+                            )
+                        }.isSuccess
+                        if (!ok) viewModel.controller.showNotice(
+                            "صفحه تنظیمات آلارم تمام‌صفحه باز نشد؛ از تنظیمات گوشی ← برنامه‌ها ← CKAR ← اعلان‌ها فعالش کن.")
+                    },
                     testAlarm = {
                         val exact = PlatformPermissions.scheduleTestAlarm(this)
                         viewModel.controller.setTestAlarmMessage(
@@ -130,7 +143,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         val meal = mealFrom(intent)
         if (meal != null) viewModel.controller.startMeal(meal)
-        else viewModel.controller.navigate(destinationFrom(intent))
+        else viewModel.controller.navigateExternal(destinationFrom(intent))
     }
 
     /** Widget «غذا» shortcut opens the snack flow directly. */
@@ -164,37 +177,41 @@ class MainActivity : ComponentActivity() {
                         effect.pdfLinesFa,
                     )
                 } else {
-                    val dir = File(cacheDir, "reports").apply { mkdirs() }
-                    File(dir, effect.fileName).apply {
-                        writeText(effect.content, Charsets.UTF_8)
-                    }
+                    ReportExporter.writeTextFile(
+                        this, effect.fileName, effect.content)
                 }
-                runCatching {
+                val shared = runCatching {
                     startActivity(
                         ReportExporter.shareIntent(
                             this, file, effect.mimeType, effect.titleFa,
                         )
                     )
-                }
+                }.isSuccess
+                if (!shared) viewModel.controller.showNotice(
+                    "اشتراک‌گذاری باز نشد؛ دوباره تلاش کن.")
             }
             is AppEffect.SaveTextFile -> {
                 pendingSave = effect
-                runCatching {
+                val ok = runCatching {
                     createDocument.launch(
                         ReportExporter.createDocumentIntent(
                             effect.mimeType, effect.fileName,
                         )
                     )
-                }
+                }.isSuccess
+                if (!ok) viewModel.controller.showNotice(
+                    "انتخاب محل ذخیره باز نشد؛ دوباره تلاش کن.")
             }
             AppEffect.PickBackupFile -> {
-                runCatching {
+                val ok = runCatching {
                     openDocument.launch(
                         ReportExporter.openDocumentIntent(
                             arrayOf("application/json", "text/plain"),
                         )
                     )
-                }
+                }.isSuccess
+                if (!ok) viewModel.controller.showNotice(
+                    "انتخاب فایل پشتیبان باز نشد؛ دوباره تلاش کن.")
             }
         }
     }

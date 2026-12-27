@@ -52,10 +52,11 @@ fun titrationProposals(
         .sortedBy { it.occurredAtMs }
         .filter { nowMs - it.occurredAtMs <= 3L * 24 * 3600 * 1000 }
     val latestFasting = fasting.lastOrNull()
-    if (latestFasting != null && latestFasting.glucose!! < rule.targetLow &&
+    if (latestFasting != null && dayOf(latestFasting.occurredAtMs) == dayOf(nowMs) &&
+        latestFasting.glucose!! < rule.targetLow &&
         dose.basalUnits > rule.basalStepUnits
     ) {
-        val key = "basal-down:${latestFasting.key}:${dayOf(latestFasting.occurredAtMs)}"
+        val key = "basal-down:${latestFasting.key}:${dayOf(latestFasting.occurredAtMs)}:${dose.basalUnits}->${dose.basalUnits - rule.basalStepUnits}"
         if (key !in rule.appliedKeys) out += TitrationProposal(
             TitrationKind.BASAL_DOWN, key, dose.basalUnits,
             dose.basalUnits - rule.basalStepUnits,
@@ -67,7 +68,7 @@ fun titrationProposals(
         if (dayOf(last.occurredAtMs) == dayOf(prev.occurredAtMs).plusDays(1) &&
             prev.glucose!! > rule.targetHigh && last.glucose!! > rule.targetHigh
         ) {
-            val key = "basal-up:${prev.key}:${last.key}"
+            val key = "basal-up:${prev.key}:${last.key}:${dose.basalUnits}->${dose.basalUnits + rule.basalStepUnits}"
             if (key !in rule.appliedKeys) out += TitrationProposal(
                 TitrationKind.BASAL_UP, key, dose.basalUnits,
                 dose.basalUnits + rule.basalStepUnits,

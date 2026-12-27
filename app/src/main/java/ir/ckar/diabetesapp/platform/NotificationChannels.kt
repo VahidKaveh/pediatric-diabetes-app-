@@ -30,7 +30,7 @@ object NotificationChannels {
                 enableVibration(vibrate)
                 if (vibrate) vibrationPattern = longArrayOf(0, 400, 200, 400, 200, 700)
                 if (sound) setSound(alarmSound, audio) else setSound(null, null)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             manager.createNotificationChannel(ch)
         }

@@ -102,6 +102,9 @@ interface SyncPort {
     suspend fun saveSyncStatus(atMs: Long?, errorFa: String?)
     /** Fill server ids into held updateEntry queue items. */
     suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>): Int
+    /** Mutation ids still PENDING / FAILED in the offline queue. */
+    suspend fun queuePendingIds(): Set<String> = emptySet()
+    suspend fun queueFailedIds(): Set<String> = emptySet()
 }
 
 data class PlatformAlarm(

@@ -7,11 +7,17 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// Signing lives ONLY in an untracked local
-// properties file (keystore.properties, gitignored). Public source
-// builds with the CKAR applicationId and no release signing.
+// Signing lives ONLY outside the source tree: env
+// CKAR_KEYSTORE_PROPERTIES or a sibling private folder. It must
+// never be committed (a previous public commit exposed it; deleting
+// from HEAD does not erase history — rotate key/passwords before
+// any public release). Public source builds unsigned.
 val localProps = Properties().apply {
-    val f = rootProject.file("keystore.properties")
+    val envPath = System.getenv("CKAR_KEYSTORE_PROPERTIES")
+    val f = when {
+        !envPath.isNullOrBlank() -> File(envPath)
+        else -> rootProject.file("../diabetes-private/keystore.properties")
+    }
     if (f.exists()) f.inputStream().use { load(it) }
 }
 fun localProp(name: String): String? =
@@ -25,8 +31,8 @@ android {
         applicationId = "ir.ckar.diabetesapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "2.0.0-native-test6"
+        versionCode = 37
+        versionName = "2.0.0-native-test7"
     }
 
     signingConfigs {

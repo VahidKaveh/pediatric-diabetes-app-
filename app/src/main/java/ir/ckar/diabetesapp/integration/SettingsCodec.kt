@@ -257,7 +257,7 @@ fun settingsToMap(
     dose["coefficients"] = MealKey.entries.associate {
         it.wire to (d.coefficients[it] ?: s.fixedCoefficient)
     }
-    dose["correctionCoefficient"] = d.correctionCoefficient
+    dose["correctionCoefficient"] = d.correctionCoefficient ?: s.fixedCoefficient
     dose["threshold"] = d.threshold
     dose["correctionThreshold"] = d.threshold
     dose["correctionDivisor"] = d.correctionDivisor
@@ -296,7 +296,7 @@ fun settingsToMap(
     // Flat reference shape the server validates (validate_settings /
     // validate_meal read top-level keys); mirror every dose field.
     out["coefficients"] = dose["coefficients"]
-    out["correctionCoefficient"] = d.correctionCoefficient
+    out["correctionCoefficient"] = d.correctionCoefficient ?: s.fixedCoefficient
     out["threshold"] = d.threshold
     out["correctionDivisor"] = d.correctionDivisor
     out["roundingStep"] = d.roundingStep
@@ -373,20 +373,33 @@ fun settingsToMap(
     out["ketoneDoctorConfirmed"] = d.ketoneDoctorConfirmed
     out["snackRule"] = snackRuleSettingsMap(d.snackRule)
     out["fatProtein"] = fatProteinSettingsMap(d.fatProtein)
-    if (out["reminders"] == null) {
-        out["reminders"] = mapOf(
-            "fasting" to s.alarms.fasting.enabled,
-            "beforeLunch" to s.alarms.beforeLunch.enabled,
-            "beforeDinner" to s.alarms.beforeDinner.enabled,
-            "bedtime" to s.alarms.bedtime.enabled,
-            "night" to s.nightCheckEnabled,
-        )
+    // Complete server-schema blocks on EVERY save (fresh install
+    // included): reminders.basal/beforeMeal/twoHour/bedtime/night and
+    // emergency.doctorName/doctorPhone/parentPhone/hospital/notes.
+    // Previous values for fields this screen does not edit survive.
+    val prevReminders = previous?.obj("reminders") ?: emptyMap()
+    out["reminders"] = LinkedHashMap(prevReminders).apply {
+        put("basal", s.alarms.basalEnabled)
+        put("beforeMeal", s.alarms.fasting.enabled ||
+            s.alarms.beforeLunch.enabled || s.alarms.beforeDinner.enabled)
+        put("twoHour", s.alarms.twoHourAfterMealEnabled)
+        put("bedtime", s.alarms.bedtime.enabled)
+        put("night", s.nightCheckEnabled)
+        put("fasting", s.alarms.fasting.enabled)
+        put("beforeLunch", s.alarms.beforeLunch.enabled)
+        put("beforeDinner", s.alarms.beforeDinner.enabled)
     }
-    if (out["emergency"] == null) {
-        out["emergency"] = mapOf(
-            "doctorPhone" to "", "parentPhone" to "",
-            "hypoTreatmentFa" to s.hypoTreatmentFa,
-        )
+    val prevEmergency = previous?.obj("emergency") ?: emptyMap()
+    out["emergency"] = LinkedHashMap(prevEmergency).apply {
+        putIfAbsent("doctorName", "")
+        putIfAbsent("doctorPhone", "")
+        putIfAbsent("parentPhone", "")
+        putIfAbsent("hospital", "")
+        putIfAbsent("notes", "")
+        put("hypoTreatmentFa", s.hypoTreatmentFa)
+    }
+    if (!out.containsKey("settingsUpdatedAt")) {
+        out["settingsUpdatedAt"] = previous?.get("settingsUpdatedAt")
     }
     @Suppress("UNCHECKED_CAST")
     val alarmsOut = LinkedHashMap(out["alarms"] as Map<String, Any?>)

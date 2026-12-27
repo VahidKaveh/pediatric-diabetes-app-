@@ -47,7 +47,7 @@ class SecureStore(context: Context) {
         if (token.isEmpty()) { clearToken(); true }
         else writeSlot(PREF_CIPHER, PREF_IV, token)
     fun clearToken() {
-        prefs.edit().remove(PREF_CIPHER).remove(PREF_IV).apply()
+        prefs.edit().remove(PREF_CIPHER).remove(PREF_IV).commit()
     }
 
     /** Manager PIN hash (PBKDF2 string). Same key, separate slot. */

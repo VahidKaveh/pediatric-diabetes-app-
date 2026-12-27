@@ -66,8 +66,9 @@ fun EmergencyScreen(state: EmergencyUiState, onCall: (String) -> Unit, onBack: (
 
 /** Manager gate. PIN is verified by the caller (local + server rules). */
 @Composable
-fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String) -> Unit, onBack: () -> Unit) {
+fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String, String) -> Unit, onBack: () -> Unit) {
     var pin by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
     Page(
         bottomBar = {
             Row(
@@ -76,10 +77,11 @@ fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String) -> Unit, onBack: 
             ) {
                 BigButton(
                     if (state.pinChecking) "در حال بررسی رمز…" else "باز کن",
-                    enabled = pin.length >= 4 && !state.pinChecking,
+                    enabled = pin.length >= (if (state.pinIsNew) 6 else 4) &&
+                        (!state.pinIsNew || confirm == pin) && !state.pinChecking,
                     iconRes = R.drawable.ic_lock,
                     modifier = Modifier.weight(1.6f),
-                ) { onUnlock(pin) }
+                ) { onUnlock(pin, confirm) }
                 SecondaryButton(
                     "برگرد", iconRes = R.drawable.ic_back,
                     modifier = Modifier.weight(1f),
@@ -88,7 +90,13 @@ fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String) -> Unit, onBack: 
         },
     ) {
         ScreenTitle("تنظیمات مدیر", "این بخش برای مدیر است.")
-        BigNumberField(pin, { pin = it }, "رمز مدیر", errorFa = state.pinErrorFa, password = true)
+        BigNumberField(pin, { pin = it },
+            if (state.pinIsNew) "رمز تازه مدیر (حداقل ۶ رقم)" else "رمز مدیر",
+            errorFa = state.pinErrorFa, password = true)
+        if (state.pinIsNew) {
+            BigNumberField(confirm, { confirm = it }, "تکرار رمز تازه", password = true)
+            InfoCard("این رمز روی همین گوشی می‌ماند. اگر فراموش شود، راه بازیابی داخل برنامه نیست؛ آن را جای امنی نگه دار.", Tone.WARN)
+        }
     }
 }
 
@@ -152,7 +160,7 @@ fun DoctorOrderScreen(
         InfoCard("فقط وقتی پزشک دستور تازه داده است این‌ها را عوض کن.", Tone.WARN)
         if (state.ruleFa.isNotBlank()) InfoCard(state.ruleFa, Tone.ACCENT, titleFa = "قانون پلکانی پزشک")
         state.proposals.forEach { proposal ->
-            InfoCard(proposal.reasonFa, Tone.WARN, titleFa = "تغییر دوز آماده تأیید", alwaysExpanded = true)
+            InfoCard(proposal.reasonFa, Tone.WARN, titleFa = proposal.titleFa, alwaysExpanded = true)
             BigButton("اعمال همین تغییر", iconRes = R.drawable.ic_check_circle) {
                 onApplyTitration(proposal.key)
             }
@@ -183,6 +191,7 @@ fun AlarmsPermissionsScreen(
     onOpenBatterySettings: () -> Unit,
     onTestAlarm: () -> Unit,
     onBack: () -> Unit,
+    onOpenFullScreenSettings: () -> Unit = {},
 ) {
     Page(
         bottomBar = {
@@ -205,6 +214,12 @@ fun AlarmsPermissionsScreen(
         if (!state.batteryUnrestricted) {
             InfoCard("برای اینکه گوشی برنامه را نخواباند، مصرف باتری برنامه را «بدون محدودیت» کن.", Tone.WARN)
             SecondaryButton("تنظیم باتری") { onOpenBatterySettings() }
+        }
+        if (state.fullScreenGranted) {
+            InfoCard("آلارم تمام‌صفحه فعال است؛ روی صفحه قفل هم باز می‌شود.", Tone.GOOD)
+        } else {
+            InfoCard("آلارم تمام‌صفحه فعال نیست؛ آلارم فقط به صورت اعلان می‌آید و ممکن است دیده نشود.", Tone.WARN)
+            SecondaryButton("فعال کردن آلارم تمام‌صفحه", iconRes = R.drawable.ic_alarm) { onOpenFullScreenSettings() }
         }
         state.testAlarmFa?.let { InfoCard(it, Tone.PLAIN) }
         SecondaryButton("تست آلارم یک دقیقه دیگر", iconRes = R.drawable.ic_alarm) { onTestAlarm() }
@@ -336,7 +351,7 @@ fun AnalysisScreen(state: AnalysisUiState, onRequest: () -> Unit, onBack: () -> 
             }
         },
     ) {
-        ScreenTitle("تحلیل")
+        ScreenTitle("پایش هوشمند CKAR")
         InfoCard(state.statusFa, Tone.PLAIN, titleFa = "وضعیت تحلیل")
         state.resultFa?.let { InfoCard(it, Tone.ACCENT, titleFa = "نتیجه تحلیل") }
         InfoCard("تحلیل فقط پیشنهاد است؛ دوز را عوض نمی‌کند. تغییر دستور فقط با پزشک و مدیر است.", Tone.WARN)
@@ -350,6 +365,8 @@ fun BackupScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onBack: () -> Unit,
+    backupSettingsAvailable: Boolean = false,
+    onApplyBackupSettings: () -> Unit = {},
 ) {
     Page(
         bottomBar = {
@@ -374,11 +391,17 @@ fun BackupScreen(
         ScreenTitle("پشتیبان و بازیابی")
         InfoCard(
             "پشتیبان را در فایلی که خودت انتخاب می‌کنی ذخیره می‌کند. " +
-                "بازیابی، دفتر فعلی را بدون تأیید تو عوض نمی‌کند.",
+                "بازیابی، ثبت‌های فایل را به دفتر اضافه می‌کند و چیزی را پاک نمی‌کند؛ تکراری‌ها رد می‌شوند.",
             Tone.PLAIN, titleFa = "پشتیبان یعنی چه؟",
             summaryFa = "یک فایل از دفتر می‌سازی؛ بازیابی بدون تأیید تو چیزی را عوض نمی‌کند.",
         )
         messageFa?.let { InfoCard(it, Tone.GOOD, titleFa = "نتیجه") }
+        if (backupSettingsAvailable) {
+            InfoCard("تنظیمات داخل فایل پشتیبان هنوز اعمال نشده است.", Tone.WARN)
+            BigButton("اعمال تنظیمات فایل پشتیبان", enabled = !busy) {
+                onApplyBackupSettings()
+            }
+        }
     }
 }
 

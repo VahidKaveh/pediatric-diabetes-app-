@@ -142,6 +142,41 @@ fun nextMealWithin2h(entryMs: Long): Boolean {
     return meals.any { m -> m - nowMin in 1..120 }
 }
 
+/** Server-mirroring next-meal check: upcoming within 2h AND that
+ *  meal not already logged today (Tehran day). */
+fun nextMealUnlogged(entries: List<LogEntry>, entryMs: Long): Boolean {
+    val nowMin = tehranMinutesOfDay(entryMs)
+    val meals = listOf(
+        MealKey.BREAKFAST to 7 * 60 + 30,
+        MealKey.LUNCH to 13 * 60,
+        MealKey.DINNER to 19 * 60 + 30,
+    )
+    val today = tehranDayKey(entryMs)
+    return meals.any { (meal, m) ->
+        m - nowMin in 1..120 && entries.none {
+            it.kind == EntryKind.MEAL && it.trusted &&
+                !it.isPostMealCorrection && it.meal == meal &&
+                tehranDayKey(it.occurredAtMs) == today
+        }
+    }
+}
+
+/** Glucose trend vs the previous trusted reading within 3h,
+ *  mirroring the server: diff <= -30 falling, >= +30 rising. */
+fun glucoseTrend(entries: List<LogEntry>, glucose: Double, nowMs: Long): Trend? {
+    val prev = entries.filter {
+        it.trusted && it.deletedAtMs == null && it.glucose != null &&
+            !it.isContextOnly && it.occurredAtMs < nowMs &&
+            nowMs - it.occurredAtMs <= 3L * 3600 * 1000
+    }.maxByOrNull { it.occurredAtMs } ?: return null
+    val diff = glucose - prev.glucose!!
+    return when {
+        diff <= -30 -> Trend.FALLING
+        diff >= 30 -> Trend.RISING
+        else -> Trend.STEADY
+    }
+}
+
 fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
     val learningMayApply = input.learning?.applyToDose == true &&
         input.learning.doctorConfirmed

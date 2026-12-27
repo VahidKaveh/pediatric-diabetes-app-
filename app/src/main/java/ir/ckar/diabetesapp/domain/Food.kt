@@ -52,7 +52,7 @@ data class FoodItem(
     /* Custom foods may carry an explicit household amount. */
     val amountPerRef: Double? = null,
     val amountUnitFa: String? = null,
-    /* Manager/backstage layer only; never shown in Neda's picker.
+    /* Manager/backstage layer only; never shown in the caregiver picker.
      * doctor_rule | package_label | iranian_academic | usda |
      * family_recipe | low_confidence_fallback */
     val sourceLayer: String = "usda",

@@ -168,7 +168,19 @@ class HttpUrlConnectionRawHttp(
             conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.readBytes()?.toString(Charsets.UTF_8).orEmpty()
+            // Bounded read: a hostile/broken endpoint must not OOM
+            // the phone with an endless body (8 MB cap).
+            val body = stream?.let { s ->
+                val buf = ByteArray(8192); val out = java.io.ByteArrayOutputStream()
+                var total = 0
+                while (true) {
+                    val n = s.read(buf); if (n < 0) break
+                    total += n
+                    if (total > 8_000_000) throw java.io.IOException("response too large")
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray().toString(Charsets.UTF_8)
+            }.orEmpty()
             return RawResponse(status, body)
         } catch (e: ConnectException) {
             throw NeverArrivedException(e)

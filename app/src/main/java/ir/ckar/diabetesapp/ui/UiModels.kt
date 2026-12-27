@@ -42,6 +42,8 @@ data class HomeUiState(
     val syncWarningFa: String? = null,
     val glucoseAdviceFa: String? = null,
     val titrationFa: String? = null,
+    val titrationTitleFa: String = "قانون پلکانی پزشک",
+    val basalReturnFa: String? = null,
 )
 
 data class GlucoseUiState(
@@ -128,12 +130,13 @@ data class ReportUiState(
 )
 
 data class ManagerUiState(
+    val pinIsNew: Boolean = false,
     val pinErrorFa: String? = null,
     val pinChecking: Boolean = false,
     val unlocked: Boolean = false,
 )
 
-data class TitrationProposalUi(val key: String, val reasonFa: String)
+data class TitrationProposalUi(val key: String, val reasonFa: String, val titleFa: String = "قانون پلکانی پزشک")
 
 data class DoctorOrderUiState(
     val coefficientFa: String = "",
@@ -150,6 +153,7 @@ data class PermissionsUiState(
     val notificationsGranted: Boolean = false,
     val exactAlarmGranted: Boolean = false,
     val batteryUnrestricted: Boolean = false,
+    val fullScreenGranted: Boolean = true,
     val testAlarmFa: String? = null,
 )
 

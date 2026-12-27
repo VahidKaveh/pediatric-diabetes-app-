@@ -31,6 +31,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openExactAlarmSettings: () -> Unit,
         openBatterySettings: () -> Unit,
         testAlarm: () -> Unit,
+        openFullScreenSettings: () -> Unit = {},
     ): AppCallbacks {
         val c = controller
         return AppCallbacks(
@@ -85,6 +86,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             migrationGoPairing = c::migrationGoPairing,
             migrationDismiss = c::migrationDismiss,
             dismissNotice = c::dismissNotice,
+            askSaveNoInsulin = c::askSaveNoInsulin,
+            applyBackupSettings = c::applyBackupSettings,
+            openFullScreenSettings = openFullScreenSettings,
+            dismissGlucoseAdvice = c::dismissGlucoseAdvice,
         )
     }
 }

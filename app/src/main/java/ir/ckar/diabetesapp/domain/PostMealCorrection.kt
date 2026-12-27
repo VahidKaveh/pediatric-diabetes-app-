@@ -50,8 +50,10 @@ fun decidePostMealCorrection(
         ?: return PostMealCorrectionDecision(PostMealCorrectionOutcome.NONE)
 
     val elapsedMinutes = (nowMs - meal.occurredAtMs) / 60000.0
+    // Doctor order is the two-hour check: 90..150 min for a 120-min
+    // target. A bedtime reading hours later is NOT this correction.
     val windowStart = maxOf(60, twoHourMinutes - 30).toDouble()
-    val windowEnd = (twoHourMinutes + 90).toDouble()
+    val windowEnd = (twoHourMinutes + 30).toDouble()
     if (elapsedMinutes !in windowStart..windowEnd) {
         return PostMealCorrectionDecision(PostMealCorrectionOutcome.NONE)
     }
@@ -151,7 +153,7 @@ fun decidePostMealCorrection(
     } else {
         " گرد کردن طبق دستور پزشک است: کسر زیر ۰٫۵ پایین و بالای ۰٫۵ بالا."
     }
-    val formulaFa = "قند دو ساعت بعد ${meal.meal!!.fa} ${faNum(glucose)} و بالای ${faNum(dose.threshold)} است. " +
+    val formulaFa = "قند دو ساعت بعد ${meal.meal!!.fa} (${faNum(elapsedMinutes)} دقیقه بعد از وعده) ${faNum(glucose)} و بالای ${faNum(dose.threshold)} است. " +
         "حساب اصلاحی: (${faNum(glucose)}−${faNum(dose.threshold)})÷${faNum(dose.correctionDivisor)}×${faNum(coeff, 1)} = ${faNum(raw, 2)} واحد؛ " +
         "بعد از گرد کردن ${faNum(suggested)} واحد."
     return if (suggested > 0) {

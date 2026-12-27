@@ -45,6 +45,14 @@ class NextStepWidget : AppWidgetProvider() {
             editor.remove("show_glucose_$id").remove("shortcut_$id")
         }
         editor.apply()
+        // No remaining widget may show glucose: drop the stored value.
+        val manager = AppWidgetManager.getInstance(context)
+        val remaining = manager.getAppWidgetIds(
+            ComponentName(context, NextStepWidget::class.java)
+        ).filter { it !in ids }
+        if (remaining.none { configOf(context, it).showLastGlucose }) {
+            prefs(context).edit().remove("glucose").apply()
+        }
     }
 
     companion object {
@@ -102,6 +110,9 @@ class NextStepWidget : AppWidgetProvider() {
                 .apply()
             val manager = AppWidgetManager.getInstance(context)
             render(context, manager, widgetId)
+            // Fresh snapshot now (e.g. glucose just turned on must not
+            // say "not recorded" until the next app refresh).
+            PlatformWorkers.enqueueRefreshNow(context)
         }
 
         private fun snapshotOf(context: Context): WidgetSnapshot {

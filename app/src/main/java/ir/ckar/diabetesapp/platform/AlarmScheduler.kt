@@ -91,7 +91,12 @@ object AlarmScheduler {
         val future = all.filter { it.triggerAtMillis > now }
         save(context, future)
         missed.forEach { a ->
+            // Distinct :late id/kind so the next refreshAll (which
+            // cancels domain alarms not in its wanted set) cannot
+            // cancel this late delivery before it fires.
             schedule(context, a.copy(
+                id = a.id + ":late",
+                kind = a.kind + ":late",
                 triggerAtMillis = now + 5_000,
                 titleFa = "دیر شده: " + a.titleFa,
             ))

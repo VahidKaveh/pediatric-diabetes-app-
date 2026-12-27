@@ -218,8 +218,15 @@ fun planLegacyMigration(
     jsonObject(LegacyKeys.LOCAL_DB)?.let { db ->
         localSettings = db.obj("settings")
         pinHash = db.str("pinHash")
+        // Legacy rows are unvalidated: flag unverifiedImport so they
+        // never enter dose math/learning as trusted records.
         localEntries = db.list("entries")?.mapNotNull { it.asObject() }
-            ?: emptyList()
+            ?.map { e ->
+                val payload = LinkedHashMap(
+                    e["payload"] as? Map<String, Any?> ?: emptyMap())
+                payload["unverifiedImport"] = true
+                LinkedHashMap(e).apply { put("payload", payload) }
+            } ?: emptyList()
         customFoods = db.list("customFoods")?.mapNotNull { it.asObject() }
             ?: emptyList()
         unknownFoods = db.list("unknownFoods")?.mapNotNull { it.asObject() }

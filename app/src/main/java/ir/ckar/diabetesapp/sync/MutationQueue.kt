@@ -207,6 +207,10 @@ class MutationQueue(
         val stoppedEarly: Boolean,
         val stopReasonFa: String?,
         val remainingPending: Int,
+        /** Entry mutation ids the server accepted / parked this flush,
+         *  so local rows can move QUEUED -> SYNCED / FAILED. */
+        val acceptedIds: List<String> = emptyList(),
+        val parkedIds: List<String> = emptyList(),
     )
 
     /**
@@ -225,6 +229,19 @@ class MutationQueue(
         var sent = 0
         var parked = 0
         var stopReason: String? = null
+        val acceptedIds = mutableListOf<String>()
+        val parkedIds = mutableListOf<String>()
+        // addEntry ids already parked (this flush or earlier): a
+        // dependent update/delete for such an entry can never get a
+        // server id, so it parks with the root cause instead of
+        // staying PENDING forever and blocking every sync.
+        val failedEntryIds = failed()
+            .filter { it.action == "addEntry" }
+            .map { it.clientMutationId }.toMutableSet()
+        fun parkItem(item: QueuedMutation, reasonFa: String) {
+            park(item, reasonFa); parked++; parkedIds += item.clientMutationId
+            if (item.action == "addEntry") failedEntryIds += item.clientMutationId
+        }
 
         // updateEntry queued behind its own addEntry has no numeric
         // server id yet; rewrite it from the accepted addEntry result.
@@ -243,6 +260,15 @@ class MutationQueue(
                     (onlyFailedId != null && item.clientMutationId != onlyFailedId))
             ) continue
 
+            val dependentKey = item.args["entryClientMutationId"] as? String
+            if (item.action in setOf("updateEntry", "deleteEntry") &&
+                dependentKey != null && dependentKey in failedEntryIds
+            ) {
+                parkItem(item,
+                    "ثبت اصلی این تغییر را سرور قبول نکرده و در صندوق مانده؛ " +
+                        "اول همان ثبت را مدیر بررسی کند، بعد این تغییر فرستاده می‌شود.")
+                continue
+            }
             val itemToSend = if (item.action == "updateEntry" &&
                 item.args["id"] == null
             ) {
@@ -261,12 +287,11 @@ class MutationQueue(
             } else item
             val blockedBy = dependentCustomFoodKey(itemToSend, failedCustomKeys)
             if (blockedBy != null) {
-                park(
+                parkItem(
                     item,
                     "غذای برچسبی این وعده روی سرور ذخیره نشده؛ اول آن غذا را " +
                         "در صندوق بررسی کن، بعد این وعده را دوباره بفرست.",
                 )
-                parked++
                 continue
             }
 
@@ -278,27 +303,35 @@ class MutationQueue(
                         }
                     }
                     store.delete(item.clientMutationId)
-                    sent++
+                    sent++; acceptedIds += item.clientMutationId
+                    dependentKey?.let { acceptedIds += it }
                 }
                 is TransportOutcome.Refused -> {
-                    park(item, outcome.messageFa); parked++
+                    parkItem(item, outcome.messageFa)
                     if (item.action == "addCustomFood") {
                         (item.args["clientKey"] as? String)
                             ?.let { failedCustomKeys.add(it) }
                     }
                 }
                 is TransportOutcome.Unreadable -> {
-                    // Unreadable 2xx = wrong endpoint / captive portal,
-                    // not this mutation's fault: stop, park nothing.
-                    touchAttempt(item)
-                    stopReason = outcome.messageFa
-                    break
+                    // Unreadable 2xx = wrong endpoint / captive portal:
+                    // stop first; but the same item unreadable 3 times
+                    // parks with the reason so the queue behind it and
+                    // the manager inbox are not blocked forever.
+                    if (item.attempts + 1 >= 3) {
+                        parkItem(item, outcome.messageFa +
+                            " (چند بار پشت سر هم جواب خوانا نیامد؛ در صندوق بررسی بماند.)")
+                    } else {
+                        touchAttempt(item)
+                        stopReason = outcome.messageFa
+                        break
+                    }
                 }
                 is TransportOutcome.HttpError -> {
                     if (classifyHttpStatus(outcome.status) ==
                         FlushDisposition.PARK_AND_CONTINUE
                     ) {
-                        park(item, outcome.messageFa); parked++
+                        parkItem(item, outcome.messageFa)
                         if (item.action == "addCustomFood") {
                             (item.args["clientKey"] as? String)
                                 ?.let { failedCustomKeys.add(it) }
@@ -320,6 +353,8 @@ class MutationQueue(
             sent = sent, parked = parked,
             stoppedEarly = stopReason != null, stopReasonFa = stopReason,
             remainingPending = pending().size,
+            acceptedIds = acceptedIds.distinct(),
+            parkedIds = parkedIds.distinct(),
         )
     }
 

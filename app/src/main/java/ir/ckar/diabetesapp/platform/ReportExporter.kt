@@ -17,15 +17,27 @@ import java.io.FileOutputStream
 object ReportExporter {
 
     private fun exportDir(context: Context): File =
-        File(context.cacheDir, "reports").apply { mkdirs() }
+        File(context.cacheDir, "reports").apply {
+            mkdirs()
+            // Old reports carry medical data: keep only the newest.
+            listFiles()?.sortedByDescending { it.lastModified() }
+                ?.drop(1)?.forEach { runCatching { it.delete() } }
+        }
+    /** Safe file name: no path separators/traversal from any caller. */
+    private fun safeName(fileName: String): String =
+        fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('.').ifEmpty { "report" }
 
     fun writeCsv(context: Context, fileName: String, rows: List<List<String>>): File {
-        val file = File(exportDir(context), fileName)
+        val file = File(exportDir(context), safeName(fileName))
         file.writeText(
             buildString {
                 append('\uFEFF') // UTF-8 BOM so spreadsheet apps read Persian correctly
                 rows.forEach { row ->
-                    append(row.joinToString(",") { cell ->
+                    append(row.joinToString(",") { raw ->
+                        // CSV formula injection: neutralize leading =+-@
+                        val cell = if (raw.isNotEmpty() &&
+                            raw[0] in "=+-@\t\r") "'$raw" else raw
                         val escaped = cell.replace("\"", "\"\"")
                         if (cell.any { it == ',' || it == '"' || it == '\n' }) "\"$escaped\"" else escaped
                     })
@@ -48,12 +60,20 @@ object ReportExporter {
         val titlePaint = Paint().apply { textSize = 20f; isFakeBoldText = true }
         val bodyPaint = Paint().apply { textSize = 13f }
         val lineHeight = 22f
-        val maxChars = 85
-
-        val wrapped = linesFa.flatMap { line ->
-            if (line.length <= maxChars) listOf(line)
-            else line.chunked(maxChars)
+        // Word-aware wrap by measured width, never mid-word chunks.
+        val maxWidth = pageWidth - margin * 2
+        fun wrap(line: String): List<String> {
+            if (bodyPaint.measureText(line) <= maxWidth) return listOf(line)
+            val out = mutableListOf<String>(); var cur = ""
+            for (word in line.split(" ")) {
+                val next = if (cur.isEmpty()) word else "$cur $word"
+                if (bodyPaint.measureText(next) <= maxWidth) cur = next
+                else { if (cur.isNotEmpty()) out += cur; cur = word }
+            }
+            if (cur.isNotEmpty()) out += cur
+            return out
         }
+        val wrapped = linesFa.flatMap { wrap(it) }
 
         var pageNumber = 1
         var index = 0
@@ -78,12 +98,17 @@ object ReportExporter {
             if (index >= wrapped.size) break
         }
 
-        val file = File(exportDir(context), fileName)
+        val file = File(exportDir(context), safeName(fileName))
         FileOutputStream(file).use { document.writeTo(it) }
         document.close()
         return file
     }
 
+    fun writeTextFile(context: Context, fileName: String, content: String): File {
+        val file = File(exportDir(context), safeName(fileName))
+        file.writeText(content, Charsets.UTF_8)
+        return file
+    }
     fun shareIntent(context: Context, file: File, mimeType: String, chooserTitleFa: String): Intent {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -118,6 +143,16 @@ object ReportExporter {
     }.getOrDefault(false)
 
     fun readFromUri(context: Context, source: Uri): ByteArray? = runCatching {
-        context.contentResolver.openInputStream(source)?.use { it.readBytes() }
+        context.contentResolver.openInputStream(source)?.use { s ->
+            val buf = ByteArray(8192)
+            val out = java.io.ByteArrayOutputStream(); var total = 0
+            while (true) {
+                val n = s.read(buf); if (n < 0) break
+                total += n
+                if (total > 10_000_000) return@runCatching null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        }
     }.getOrNull()
 }

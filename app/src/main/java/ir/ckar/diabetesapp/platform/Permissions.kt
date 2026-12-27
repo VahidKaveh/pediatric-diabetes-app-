@@ -18,7 +18,22 @@ object PlatformPermissions {
         notificationsGranted = notificationsGranted(context),
         exactAlarmGranted = AlarmScheduler.canScheduleExact(context),
         batteryUnrestricted = batteryUnrestricted(context),
+        fullScreenGranted = fullScreenGranted(context),
     )
+    fun fullScreenGranted(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return true
+        val nm = context.getSystemService(
+            android.app.NotificationManager::class.java) ?: return true
+        return nm.canUseFullScreenIntent()
+    }
+    fun fullScreenSettingsIntent(context: Context): Intent =
+        if (Build.VERSION.SDK_INT >= 34) {
+            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                Uri.parse("package:${context.packageName}"))
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}"))
+        }
 
     fun notificationsGranted(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
