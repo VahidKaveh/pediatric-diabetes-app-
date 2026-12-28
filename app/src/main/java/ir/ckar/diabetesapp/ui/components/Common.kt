@@ -322,6 +322,7 @@ fun BigNumberField(
     decimal: Boolean = false,
     autoFocus: Boolean = false,
     password: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val focusRequester = remember { FocusRequester() }
     OutlinedTextField(
@@ -359,7 +360,7 @@ fun BigNumberField(
             PasswordVisualTransformation()
         } else VisualTransformation.None,
         shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
+        modifier = modifier.fillMaxWidth().heightIn(min = 72.dp)
             .then(
                 if (autoFocus) {
                     Modifier.focusRequester(focusRequester)

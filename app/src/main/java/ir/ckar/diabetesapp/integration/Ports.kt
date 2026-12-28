@@ -24,6 +24,11 @@ data class StoredEntry(
     val corrupt: Boolean = false,
     /** SYNCED | QUEUED | FAILED | LOCAL_ONLY */
     val syncState: String = "LOCAL_ONLY",
+    /* test29: server updatedAt this local copy is based on, when the
+       server sends one. Sent back as expectedVersion on update/delete
+       (unknown fields are ignored by the live server today; full CAS
+       needs a server change). */
+    val baseUpdatedAtIso: String? = null,
 )
 
 interface LogStore {
@@ -112,6 +117,8 @@ interface SyncPort {
     /** Retry one parked mutation (if [id] != null) or all parked mutations. */
     suspend fun retryFailed(id: String? = null): MutationQueue.FlushReport? =
         flush(includeFailed = true)
+    /** Actions still PENDING, for pull-before-flush conflict checks. */
+    suspend fun queuePendingActions(): List<String> = emptyList()
     suspend fun deleteFailed(id: String): Boolean = false
     suspend fun deleteQueuedOrFailed(id: String): Boolean = false
 }

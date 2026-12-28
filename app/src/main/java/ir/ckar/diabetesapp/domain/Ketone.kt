@@ -246,13 +246,16 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
     } else "${faNum(persistence)} دقیقه"
     return KetoneDecision(
         KetoneLevel.WATCH,
+        /* test29: neutral. Whether a correction is given is decided
+           (and worded) by the correction decision, not here — this
+           text must never say «give correction» when that decision
+           blocked or gave none. */
         if (input.correctionGiven) {
             "قند ${faNum(g)} بالاست. اصلاحی داده شد؛ آب بخورد و $waitFa " +
                 "دیگر قند را دوباره بگیر. فعلاً هشدار کتون نیست."
         } else {
-            "قند ${faNum(g)} بالاست. اصلاحی را طبق دستور پزشک بده، آب " +
-                "بخورد و $waitFa دیگر قند را دوباره بگیر. فعلاً هشدار " +
-                "کتون نیست."
+            "قند ${faNum(g)} بالاست. آب بخورد و $waitFa دیگر قند را " +
+                "دوباره بگیر. فعلاً هشدار کتون نیست."
         },
         "single_high", persistence,
     )

@@ -76,6 +76,12 @@ data class SnackAdviceInput(
     val learning: LearningDoseInput? = null,
     val nextMealUnlogged: Boolean = false,
     val pendingInsulin: Boolean = false,
+    /* test29: zero-food correction spacing = standalone limit. */
+    val standaloneMinMinutes: Double = 180.0,
+    /* A merged correction was already gated when it was decided;
+       the zero-food gate must not re-block it (2 h post-meal). */
+    val mergedCorrection: Boolean = false,
+    val wallNowMs: Long? = null,
 )
 
 enum class SnackOutcome { NO_SEPARATE, NORMAL, RECHECK, ASK }
@@ -352,10 +358,46 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
         )
     }
     if (input.foodUnits <= 0) {
+        val zeroMinutes = effectiveLastRapid?.let {
+            (input.entryMs - it.atMs) / 60000.0
+        }
         if (input.normalFinalUnits > 0) {
-            return normal(
+            /* test29: a zero-unit snack correction is a standalone
+               correction in disguise — same night and spacing gates,
+               never a bypass. Merged corrections were already gated
+               when decided and keep their single injection. */
+            if (!input.mergedCorrection) {
+                if (tehranMinutesOfDay(input.entryMs) in 0 until 5 * 60 ||
+                    (input.wallNowMs?.let {
+                        tehranMinutesOfDay(it) in 0 until 5 * 60
+                    } == true)) {
+                    return make(
+                        SnackOutcome.ASK, 0.0,
+                        "قند نیمه‌شب بالاست؛ اصلاحی خودکار نزن. طبق " +
+                            "برنامه چک شب عمل کن و اگر علامت دارد یا " +
+                            "بالا ماند از تیم درمان بپرس.",
+                        null, zeroMinutes,
+                    )
+                }
+                val minGap = max(
+                    input.standaloneMinMinutes,
+                    rule.minMinutesSinceRapid,
+                )
+                if (zeroMinutes != null && zeroMinutes < minGap) {
+                    return make(
+                        SnackOutcome.ASK, 0.0,
+                        "از انسولین قبلی هنوز زیاد نگذشته؛ الان اصلاحی " +
+                            "جدا نزن. بعداً قند را دوباره بگیر یا از " +
+                            "$askName بپرس.",
+                        null, zeroMinutes,
+                    )
+                }
+            }
+            return make(
+                SnackOutcome.NORMAL, input.normalFinalUnits,
                 "خوراکی واحد غذا ندارد، ولی قند تازه بالاست؛ بخش اصلاحی " +
                     "دستور پزشک حساب شد.",
+                null, zeroMinutes,
             )
         }
         val lowNote = if (input.glucose < rule.glucoseMin ||
@@ -369,6 +411,7 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             SnackOutcome.NO_SEPARATE, 0.0,
             "این خوراکی واحد غذا ندارد و قند اصلاحی نمی‌خواهد؛ انسولین " +
                 "جدا لازم نیست." + lowNote,
+            null, zeroMinutes,
         )
     }
     if (input.glucose < rule.glucoseMin ||

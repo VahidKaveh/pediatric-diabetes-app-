@@ -320,6 +320,10 @@ class RepositorySyncPort(
                 }
             }
         }
+    override suspend fun queuePendingActions(): List<String> =
+        withContext(Dispatchers.IO) {
+            repo.queue.pending().map { it.action }
+        }
     override suspend fun queueFailedIds(): Set<String> =
         withContext(Dispatchers.IO) {
             val items = repo.queue.failed()

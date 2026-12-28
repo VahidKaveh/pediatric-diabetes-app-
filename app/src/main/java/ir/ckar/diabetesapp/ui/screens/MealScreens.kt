@@ -20,12 +20,15 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -198,14 +201,19 @@ fun MealFoodScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        state.foods.forEach { food -> FoodRow(food, onQuantityChange) }
+        state.selectedSummaryFa?.let {
+            InfoCard(it, Tone.ACCENT, titleFa = "انتخاب تو و جمع کربوهیدرات",
+                alwaysExpanded = true)
+        }
+        state.foods.forEach { food ->
+            key(food.id) { FoodRow(food, onQuantityChange) }
+        }
         if (state.hasMoreFoods) {
             SecondaryButton(
                 state.moreFoodsLabelFa ?: "نمایش بیشتر",
                 iconRes = R.drawable.ic_chevron_down,
             ) { onShowMore() }
         }
-        state.selectedSummaryFa?.let { InfoCard(it, Tone.ACCENT, titleFa = "انتخاب تو") }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = state.illness,
                 onCheckedChange = { onContextChange(it, state.activity) })
@@ -315,35 +323,45 @@ private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit
                 // by recomposition. External +/- changes sync via the
                 // tracked quantity below.
                 var gramsText by remember(food.id) { mutableStateOf("") }
-                var lastQuantity by remember(food.id) { mutableStateOf(-1.0) }
-                if (food.quantity != lastQuantity) {
-                    val typedGrams = gramsText.toDoubleOrNull()
-                    val typedQuantity = typedGrams?.div(food.gramsPerReference)
-                    if (typedQuantity == null ||
-                        kotlin.math.abs(typedQuantity - food.quantity) > 0.001
-                    ) {
-                        gramsText = if (food.quantity > 0) {
-                            val g = food.quantity * food.gramsPerReference
-                            val r = kotlin.math.round(g * 10) / 10
-                            if (r % 1.0 == 0.0) r.toLong().toString()
-                            else r.toString()
-                        } else ""
+                var gramsFocused by remember(food.id) { mutableStateOf(false) }
+                // Sync from +/- only while NOT typing: overwriting the
+                // field mid-tap made the first tap/keystroke vanish.
+                LaunchedEffect(food.quantity, gramsFocused) {
+                    if (!gramsFocused) {
+                        val typedQuantity = gramsText.toDoubleOrNull()
+                            ?.div(food.gramsPerReference)
+                        if (typedQuantity == null ||
+                            kotlin.math.abs(typedQuantity - food.quantity) > 0.001
+                        ) {
+                            gramsText = if (food.quantity > 0) {
+                                val g = food.quantity * food.gramsPerReference
+                                val r = kotlin.math.round(g * 10) / 10
+                                if (r % 1.0 == 0.0) r.toLong().toString()
+                                else r.toString()
+                            } else ""
+                        }
                     }
-                    lastQuantity = food.quantity
                 }
                 BigNumberField(
                     gramsText,
                     { raw ->
                         gramsText = raw
                         val grams = raw.toDoubleOrNull()
-                        if (grams != null && grams > 0) {
-                            onQuantityChange(
-                                food.id, grams / food.gramsPerReference)
+                        when {
+                            grams != null && grams > 0 ->
+                                onQuantityChange(
+                                    food.id, grams / food.gramsPerReference)
+                            grams == 0.0 ->
+                                // Zeroed food leaves the selections.
+                                onQuantityChange(food.id, 0.0)
                         }
                     },
                     "با ترازو چند گرم شد؟ (اختیاری)",
                     helperFa = "وزن واقعی دقیق‌تر است؛ برنامه خودش حساب می‌کند.",
                     decimal = true,
+                    modifier = Modifier.onFocusChanged {
+                        gramsFocused = it.isFocused
+                    },
                 )
             }
             /* Illness-day warning inside the selected food's own
@@ -481,7 +499,7 @@ fun DoseResultScreen(
                     ) { onNotInjected() }
                 }
                 is DoseDecisionUi.NoInject -> BigButton(
-                    "ثبت کن، انسولین نمی‌خواهد", enabled = !saving && canAct,
+                    "ثبت غذا، انسولین نمی‌خواهد", enabled = !saving && canAct,
                     iconRes = R.drawable.ic_check_circle,
                 ) { onSaveNoInsulin() }
                 is DoseDecisionUi.Ask -> {

@@ -264,9 +264,8 @@ class IntegrationTest {
         val decision = c.state.value.decision
         assertTrue(decision is DoseDecisionUi.Inject)
         assertEquals("۱", (decision as DoseDecisionUi.Inject).unitsFa)
-        // Pending entry exists until زدم/نزدم.
-        assertEquals("pending", store.rows.last().status)
-        assertNotNull(c.state.value.home.pendingConfirmFa)
+        // test29: no entry on the dose page; created on زدم.
+        assertTrue(store.rows.none { it.kind == "meal" })
         c.injected(); settle()
         assertEquals("injected", store.rows.last().status)
         assertNull(c.state.value.home.pendingConfirmFa)
@@ -509,16 +508,12 @@ class IntegrationTest {
         assertEquals("۲", card.unitsFa)
         assertTrue(card.canMergeWithFood)
         assertTrue(card.summaryFa!!.contains("۲ واحد"))
-        // Acknowledge the ketone warning so the pending correction
-        // row exists; merging must then close that exact row.
+        // test29: ack creates no entry; merging consumes the
+        // in-memory correction, no pending correction row remains.
         c.setWarningsAck(true); settle()
-        assertTrue(store.rows.any { it.status == "pending" })
+        assertTrue(store.rows.none { it.status == "pending" })
         c.mergeCorrectionWithFood(); settle()
         assertEquals(Destination.MEAL, c.state.value.destination)
-        val correctionRow = store.rows.first {
-            it.payload["mergedIntoNextMeal"] == true
-        }
-        assertEquals("not_injected", correctionRow.status)
         assertTrue(store.rows.none {
             it.status == "pending" &&
                 it.payload["dosePurpose"] != null
@@ -532,8 +527,10 @@ class IntegrationTest {
         assertEquals("۵", (merged as DoseDecisionUi.Inject).unitsFa)
         assertTrue(merged.summaryFa!!.contains("جدا نزن"))
         c.setWarningsAck(true); settle()
+        assertTrue(store.rows.none { it.status == "pending" })
+        c.injected(); settle()
         assertEquals(5.0, store.rows.last().payload["finalUnits"])
-        assertEquals("pending", store.rows.last().status)
+        assertEquals("injected", store.rows.last().status)
     }
 
     @Test fun ketoneSymptomsRecorded() = runBlocking {

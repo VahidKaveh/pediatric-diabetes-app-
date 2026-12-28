@@ -69,7 +69,7 @@ fun lastMeasuredReading(
     var best: LastGlucoseReading? = null
     for (e in entries) {
         if (e.kind != EntryKind.GLUCOSE && e.kind != EntryKind.MEAL) continue
-        if (!e.trusted) continue
+        if (!e.trusted || e.deletedAtMs != null) continue
         /* A stored 0/negative is corrupt, not a reading. */
         val value = e.glucose?.takeIf { it.isFinite() && it > 0 } ?: continue
         if (e.isContextOnly && e.glucoseMeasuredAtMs == null) continue

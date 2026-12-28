@@ -70,6 +70,41 @@ class Phase8MultiDeviceSyncTest {
             return mapOf("ok" to true, "id" to serverId)
         }
 
+        /** test29: deleteEntry tombstones the target row (by numeric
+            id or entryClientMutationId), like the live server. */
+        @Synchronized
+        fun deleteEntry(args: Map<String, Any?>): Map<String, Any?> {
+            val targetKey = (args["entryClientMutationId"] as? String)
+                ?.takeIf { it in entries }
+                ?: entries.entries.firstOrNull { (_, row) ->
+                    (row["id"] as? Number)?.toLong() ==
+                        (args["id"] as? Number)?.toLong()
+                }?.key
+                ?: return mapOf("ok" to false, "message" to "not found")
+            val row = LinkedHashMap(entries.getValue(targetKey))
+            row["deletedAt"] = isoOf(System.currentTimeMillis())
+            entries[targetKey] = row
+            return mapOf("ok" to true, "id" to row["id"])
+        }
+
+        /** updateEntry targets the existing row, never a new one. */
+        @Synchronized
+        fun updateEntry(args: Map<String, Any?>): Map<String, Any?> {
+            val targetKey = (args["entryClientMutationId"] as? String)
+                ?.takeIf { it in entries }
+                ?: entries.entries.firstOrNull { (_, row) ->
+                    (row["id"] as? Number)?.toLong() ==
+                        (args["id"] as? Number)?.toLong()
+                }?.key
+                ?: return addOrUpdateEntry(args)
+            val row = LinkedHashMap(entries.getValue(targetKey))
+            (args["status"] as? String)?.let { row["status"] = it }
+            (args["payload"] as? Map<*, *>)?.let { row["payload"] = it }
+            (args["occurredAt"] as? String)?.let { row["occurredAt"] = it }
+            entries[targetKey] = row
+            return mapOf("ok" to true, "id" to row["id"])
+        }
+
         @Synchronized
         fun markEducation(args: Map<String, Any?>): Map<String, Any?> {
             val roleWire = (args["role"] as? String) ?: FamilyDeviceRole.MOTHER.wire
@@ -153,7 +188,9 @@ class Phase8MultiDeviceSyncTest {
             val copy = pending.toList()
             for (item in copy) {
                 when (item.action) {
-                    "addEntry", "updateEntry" -> server.addOrUpdateEntry(item.args)
+                    "addEntry" -> server.addOrUpdateEntry(item.args)
+                    "updateEntry" -> server.updateEntry(item.args)
+                    "deleteEntry" -> server.deleteEntry(item.args)
                     "markEducation" -> server.markEducation(item.args)
                 }
                 accepted += item.id
@@ -169,6 +206,7 @@ class Phase8MultiDeviceSyncTest {
             )
         }
 
+        override suspend fun queuePendingActions() = pending.map { it.action }
         override suspend fun queueCounts() = pending.size to failed.size
         override suspend fun queuePendingIds(): Set<String> = pending.map { it.id }.toSet()
         override suspend fun queueFailedIds(): Set<String> = failed.map { it.id }.toSet()
@@ -448,6 +486,37 @@ class Phase8MultiDeviceSyncTest {
         assertEquals(1, server.entries.size)
         assertEquals(setOf("record"), server.educationProfiles["mother:dev-m"]?.readLessonIds)
         assertNull(motherPhone.state.value.home.syncWarningFa)
+    }
+
+    @Test
+    fun deleteOnOnePhoneTombstonesOnOtherPhone() = runBlocking {
+        val server = FakeFamilyServer()
+        val (motherPhone, _, _) = makePhone(server, FamilyDeviceRole.MOTHER, "dev-m")
+        val (fatherPhone, _, _) = makePhone(server, FamilyDeviceRole.FATHER, "dev-f")
+        motherPhone.start(); delay(60)
+        fatherPhone.start(); delay(60)
+
+        motherPhone.saveGlucose("131", emptyList(), "")
+        delay(80)
+        assertTrue(motherPhone.syncNowInternal(pull = true))
+        assertTrue(fatherPhone.syncNowInternal(pull = true))
+        assertEquals("۱۳۱", fatherPhone.state.value.home.lastGlucoseFa)
+        assertEquals(1, server.entries.size)
+
+        // Mother deletes the wrong entry from the log; the tombstone
+        // must reach the server and then father's phone.
+        val entryId = motherPhone.state.value.logEntries.first().id
+        motherPhone.deleteEntryFromLog(entryId)
+        delay(80)
+        assertTrue(motherPhone.syncNowInternal(pull = true))
+        assertTrue(server.entries.values.single()["deletedAt"] != null)
+        assertTrue(fatherPhone.syncNowInternal(pull = true))
+        assertNull(fatherPhone.state.value.home.lastGlucoseFa)
+        assertTrue(
+            fatherPhone.state.value.logEntries.none {
+                it.titleFa.contains("۱۳۱")
+            },
+        )
     }
 
     @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)

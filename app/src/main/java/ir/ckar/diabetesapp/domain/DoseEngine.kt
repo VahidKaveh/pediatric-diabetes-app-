@@ -59,6 +59,13 @@ data class DoseContext(
        rounded ONCE together and snack IOB subtraction must not eat
        the doctor correction. */
     val mergedCorrection: Boolean = false,
+    /* test29: entryMs may be a manual past stamp; safety gates use
+       wall-clock now. A rapid/pending after the manual stamp and up
+       to wall now must never be invisible to the gate. */
+    val wallNowMs: Long? = null,
+    val pendingInsulinAtMs: Long? = null,
+    /* test29: a hypo treatment session is still open. */
+    val hypoInProgress: Boolean = false,
 )
 
 enum class DoseOutcome { HYPO, NO_SEPARATE, NORMAL, RECHECK, ASK }
@@ -166,9 +173,10 @@ fun calculateDose(
     val warningsFa = mutableListOf<String>()
     val ketoneAlert = glucose >= s.ketoneThreshold
     if (ketoneAlert) {
-        warningsFa += "قند بالاست؛ اصلاحی طبق دستور پزشک و ۲ ساعت دیگر " +
-            "قند را دوباره بگیر. اگر آن وقت هم بالا بود یا بیمار/علامت‌دار " +
-            "بود، کتون تست می‌شود."
+        /* test29: neutral — whether a correction is given is the
+           correction decision's sentence, never this warning's. */
+        warningsFa += "قند بالاست؛ ۲ ساعت دیگر قند را دوباره بگیر. " +
+            "اگر آن وقت هم بالا بود یا بیمار/علامت‌دار بود، کتون تست می‌شود."
     }
     if (glucose > 400) {
         warningsFa += "قند خیلی بزرگ است؛ یک صفر اضافه ننوشتی؟"
@@ -221,6 +229,56 @@ fun calculateDose(
             duplicateWarning = false, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
         )
+    }
+
+    /* test29: hypo treatment still open — no positive dose until
+       it is finished and glucose is rechecked. */
+    if (ctx.hypoInProgress && normalFinalUnits > 0) {
+        return DoseResult(
+            outcome = DoseOutcome.RECHECK, suggestedUnits = 0.0,
+            formulaUnits = normalFinalUnits, learningSuggestion = null,
+            normalFinalUnits = normalFinalUnits,
+            foodInsulin = foodInsulin, correction = correction,
+            fatProteinExtraUnits = fatExtraStep, raw = raw,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
+            reasonFa = "افت قند هنوز تمام نشده؛ اول همان را تمام کن و " +
+                "قند را دوباره بگیر. الان انسولین نزن.",
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = false, ketoneAlert = ketoneAlert,
+            warningsFa = warningsFa, iobTrust = 1.0,
+        )
+    }
+
+    /* test29: manual past stamp must not blind the prior-injection
+       gate. Any rapid or pending insulin after the manual time, up
+       to wall-clock now, asks first. The entry stamp itself stays
+       the manual time (callers keep entryMs). */
+    val wallNowMs = maxOf(ctx.wallNowMs ?: ctx.entryMs, ctx.entryMs)
+    if (wallNowMs > ctx.entryMs && normalFinalUnits > 0) {
+        val rapidsAfter = (ctx.recentRapids + listOfNotNull(ctx.lastRapid))
+            .filter { it.units > 0 && it.atMs > ctx.entryMs && it.atMs <= wallNowMs }
+        val pendingAfter = ctx.pendingInsulinAtMs?.let {
+            it > ctx.entryMs && it <= wallNowMs
+        } ?: false
+        if (rapidsAfter.isNotEmpty() || pendingAfter) {
+            val latestRapidAt = rapidsAfter.maxOfOrNull { it.atMs }
+            return DoseResult(
+                outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+                formulaUnits = normalFinalUnits, learningSuggestion = null,
+                normalFinalUnits = normalFinalUnits,
+                foodInsulin = foodInsulin, correction = correction,
+                fatProteinExtraUnits = fatExtraStep, raw = raw,
+                roundedUp = roundedUp, exactThreshold = exactThreshold,
+                reasonFa = "بعد از ساعتی که نوشتی یک انسولین ثبت شده؛ " +
+                    "اول همان را روشن کن. الان خودکار انسولین نزن.",
+                activeInsulin = null,
+                minutesSinceRapid = latestRapidAt?.let {
+                    (wallNowMs - it) / 60000.0
+                } ?: minutesSinceRapid,
+                duplicateWarning = true, ketoneAlert = ketoneAlert,
+                warningsFa = warningsFa, iobTrust = 1.0,
+            )
+        }
     }
 
     if (ctx.glucoseContextOnly && foodUnits > 0) {
@@ -374,6 +432,9 @@ fun calculateDose(
                 trend = ctx.trend, learning = null,
                 nextMealUnlogged = ctx.nextMealUnlogged,
                 pendingInsulin = ctx.pendingInsulin,
+                standaloneMinMinutes = max(180.0, s.duplicateHours * 60.0),
+                mergedCorrection = true,
+                wallNowMs = ctx.wallNowMs,
             ),
         )
         val lowOrFalling = glucose < s.snackRule.glucoseMin ||
@@ -447,6 +508,8 @@ fun calculateDose(
             trend = ctx.trend, learning = ctx.learning,
             nextMealUnlogged = ctx.nextMealUnlogged,
             pendingInsulin = ctx.pendingInsulin,
+            standaloneMinMinutes = max(180.0, s.duplicateHours * 60.0),
+            wallNowMs = ctx.wallNowMs,
         ),
     )
     /* Doctor-confirmed fat/protein extra rides on top of the snack

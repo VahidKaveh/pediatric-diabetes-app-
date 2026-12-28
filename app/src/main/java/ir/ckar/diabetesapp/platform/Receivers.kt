@@ -181,14 +181,35 @@ class AlarmActionReceiver : BroadcastReceiver() {
                         CoroutineScope(Dispatchers.Default),
                     )
                 controller.ensureLoaded()
-                val accepted = controller.saveGlucoseFromNotification(
-                    text, hypo)
+                val alarm = AlarmScheduler.byId(context, id)
+                val alarmKind = alarm?.kind ?: intent.getStringExtra(
+                    AlarmScheduler.EXTRA_KIND)
+                val actionKinds = alarm?.actionKinds
+                    ?: intent.getStringArrayListExtra(
+                        AlarmScheduler.EXTRA_ACTION_KINDS)
+                    ?: emptyList()
+                /* test29: await persistence before dismissing, pass
+                   alarm identity/context, and a ketone check is NOT
+                   completed by a glucose value alone. */
+                val accepted =
+                    controller.saveGlucoseFromNotificationSuspend(
+                        text, hypo, alarmId = id,
+                        alarmKind = alarmKind,
+                    )
                 if (accepted) {
-                    // Immediate feedback on phone + watch; the
-                    // follow-up chain itself is cancelled by
-                    // domain reconciliation after the save, and
-                    // re-alerts if the save somehow failed.
-                    AlarmScheduler.dismissNotification(context, id)
+                    if (alarmKind == "ketoneRecheck" ||
+                        "ketoneRecheck" in actionKinds
+                    ) {
+                        alarm?.let {
+                            AlarmNotifications.post(
+                                context, it,
+                                errorFa = "قند ثبت شد؛ کتون را هم " +
+                                    "تست کن و در برنامه ثبت کن.",
+                            )
+                        }
+                    } else {
+                        AlarmScheduler.dismissNotification(context, id)
+                    }
                 } else {
                     AlarmScheduler.byId(context, id)?.let { alarm ->
                         AlarmNotifications.post(
@@ -216,7 +237,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                         CoroutineScope(Dispatchers.Default),
                     )
                 controller.ensureLoaded()
-                if (controller.confirmFromNotification(injected)) {
+                if (controller.confirmFromNotificationSuspend(injected)) {
                     AlarmScheduler.dismissNotification(context, id)
                 } else {
                     // Duplicate-dose / warning guard refused the

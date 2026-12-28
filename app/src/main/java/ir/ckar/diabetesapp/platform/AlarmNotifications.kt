@@ -245,6 +245,11 @@ object AlarmNotifications {
                     "diabetes-alarm-action:///" +
                         Uri.encode(alarm.id) + "/" + salt)
                 putExtra(AlarmScheduler.EXTRA_ID, alarm.id)
+                putExtra(AlarmScheduler.EXTRA_KIND, alarm.kind)
+                putStringArrayListExtra(
+                    AlarmScheduler.EXTRA_ACTION_KINDS,
+                    ArrayList(alarm.actionKinds),
+                )
                 extras()
             }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or

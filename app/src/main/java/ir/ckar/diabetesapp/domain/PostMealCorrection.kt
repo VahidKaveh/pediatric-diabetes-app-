@@ -38,7 +38,10 @@ fun decidePostMealCorrection(
     twoHourMinutes: Int = DoctorDefaults.TWO_HOUR_MINUTES,
     illnessNow: Boolean = false,
     ketoneNow: String? = null,
+    /* test29: nowMs may be a manual past stamp; gates use wall now. */
+    wallNowMs: Long = nowMs,
 ): PostMealCorrectionDecision {
+    val wallMs = maxOf(wallNowMs, nowMs)
     if (!glucose.isFinite() || glucose <= dose.threshold) {
         return PostMealCorrectionDecision(PostMealCorrectionOutcome.NONE)
     }
@@ -116,8 +119,10 @@ fun decidePostMealCorrection(
 
     val pending = entries.firstOrNull { e ->
         e.trusted && e.deletedAtMs == null && e.kind == EntryKind.MEAL &&
-            e.status == "pending" && e.occurredAtMs <= nowMs &&
-            nowMs - e.occurredAtMs <= 6 * 3600000L
+            e.status == "pending" &&
+            ((e.occurredAtMs <= nowMs &&
+                nowMs - e.occurredAtMs <= 6 * 3600000L) ||
+                (e.occurredAtMs > nowMs && e.occurredAtMs <= wallMs))
     }
     if (pending != null) {
         val units = pending.actualUnits ?: pending.finalUnits
@@ -147,7 +152,7 @@ fun decidePostMealCorrection(
     val otherRapid = entries.filter { e ->
         e.trusted && e.deletedAtMs == null && e.key != meal.key &&
             e.kind == EntryKind.MEAL && e.status == "injected" &&
-            e.occurredAtMs > meal.occurredAtMs && e.occurredAtMs <= nowMs &&
+            e.occurredAtMs > meal.occurredAtMs && e.occurredAtMs <= wallMs &&
             ((e.actualUnits ?: e.finalUnits ?: 0.0) > 0)
     }.maxByOrNull { it.occurredAtMs }
     if (otherRapid != null) {

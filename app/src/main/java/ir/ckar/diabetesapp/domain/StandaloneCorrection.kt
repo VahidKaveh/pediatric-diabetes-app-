@@ -25,7 +25,10 @@ fun decideStandaloneCorrection(
     glucose: Double, nowMs: Long, entries: List<LogEntry>,
     dose: DoseSettings, coefficient: Double, labelFa: String,
     illnessNow: Boolean = false, ketoneNow: String? = null,
+    /* test29: nowMs may be a manual past stamp; gates use wall now. */
+    wallNowMs: Long = nowMs,
 ): PostMealCorrectionDecision {
+    val wallMs = maxOf(wallNowMs, nowMs)
     fun base(outcome: PostMealCorrectionOutcome, reason: String,
              raw: Double = 0.0, suggested: Double = 0.0,
              prevUnits: Double? = null, prevAt: Long? = null,
@@ -64,7 +67,8 @@ fun decideStandaloneCorrection(
        (outside the ±90-minute night-label window, e.g. 00:30 or
        04:45) used to reach an automatic INJECT. Night corrections
        are a doctor/family decision, never an automatic dose. */
-    if (tehranMinutesOfDay(nowMs) in 0 until 5 * 60) {
+    if (tehranMinutesOfDay(nowMs) in 0 until 5 * 60 ||
+        tehranMinutesOfDay(wallMs) in 0 until 5 * 60) {
         return base(
             PostMealCorrectionOutcome.BLOCKED,
             "قند ${faNum(glucose)} نیمه‌شب بالاست؛ اصلاحی خودکار نزن. طبق برنامه چک شب عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
@@ -92,11 +96,29 @@ fun decideStandaloneCorrection(
     )
     val pending = entries.firstOrNull {
         it.trusted && it.deletedAtMs == null && it.kind == EntryKind.MEAL &&
-            it.status == "pending" && nowMs - it.occurredAtMs in 0..6 * 3600000L
+            it.status == "pending" &&
+            (nowMs - it.occurredAtMs in 0..6 * 3600000L ||
+                (it.occurredAtMs > nowMs && it.occurredAtMs <= wallMs))
     }
     if (pending != null) return base(
         PostMealCorrectionOutcome.BLOCKED,
         "یک انسولین هنوز تأیید نشده؛ اول بگو زده شده یا نه. پشت سر هم نزن.",
+    )
+    /* test29: a rapid stamped after the manual time (up to wall
+       now) is a real prior injection for a dose given now. */
+    val rapidAfterManual = entries.filter {
+        it.trusted && it.deletedAtMs == null && it.kind == EntryKind.MEAL &&
+            it.status == "injected" && it.occurredAtMs > nowMs &&
+            it.occurredAtMs <= wallMs &&
+            ((it.actualUnits ?: it.finalUnits ?: 0.0) > 0)
+    }.maxByOrNull { it.occurredAtMs }
+    if (rapidAfterManual != null) return base(
+        PostMealCorrectionOutcome.BLOCKED,
+        "بعد از ساعتی که نوشتی یک انسولین سریع ثبت شده؛ الان اصلاحی " +
+            "خودکار نزن. اول همان را روشن کن یا از تیم درمان بپرس.",
+        prevUnits = rapidAfterManual.actualUnits
+            ?: rapidAfterManual.finalUnits,
+        prevAt = rapidAfterManual.occurredAtMs,
     )
     val lastRapid = entries.filter {
         it.trusted && it.deletedAtMs == null && it.kind == EntryKind.MEAL &&

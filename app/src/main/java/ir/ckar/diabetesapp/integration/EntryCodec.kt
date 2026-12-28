@@ -142,6 +142,7 @@ fun storedEntryFromWire(m: Map<String, Any?>): StoredEntry? {
             ?: emptyList(),
         deletedAtIso = m.str("deletedAt"),
         syncState = if (serverId != null) "SYNCED" else "LOCAL_ONLY",
+        baseUpdatedAtIso = m.str("updatedAt"),
     )
 }
 
