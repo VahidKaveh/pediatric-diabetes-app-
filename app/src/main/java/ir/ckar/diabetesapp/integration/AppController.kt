@@ -194,6 +194,7 @@ class AppController(
     private var glucoseAdviceSummaryFa: String? = null
     private var ketonePrompt = false
     private var glucoseAdviceAtMs: Long = 0
+    private var glucoseAdviceSourceMs: Long = 0
     /* Correction merged into the next food (test13): the separate
        correction card is closed and food+correction round once. */
     private var mergedCorrectionGlucose: Double? = null
@@ -769,6 +770,15 @@ class AppController(
                 logs, nowMs, bedtimeMinutes, _state.value.noticeFa,
             )
         ) update { it.copy(noticeFa = null) }
+        if (glucoseAdviceFa != null && glucoseAdviceSourceMs > 0 &&
+            logs.none {
+                it.deletedAtMs == null && it.kind == EntryKind.GLUCOSE &&
+                    kotlin.math.abs(it.occurredAtMs - glucoseAdviceSourceMs) <= 120000
+            }
+        ) {
+            glucoseAdviceFa = null; glucoseAdviceSummaryFa = null
+            ketonePrompt = false
+        }
         if (glucoseAdviceSuperseded(logs, glucoseAdviceAtMs, nowMs)) {
             glucoseAdviceFa = null; glucoseAdviceSummaryFa = null
             ketonePrompt = false
@@ -1242,6 +1252,9 @@ class AppController(
         glucoseAdviceSummaryFa = summaryFa?.takeIf { it.isNotBlank() }
         ketonePrompt = ketoneStripPrompt && glucoseAdviceFa != null
         glucoseAdviceAtMs = now()
+        glucoseAdviceSourceMs = entries.filter {
+            it.deletedAtIso == null && it.kind == "glucose"
+        }.maxOfOrNull { it.occurredAtMs } ?: 0
     }
     fun dismissGlucoseAdvice() {
         glucoseAdviceFa = null; glucoseAdviceSummaryFa = null
@@ -3355,6 +3368,8 @@ class AppController(
                 queuePending = counts.first; queueFailed = counts.second
                 cachedFailedItems = runCatching { sync.failedItems() }
                     .getOrDefault(emptyList())
+                glucoseAdviceFa = null; glucoseAdviceSummaryFa = null
+                ketonePrompt = false
                 update { it.copy(noticeFa = "ثبت اشتباه حذف شد.") }
                 refreshAll()
             } else {
@@ -3379,6 +3394,8 @@ class AppController(
                             }),
                     ),
                 )
+                glucoseAdviceFa = null; glucoseAdviceSummaryFa = null
+                ketonePrompt = false
                 update {
                     it.copy(noticeFa =
                         "ثبت اشتباه حذف شد و حذفش به سرور می‌رسد.")
@@ -4800,8 +4817,11 @@ class AppController(
 
     fun ackFamilyMessage(messageId: String) {
         val nowMs = now()
+        // test30: «دیدم» must always close a displayed card, even
+        // if it was sent from this phone or the role changed after
+        // it rendered. Receipt still records this device role.
         val updated = familyMessages.map { m ->
-            if (m.id == messageId && m.isForRole(familyDeviceRole) && m.senderDeviceId != syncConfig.deviceId && !m.isReadBy(familyDeviceRole)) {
+            if (m.id == messageId && !m.isReadBy(familyDeviceRole)) {
                 m.markRead(familyDeviceRole, nowMs)
             } else m
         }

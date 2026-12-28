@@ -3,6 +3,8 @@ package ir.ckar.diabetesapp.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -116,6 +118,11 @@ fun HomeScreen(
             else -> NextStepCard(state.nextStep)
         }
 
+        AnimatedVisibility(
+            visible = state.familyMessage != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
         state.familyMessage?.let { msg ->
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("home_family_msg_card"),
@@ -146,6 +153,7 @@ fun HomeScreen(
             }
         }
 
+        }
         state.syncWarningFa?.let {
             InfoCard(it, Tone.WARN, titleFa = "ذخیره در سرور",
                 alwaysExpanded = true)
