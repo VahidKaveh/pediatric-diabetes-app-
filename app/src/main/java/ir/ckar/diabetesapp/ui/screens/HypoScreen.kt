@@ -30,7 +30,7 @@ fun HypoScreen(
     onCloseWithoutSaving: () -> Unit,
     onDoneHome: () -> Unit,
 ) {
-    var glucose by remember { mutableStateOf("") }
+    var glucose by remember(state.step) { mutableStateOf("") }
     var confirmClose by remember { mutableStateOf(false) }
 
     Page(
@@ -77,7 +77,7 @@ fun HypoScreen(
             if (!confirmClose) {
                 SecondaryButton("بستن این افت بدون ثبت") { confirmClose = true }
             } else {
-                InfoCard("این افت بدون ثبت بسته شود؟ تست‌هایش پاک می‌شود.", Tone.WARN)
+                InfoCard("این افت بدون ثبت بسته شود؟ تست‌هایش پاک می‌شود.", Tone.WARN, alwaysExpanded = true)
                 BigButton("بله، بدون ثبت ببند", danger = true) { onCloseWithoutSaving() }
                 SecondaryButton("نه، ادامه می‌دهم") { confirmClose = false }
             }

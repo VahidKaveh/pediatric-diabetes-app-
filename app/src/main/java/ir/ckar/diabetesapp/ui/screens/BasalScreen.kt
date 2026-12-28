@@ -46,7 +46,7 @@ fun BasalScreen(
     ) {
         ScreenTitle("انسولین پایه")
         if (detailFa.isNotBlank()) {
-            InfoCard(detailFa, Tone.ACCENT, titleFa = "دستور پزشک")
+            InfoCard(detailFa, Tone.ACCENT, titleFa = "دستور پزشک", alwaysExpanded = true)
         }
     }
 }

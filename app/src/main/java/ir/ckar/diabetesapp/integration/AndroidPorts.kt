@@ -317,6 +317,20 @@ class RepositorySyncPort(
                 }
             }
         }
+    override suspend fun failedItems(): List<FailedQueueItem> =
+        withContext(Dispatchers.IO) {
+            repo.queue.failed().map { m ->
+                FailedQueueItem(
+                    clientMutationId = m.clientMutationId,
+                    action = m.action,
+                    failedReasonFa = m.failedReasonFa,
+                    failedAtMs = m.failedAtMs,
+                    localEntry = m.localEntry,
+                )
+            }
+        }
+    override suspend fun retryFailed(id: String?): MutationQueue.FlushReport? =
+        repo.flushQueue(includeFailed = true, onlyFailedId = id)
 }
 
 class AndroidPlatform(

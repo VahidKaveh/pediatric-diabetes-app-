@@ -100,6 +100,7 @@ fun GlucoseScreen(
                     ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_DETAIL_FA,
                 Tone.WARN, titleFa = "کتون — نوار داری؟",
                 summaryFa = "نوار داری؟ اگر چک کردی نتیجه روی نوار را انتخاب کن.",
+                alwaysExpanded = true,
             )
             SecondaryButton("نوار ندارم") { noStrip = true }
             if (noStrip) {
@@ -107,6 +108,7 @@ fun GlucoseScreen(
                     ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_DETAIL_FA,
                     Tone.DANGER, titleFa = "نوار نداری؛ این کار را بکن",
                     summaryFa = ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_SHORT_FA,
+                    alwaysExpanded = true,
                 )
             }
             Text("نتیجه کتون (اختیاری)")

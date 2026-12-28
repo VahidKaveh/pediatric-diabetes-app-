@@ -1,16 +1,24 @@
 package ir.ckar.diabetesapp.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ir.ckar.diabetesapp.R
@@ -36,7 +44,7 @@ import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 fun HomeScreen(
     state: HomeUiState,
     onNavigate: (Destination) -> Unit,
-    onStartMeal: (MealKind) -> Unit,
+    onStartMeal: (MealKind?) -> Unit,
     // False while the migration actions own the sticky bar, so the
     // mother never faces two competing primary buttons.
     showMainAction: Boolean = true,
@@ -89,6 +97,7 @@ fun HomeScreen(
             )
             state.pendingConfirmFa != null -> InfoCard(
                 state.pendingConfirmFa, Tone.WARN, titleFa = "انسولین را زدی؟",
+                alwaysExpanded = true,
             )
             else -> NextStepCard(state.nextStep)
         }
@@ -103,7 +112,8 @@ fun HomeScreen(
         }
         state.titrationFa?.let {
             InfoCard(it, Tone.WARN, titleFa = state.titrationTitleFa,
-                summaryFa = state.titrationSummaryFa)
+                summaryFa = state.titrationSummaryFa,
+                alwaysExpanded = true)
             if (state.titrationNeedsManager) {
                 SecondaryButton("بررسی و تأیید مدیر", iconRes = R.drawable.ic_settings) {
                     onNavigate(Destination.DOCTOR_ORDER)
@@ -111,7 +121,7 @@ fun HomeScreen(
             }
         }
         state.alarmWarningFa?.let {
-            InfoCard(it, Tone.WARN, titleFa = "آلارم‌ها", summaryFa = "یک اجازه آلارم کامل نیست؛ روی «بیشتر بخوان» بزن.")
+            InfoCard(it, Tone.WARN, titleFa = "آلارم‌ها", alwaysExpanded = true)
         }
         if (!state.hypoInProgress && state.pendingConfirmFa == null &&
             state.basalReturnFa == null && state.glucoseAdviceFa == null
@@ -130,7 +140,8 @@ fun HomeScreen(
         }
         state.glucoseAdviceFa?.let {
             InfoCard(it, Tone.WARN, titleFa = "توجه قند",
-                summaryFa = state.glucoseAdviceSummaryFa)
+                summaryFa = state.glucoseAdviceSummaryFa,
+                alwaysExpanded = true)
             if (state.ketonePrompt) {
                 SecondaryButton("نوار ندارم") { onKetoneNoStrip() }
             }
@@ -163,7 +174,7 @@ fun HomeScreen(
             onNavigate(Destination.GLUCOSE)
         }
         SecondaryButton("غذا و میان‌وعده", iconRes = R.drawable.ic_snack) {
-            onStartMeal(MealKind.SNACK)
+            onStartMeal(null)
         }
         SecondaryButton("نشانه افت دارد", iconRes = R.drawable.ic_warning) {
             onNavigate(Destination.HYPO)
@@ -190,23 +201,77 @@ private fun SummaryRow(labelFa: String, valueFa: String) {
 @Composable
 private fun NextStepCard(step: NextStepUi) {
     when (step) {
-        is NextStepUi.DueNow -> InfoCard(step.detailFa, Tone.ACCENT, titleFa = step.titleFa)
+        is NextStepUi.DueNow -> ShortNextStepCard(
+            titleFa = step.titleFa,
+            summaryFa = step.summaryFa ?: step.detailFa,
+            detailFa = step.detailFa.takeIf { step.summaryFa != null && it != step.summaryFa },
+            tone = Tone.ACCENT,
+        )
         is NextStepUi.MealStart -> {
             val title = if (step.meal == MealKind.SNACK) "وقت میان‌وعده است"
             else "وقت ${step.meal.labelFa} است"
-            InfoCard(step.detailFa, Tone.ACCENT, titleFa = title)
+            ShortNextStepCard(
+                titleFa = title,
+                summaryFa = step.summaryFa ?: step.detailFa,
+                detailFa = step.detailFa.takeIf { step.summaryFa != null && it != step.summaryFa },
+                tone = Tone.ACCENT,
+            )
         }
         is NextStepUi.Future -> InfoCard(
-            "قدم بعدی: ${step.titleFa} — ساعت ${step.timeFa}" +
-                "${if (step.tomorrow) " فردا" else ""}. تا آن وقت کاری لازم نیست.",
+            "${step.titleFa} — ساعت ${step.timeFa}${if (step.tomorrow) " فردا" else ""}. فعلاً کاری لازم نیست.",
             Tone.GOOD, titleFa = "قدم بعدی",
         )
         NextStepUi.AllDone -> InfoCard(
             "همه‌چیز انجام شده. خیالت راحت.", Tone.GOOD, titleFa = "قدم بعدی",
         )
         NextStepUi.Loading -> InfoCard(
-            "در حال خواندن دفتر…", Tone.PLAIN, titleFa = "قدم بعدی",
+            "در حال آماده کردن…", Tone.PLAIN, titleFa = "قدم بعدی",
         )
+    }
+}
+
+@Composable
+private fun ShortNextStepCard(
+    titleFa: String,
+    summaryFa: String,
+    detailFa: String?,
+    tone: Tone,
+) {
+    var expanded by rememberSaveable(titleFa, summaryFa) { mutableStateOf(false) }
+    val colors = when (tone) {
+        Tone.GOOD -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        else -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    }
+    Card(modifier = Modifier.fillMaxWidth(), colors = colors) {
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(titleFa, style = MaterialTheme.typography.titleMedium)
+            Text(summaryFa, style = MaterialTheme.typography.bodyLarge)
+            if (!detailFa.isNullOrBlank()) {
+                if (expanded) {
+                    Text(
+                        detailFa,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { expanded = !expanded },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (expanded) "بستن" else "بیشتر بخوان",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -3,6 +3,7 @@ package ir.ckar.diabetesapp.integration
 import ir.ckar.diabetesapp.data.migration.buildBackupJson
 import ir.ckar.diabetesapp.data.migration.entryFingerprint
 import ir.ckar.diabetesapp.data.migration.planRestore
+import ir.ckar.diabetesapp.domain.AlarmSlot
 import ir.ckar.diabetesapp.domain.DoseOutcome
 import ir.ckar.diabetesapp.domain.dailyTipFa
 import ir.ckar.diabetesapp.domain.staleBedtimePromptSatisfied
@@ -45,6 +46,7 @@ import ir.ckar.diabetesapp.domain.ketoneAdviceFa
 import ir.ckar.diabetesapp.domain.lastMeasuredReading
 import ir.ckar.diabetesapp.domain.learningDoseInput
 import ir.ckar.diabetesapp.domain.parseDecimalInput
+import ir.ckar.diabetesapp.domain.parseIsoMs
 import ir.ckar.diabetesapp.domain.rangeStats
 import ir.ckar.diabetesapp.domain.FOOD_PAGE_SIZE
 import ir.ckar.diabetesapp.domain.browseFoods
@@ -82,12 +84,15 @@ import ir.ckar.diabetesapp.sync.obj
 import ir.ckar.diabetesapp.sync.str
 import ir.ckar.diabetesapp.sync.settingsStampAfterSave
 import ir.ckar.diabetesapp.sync.updateSettingsArgs
+import ir.ckar.diabetesapp.ui.AlarmTimesUiState
 import ir.ckar.diabetesapp.ui.AnalysisUiState
 import ir.ckar.diabetesapp.ui.AppUiState
 import ir.ckar.diabetesapp.ui.Destination
 import ir.ckar.diabetesapp.ui.DoctorOrderUiState
 import ir.ckar.diabetesapp.ui.DoseDecisionUi
+import ir.ckar.diabetesapp.ui.EmergencyEditUiState
 import ir.ckar.diabetesapp.ui.EmergencyUiState
+import ir.ckar.diabetesapp.ui.FailedSyncItemUi
 import ir.ckar.diabetesapp.ui.FoodUiItem
 import ir.ckar.diabetesapp.ui.GlucoseNeedUi
 import ir.ckar.diabetesapp.ui.GlucoseUiState
@@ -141,6 +146,7 @@ class AppController(
     private var syncConfig: SyncConfigState = SyncConfigState()
     private var queuePending = 0
     private var queueFailed = 0
+    private var cachedFailedItems: List<FailedQueueItem> = emptyList()
     private var loaded = false
     private var managerPin: String? = null // memory only, never persisted
     private var pendingAfterUnlock: Destination? = null
@@ -233,7 +239,13 @@ class AppController(
                 // manager session: always re-gate through PIN.
                 managerPin = null
                 pendingAfterUnlock = destination
-                update { it.copy(destination = Destination.MANAGER_PIN) }
+                val pinNew = secrets.readPinHash() is SecretRead.Absent
+                update {
+                    it.copy(
+                        destination = Destination.MANAGER_PIN,
+                        manager = it.manager.copy(pinIsNew = pinNew, pinErrorFa = null),
+                    )
+                }
             } else {
                 update { it.copy(destination = destination) }
             }
@@ -286,6 +298,7 @@ class AppController(
         AppFactory.alternateEndpointCache = syncConfig.alternateEndpoint
         val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
         queuePending = counts.first; queueFailed = counts.second
+        cachedFailedItems = runCatching { sync.failedItems() }.getOrDefault(emptyList())
         restoreHypoSession()
         dailyTipDismissedDay = prefs.blob(DAILY_TIP_KEY)
         tipIndex = prefs.blob(TIP_INDEX_KEY)?.toIntOrNull() ?: 0
@@ -499,31 +512,43 @@ class AppController(
                 val kind = decision.due.first()
                 when (kind.name) {
                     "BASAL" -> NextStepUi.DueNow(
-                        "وقت انسولین پایه است",
-                        "${faNum(settings.dose.basalUnits)} واحد پایه ساعت ${faDigits(settings.dose.basalTime)} طبق دستور پزشک.",
-                        "ثبت انسولین پایه", Destination.BASAL,
+                        titleFa = "وقت انسولین پایه است",
+                        detailFa = "${faNum(settings.dose.basalUnits)} واحد پایه ساعت ${faDigits(settings.dose.basalTime)} طبق دستور پزشک.",
+                        actionLabelFa = "ثبت انسولین پایه",
+                        target = Destination.BASAL,
+                        summaryFa = "انسولین پایه را بزن و همین‌جا ثبت کن.",
                     )
                     "BEDTIME" -> NextStepUi.DueNow(
-                        "قند قبل خواب", "قبل خواب قند را بگیر و ثبت کن.",
-                        "ثبت قند", Destination.GLUCOSE,
+                        titleFa = "قند قبل خواب",
+                        detailFa = "قبل خواب قند را بگیر و ثبت کن.",
+                        actionLabelFa = "ثبت قند",
+                        target = Destination.GLUCOSE,
                     )
                     "NIGHT" -> NextStepUi.DueNow(
-                        "تست قند شب", "طبق برنامه پزشک قند شب را بگیر.",
-                        "ثبت قند", Destination.GLUCOSE,
+                        titleFa = "تست قند شب",
+                        detailFa = "طبق برنامه پزشک قند شب را بگیر.",
+                        actionLabelFa = "ثبت قند",
+                        target = Destination.GLUCOSE,
                     )
                     else -> NextStepUi.DueNow(
-                        "قند دو ساعت بعد غذا",
-                        "وقت تست دو ساعت بعد غذاست؛ قند را بگیر و ثبت کن.",
-                        "ثبت قند", Destination.GLUCOSE,
+                        titleFa = "قند دو ساعت بعد غذا",
+                        detailFa = "وقت تست دو ساعت بعد غذاست؛ قند را بگیر و ثبت کن.",
+                        actionLabelFa = "ثبت قند",
+                        target = Destination.GLUCOSE,
                     )
                 }
             }
             decision.mealStart != null -> NextStepUi.MealStart(
-                mealKindOf(decision.mealStart),
-                if (decision.mealStart == MealKey.BREAKFAST) {
+                meal = mealKindOf(decision.mealStart),
+                detailFa = if (decision.mealStart == MealKey.BREAKFAST) {
                     "اول قند ناشتا را بگیر؛ بعد غذای عادی بخورد و مقدارش را انتخاب کن."
                 } else {
                     "اول قند قبل غذا را بگیر؛ غذای عادی بدون محدودیت، فقط مقدارش را انتخاب کن تا کربوهیدرات حساب شود."
+                },
+                summaryFa = if (decision.mealStart == MealKey.BREAKFAST) {
+                    "قند ناشتا را بگیر و صبحانه را ثبت کن."
+                } else {
+                    "خوراکی را انتخاب کن؛ برنامه قدم بعدی را می‌گوید."
                 },
             )
             decision.futureAtMs != null -> NextStepUi.Future(
@@ -546,16 +571,16 @@ class AppController(
         val pending = pendingEntry()
         val syncWarn = when {
             queueFailed > 0 ->
-                "${faNum(queueFailed)} ثبت روی سرور ذخیره نشده و در صندوق مانده؛ از تنظیمات مدیر، جفت‌سازی و همگام‌سازی را بررسی کن. دفتر روی گوشی کامل است."
+                "${faNum(queueFailed)} ثبت هنوز روی سرور ذخیره نشده. از تنظیمات مدیر، بخش همگام‌سازی، دوباره تلاش کن."
             queuePending > 0 ->
-                "${faNum(queuePending)} ثبت در صف ارسال است و با وصل شدن اینترنت خودش فرستاده می‌شود."
+                "${faNum(queuePending)} ثبت در صف ارسال است و با وصل شدن اینترنت فرستاده می‌شود."
             syncConfig.lastSyncErrorFa != null -> syncConfig.lastSyncErrorFa
             settingsMap != null && settingsMap?.obj("doctorTitration") == null &&
                 kotlin.math.abs(settings.fixedCoefficient - 1.5) < 1e-9 &&
                 syncConfig.endpoint.isNotBlank() ->
-                "ضریب تازه پزشک روی این گوشی اعمال شده؛ مدیر باید یک بار دستور پزشک را با رمز ذخیره کند تا روی سرور هم همان شود، وگرنه ثبت‌ها روی سرور ذخیره نمی‌شوند."
+                "مدیر یک بار دستور پزشک را با رمز ذخیره کند تا روی سرور هم یکی شود."
             syncConfig.endpoint.isBlank() ->
-                "این گوشی هنوز به سرور خانواده وصل نیست؛ ثبت‌ها فقط روی همین گوشی می‌مانند."
+                "این گوشی هنوز به سرور وصل نیست؛ ثبت‌ها فعلاً فقط روی همین گوشی ذخیره می‌شوند."
             else -> null
         }
         val proposals = titrationProposals(
@@ -599,7 +624,7 @@ class AppController(
             if (from != null && settings.dose.basalUnits < from &&
                 appliedDay != null && appliedDay < tehranDayKey(nowMs)
             ) {
-                "پایه دیروز طبق قانون پلکانی کم شده بود؛ امروز مدیر آن را به ${faNum(from)} واحد برگرداند، مگر پزشک خلافش را گفته باشد. از تنظیمات مدیر ← دستور پزشک."
+                "پایه دیروز کم شده بود؛ امروز مدیر بررسی کند که به ${faNum(from)} واحد برگردد یا نه."
             } else null
         }
         val pendingWarnings = pending?.payload?.list("warningsFa")
@@ -751,6 +776,7 @@ class AppController(
                 ),
                 pairing = pairingUiState(st.pairing),
                 emergency = EmergencyUiState(
+                    doctorName = settingsMap?.obj("emergency")?.str("doctorName")?.takeIf { it.isNotBlank() },
                     doctorPhone = (settingsMap?.obj("emergency")
                         ?.str("doctorPhone") ?: settingsMap?.str("doctorPhone"))
                         ?.takeIf { it.isNotBlank() },
@@ -758,8 +784,51 @@ class AppController(
                         ?.str("parentPhone")
                         ?: settingsMap?.str("familyPhone"))
                         ?.takeIf { it.isNotBlank() },
+                    hospital = settingsMap?.obj("emergency")?.str("hospital")?.takeIf { it.isNotBlank() },
+                    notes = settingsMap?.obj("emergency")?.str("notes")?.takeIf { it.isNotBlank() },
                     doctorOrderFa =
                         "ضریب غذا ${faNum(settings.fixedCoefficient, 1)}؛ اصلاحی فقط بالای ${faNum(settings.dose.threshold)}؛ پایه ${faNum(settings.dose.basalUnits)} واحد ساعت ${faDigits(settings.dose.basalTime)}.",
+                ),
+                emergencyEdit = st.emergencyEdit.copy(
+                    doctorName = st.emergencyEdit.doctorName.ifBlank {
+                        settingsMap?.obj("emergency")?.str("doctorName").orEmpty()
+                    },
+                    doctorPhone = st.emergencyEdit.doctorPhone.ifBlank {
+                        (settingsMap?.obj("emergency")?.str("doctorPhone")
+                            ?: settingsMap?.str("doctorPhone")).orEmpty()
+                    },
+                    parentPhone = st.emergencyEdit.parentPhone.ifBlank {
+                        (settingsMap?.obj("emergency")?.str("parentPhone")
+                            ?: settingsMap?.str("familyPhone")).orEmpty()
+                    },
+                    hospital = st.emergencyEdit.hospital.ifBlank {
+                        settingsMap?.obj("emergency")?.str("hospital").orEmpty()
+                    },
+                    notes = st.emergencyEdit.notes.ifBlank {
+                        settingsMap?.obj("emergency")?.str("notes").orEmpty()
+                    },
+                ),
+                alarmTimes = AlarmTimesUiState(
+                    fastingEnabled = settings.alarms.fasting.enabled,
+                    fastingTime = settings.alarms.fasting.time,
+                    beforeLunchEnabled = settings.alarms.beforeLunch.enabled,
+                    beforeLunchTime = settings.alarms.beforeLunch.time,
+                    beforeSnackEnabled = settings.alarms.beforeSnack.enabled,
+                    beforeSnackTime = settings.alarms.beforeSnack.time,
+                    beforeDinnerEnabled = settings.alarms.beforeDinner.enabled,
+                    beforeDinnerTime = settings.alarms.beforeDinner.time,
+                    bedtimeEnabled = settings.alarms.bedtime.enabled,
+                    bedtimeTime = settings.dose.bedtimeTime,
+                    nightEnabled = settings.nightCheckEnabled,
+                    nightTime = settings.nightCheckTime,
+                    basalEnabled = settings.alarms.basalEnabled,
+                    twoHourAfterMealEnabled = settings.alarms.twoHourAfterMealEnabled,
+                    hypoRetestEnabled = settings.alarms.hypoRetestEnabled,
+                    sound = settings.alarms.sound,
+                    vibrate = settings.alarms.vibrate,
+                    repeatMinutesFa = faDigits(settings.alarms.repeatMinutes.toString()),
+                    errorFa = st.alarmTimes.errorFa,
+                    savedFa = st.alarmTimes.savedFa,
                 ),
                 basalDetailFa = if (settings.dose.basalUnits <= 0.0)
                     "دستور پزشک برای انسولین پایه هنوز در تنظیمات مدیر وارد نشده است. اول مدیر آن را وارد کند."
@@ -888,6 +957,26 @@ class AppController(
         }
     }
 
+    private fun failedItemTitleFa(item: FailedQueueItem): String {
+        val kind = item.localEntry?.str("kind")
+        return when {
+            item.action == "deleteEntry" -> "حذف ثبت"
+            item.action == "updateEntry" -> when (kind) {
+                "meal" -> "تأیید یا ویرایش وعده"
+                "glucose" -> "ویرایش قند"
+                "basal" -> "ویرایش انسولین پایه"
+                "hypo" -> "ویرایش افت قند"
+                else -> "ویرایش ثبت"
+            }
+            kind == "meal" -> "ثبت وعده و انسولین"
+            kind == "glucose" -> "ثبت قند"
+            kind == "basal" -> "ثبت انسولین پایه"
+            kind == "hypo" -> "ثبت افت قند"
+            kind == "note" -> "ثبت یادداشت"
+            else -> "ثبت ذخیره‌نشده"
+        }
+    }
+
     private fun pairingUiState(prev: PairingUiState): PairingUiState {
         val connected = syncConfig.endpoint.isNotBlank() &&
             secrets.readToken() is SecretRead.Present
@@ -898,6 +987,19 @@ class AppController(
             deviceNameFa = syncConfig.deviceName.takeIf { it.isNotBlank() },
             lastSyncFa = syncConfig.lastSyncAtMs?.let {
                 "${formatJalaliFa(it)} ساعت ${tehranTimeFa(it)}"
+            },
+            failedItems = cachedFailedItems.map { item ->
+                val atMs = item.failedAtMs
+                    ?: (item.localEntry?.str("occurredAt")?.let(::parseIsoMs))
+                FailedSyncItemUi(
+                    id = item.clientMutationId,
+                    titleFa = failedItemTitleFa(item),
+                    timeFa = atMs?.let {
+                        "${formatJalaliFa(it, false)} — ساعت ${tehranTimeFa(it)}"
+                    } ?: "زمان نامشخص",
+                    reasonFa = item.failedReasonFa?.takeIf { it.isNotBlank() }
+                        ?: "سرور این ثبت را نپذیرفت؛ می‌توانی دوباره تلاش کنی.",
+                )
             },
         )
     }
@@ -1224,13 +1326,33 @@ class AppController(
             val pinNew = secrets.readPinHash() is SecretRead.Absent
             update { it.copy(destination = Destination.MANAGER_PIN,
                 noticeFa = null,
-                manager = it.manager.copy(pinIsNew = pinNew)) }
+                manager = it.manager.copy(pinIsNew = pinNew, pinErrorFa = null)) }
             return
         }
         if (dest == Destination.HOME && managerPin != null &&
             now() - managerUnlockedAtMs > 5 * 60_000L
         ) managerPin = null
-        update { it.copy(destination = dest, noticeFa = null) }
+        update {
+            it.copy(
+                destination = dest,
+                mealStep = if (dest == Destination.HOME) MealStep.FOOD else it.mealStep,
+                noticeFa = null,
+                emergencyEdit = if (dest == Destination.EMERGENCY_EDIT) {
+                    EmergencyEditUiState(
+                        doctorName = settingsMap?.obj("emergency")?.str("doctorName").orEmpty(),
+                        doctorPhone = (settingsMap?.obj("emergency")?.str("doctorPhone")
+                            ?: settingsMap?.str("doctorPhone")).orEmpty(),
+                        parentPhone = (settingsMap?.obj("emergency")?.str("parentPhone")
+                            ?: settingsMap?.str("familyPhone")).orEmpty(),
+                        hospital = settingsMap?.obj("emergency")?.str("hospital").orEmpty(),
+                        notes = settingsMap?.obj("emergency")?.str("notes").orEmpty(),
+                    )
+                } else it.emergencyEdit,
+                alarmTimes = if (dest == Destination.ALARM_TIMES) {
+                    it.alarmTimes.copy(errorFa = null, savedFa = null)
+                } else it.alarmTimes,
+            )
+        }
         refreshAll()
     }
     /** External intent (alarm/widget/other app): manager destinations
@@ -1239,7 +1361,14 @@ class AppController(
         if (dest in managerDestinations) {
             managerPin = null
             pendingAfterUnlock = dest
-            update { it.copy(destination = Destination.MANAGER_PIN, noticeFa = null) }
+            val pinNew = secrets.readPinHash() is SecretRead.Absent
+            update {
+                it.copy(
+                    destination = Destination.MANAGER_PIN,
+                    noticeFa = null,
+                    manager = it.manager.copy(pinIsNew = pinNew, pinErrorFa = null),
+                )
+            }
             return
         }
         navigate(dest)
@@ -1259,6 +1388,7 @@ class AppController(
                 Destination.DOCTOR_ORDER,
                 Destination.ALARMS_PERMISSIONS, Destination.PAIRING,
                 Destination.ANALYSIS, Destination.BACKUP,
+                Destination.EMERGENCY_EDIT, Destination.ALARM_TIMES,
             ) && managerPin != null -> navigate(Destination.MANAGER_MENU)
             st.destination == Destination.REPORT ||
                 st.destination == Destination.EDUCATION ||
@@ -1837,7 +1967,16 @@ class AppController(
     }
 
     /* ---------- meal / snack ---------- */
-    fun startMeal(kind: MealKind) {
+    private fun clockMealKey(nowMs: Long): MealKey {
+        val mins = ir.ckar.diabetesapp.domain.tehranMinutesOfDay(nowMs)
+        return when {
+            mins in 300 until 630 -> MealKey.BREAKFAST
+            mins in 690 until 870 -> MealKey.LUNCH
+            mins in 1080 until 1290 -> MealKey.DINNER
+            else -> MealKey.SNACK
+        }
+    }
+    fun startMeal(kind: MealKind? = null) {
         if (_state.value.destination == Destination.MEAL &&
             (quantities.isNotEmpty() || unknownFoodIds.isNotEmpty())
         ) {
@@ -1846,15 +1985,25 @@ class AppController(
                 "غذاهای انتخاب‌شده سر جایشان هستند؛ ادامه بده یا مقدارها را صفر کن.") }
             return
         }
-        mealKind = kind
+        val resolved = kind ?: mealKindOf(
+            ir.ckar.diabetesapp.domain.smartMealDefault(
+                now(), logEntries(), clockMealKey(now()),
+            )
+        )
+        mealKind = resolved
         mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
         quantities.clear(); unknownFoodIds.clear(); foodQuery = ""; foodCategory = null
         foodShowCount = FOOD_PAGE_SIZE
         mealIllness = false; mealActivity = false; warningsAck = false
         decisionEntryId = null
         update {
-            it.copy(destination = Destination.MEAL, mealStep = MealStep.FOOD)
+            it.copy(destination = Destination.MEAL, mealStep = MealStep.FOOD, noticeFa = null)
         }
+        refreshAll()
+    }
+    fun selectMealKind(kind: MealKind) {
+        if (mealKind == kind) return
+        mealKind = kind
         refreshAll()
     }
     fun searchFood(query: String) {
@@ -2284,7 +2433,7 @@ class AppController(
                     (decisionEntryId ?: pendingMealEntryId)
             } ?: pendingEntry()
             if (target == null) {
-                update { it.copy(destination = Destination.HOME) }
+                update { it.copy(destination = Destination.HOME, mealStep = MealStep.FOOD) }
                 refreshAll(); return@launchBusy
             }
             val log = target.toLogEntry()
@@ -2349,7 +2498,7 @@ class AppController(
             decisionEntryId = null; pendingMealEntryId = null
             mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
             quantities.clear()
-            update { it.copy(destination = Destination.HOME) }
+            update { it.copy(destination = Destination.HOME, mealStep = MealStep.FOOD) }
             refreshAll()
         }
     }
@@ -2371,6 +2520,7 @@ class AppController(
                     mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
                     quantities.clear(); unknownFoodIds.clear()
                     update { it.copy(destination = Destination.HOME,
+                        mealStep = MealStep.FOOD,
                         noticeFa = "خوراکی بدون انسولین ثبت شد.") }
                     refreshAll(); return@launchBusy
                 }
@@ -2395,6 +2545,7 @@ class AppController(
             mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
             quantities.clear(); unknownFoodIds.clear()
             update { it.copy(destination = Destination.HOME,
+                mealStep = MealStep.FOOD,
                 noticeFa = "خوراکی بدون انسولین ثبت شد.") }
             refreshAll()
         }
@@ -2404,7 +2555,7 @@ class AppController(
         pendingPayload = null; decisionEntryId = null
         mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
         decisionWarnings = emptyList(); warningsAck = false
-        update { it.copy(destination = Destination.HOME, noticeFa = null) }
+        update { it.copy(destination = Destination.HOME, mealStep = MealStep.FOOD, noticeFa = null) }
         refreshAll()
     }
     /** Unknown-carb main meal: record glucose + food as a note with
@@ -2433,6 +2584,7 @@ class AppController(
             mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
             decisionWarnings = emptyList(); warningsAck = false
             update { it.copy(destination = Destination.HOME,
+                mealStep = MealStep.FOOD,
                 noticeFa = "خوراکی بدون انسولین ثبت شد؛ قند تازه ثبت نشد. دوز را از مدیر/تیم درمان بپرس.") }
             refreshAll()
         }
@@ -2663,6 +2815,7 @@ class AppController(
         Destination.MANAGER_MENU, Destination.DOCTOR_ORDER,
         Destination.ALARMS_PERMISSIONS, Destination.PAIRING,
         Destination.BACKUP, Destination.ANALYSIS,
+        Destination.EMERGENCY_EDIT, Destination.ALARM_TIMES,
     )
     fun unlockManager(pinText: String, confirmPinText: String = "") {
         val pin = normalizeDigits(pinText).trim()
@@ -2916,6 +3069,205 @@ class AppController(
         }
     }
 
+    /** Shared online-only PIN-gated save helper for non-dose manager settings. */
+    private suspend fun persistManagerSettingsMap(
+        next: ManagerSettings,
+        nextMap: Map<String, Any?>,
+        reasonFa: String,
+        doctorConfirmed: Boolean,
+        localSuccessFa: String,
+        syncedSuccessFa: String,
+        onError: (String) -> Unit,
+        onSuccess: (String) -> Unit,
+    ) {
+        val paired = syncConfig.endpoint.isNotBlank() &&
+            secrets.readToken() is SecretRead.Present
+        var savedFa = localSuccessFa
+        if (paired) {
+            when (val r = sync.callPinWrite(
+                "updateSettings",
+                updateSettingsArgs(
+                    nextMap, managerPin!!, reasonFa,
+                    doctorConfirmed = doctorConfirmed,
+                    expectedSettingsUpdatedAt = settingsUpdatedAt,
+                ),
+            )) {
+                is ActionOutcome.Answered -> {
+                    if (r.result["ok"] != true) {
+                        onError(r.result.str("message")
+                            ?: "سرور تغییر را قبول نکرد؛ روی گوشی هم ذخیره نشد.")
+                        return
+                    }
+                    val fetched = if (
+                        r.result.str("settingsUpdatedAt").isNullOrBlank()
+                    ) {
+                        (runCatching {
+                            sync.callRead(
+                                "getState",
+                                mapOf("limit" to
+                                    ir.ckar.diabetesapp.sync.JsonNumber("1")),
+                            )
+                        }.getOrNull() as? ActionOutcome.Answered)?.result
+                    } else null
+                    settingsUpdatedAt =
+                        settingsStampAfterSave(r.result, fetched)
+                            ?: settingsUpdatedAt
+                    savedFa = syncedSuccessFa
+                }
+                is ActionOutcome.HttpError, is ActionOutcome.NetworkError,
+                is ActionOutcome.Unreadable -> {
+                    val msg = when (r) {
+                        is ActionOutcome.HttpError -> r.messageFa
+                        is ActionOutcome.NetworkError -> r.messageFa
+                        is ActionOutcome.Unreadable -> r.messageFa
+                        else -> ""
+                    }
+                    onError("$msg تغییر روی گوشی ذخیره نشد تا با سرور دو نسخه نشود.")
+                    return
+                }
+                null -> savedFa = "$localSuccessFa اتصال سرور کامل نیست."
+            }
+        }
+        store.saveSettings(
+            nextMap, settingsUpdatedAt ?: isoOf(now()),
+            reasonFa, doctorConfirmed = doctorConfirmed,
+            before = settingsMap,
+        )
+        settingsMap = nextMap
+        settings = next
+        refreshAll()
+        onSuccess(savedFa)
+    }
+
+    fun saveEmergencyCard(
+        doctorName: String,
+        doctorPhone: String,
+        parentPhone: String,
+        hospital: String,
+        notes: String,
+    ) {
+        if (!managerSessionValid()) {
+            pendingAfterUnlock = Destination.EMERGENCY_EDIT
+            navigate(Destination.MANAGER_PIN); return
+        }
+        val dName = doctorName.trim()
+        val dPhone = normalizeDigits(doctorPhone).trim()
+        val pPhone = normalizeDigits(parentPhone).trim()
+        val hosp = hospital.trim()
+        val noteText = notes.trim()
+        launchBusy {
+            val nextMap = LinkedHashMap(settingsToMap(settings, settingsMap))
+            val prevEmergency = settingsMap?.obj("emergency") ?: emptyMap()
+            val mergedEmergency = LinkedHashMap(prevEmergency).apply {
+                put("doctorName", dName)
+                put("doctorPhone", dPhone)
+                put("parentPhone", pPhone)
+                put("hospital", hosp)
+                put("notes", noteText)
+                put("hypoTreatmentFa", settings.hypoTreatmentFa)
+            }
+            nextMap["emergency"] = mergedEmergency
+            nextMap["doctorPhone"] = dPhone
+            nextMap["familyPhone"] = pPhone
+            persistManagerSettingsMap(
+                next = settings,
+                nextMap = nextMap,
+                reasonFa = "به‌روزرسانی کارت اضطراری",
+                doctorConfirmed = false,
+                localSuccessFa = "کارت اضطراری روی این گوشی ذخیره شد.",
+                syncedSuccessFa = "کارت اضطراری روی گوشی و سرور ذخیره شد.",
+                onError = { err ->
+                    update { it.copy(emergencyEdit = it.emergencyEdit.copy(errorFa = err, savedFa = null)) }
+                },
+                onSuccess = { msg ->
+                    update {
+                        it.copy(emergencyEdit = EmergencyEditUiState(
+                            doctorName = dName,
+                            doctorPhone = dPhone,
+                            parentPhone = pPhone,
+                            hospital = hosp,
+                            notes = noteText,
+                            savedFa = msg,
+                        ))
+                    }
+                },
+            )
+        }
+    }
+
+    fun saveAlarmTimes(form: AlarmTimesUiState) {
+        if (!managerSessionValid()) {
+            pendingAfterUnlock = Destination.ALARM_TIMES
+            navigate(Destination.MANAGER_PIN); return
+        }
+        val repeatMin = normalizeDigits(form.repeatMinutesFa).trim().toIntOrNull()
+        if (repeatMin == null || repeatMin !in 1..120) {
+            update {
+                it.copy(alarmTimes = form.copy(
+                    errorFa = "فاصله تکرار آلارم باید بین ۱ تا ۱۲۰ دقیقه باشد.",
+                    savedFa = null,
+                ))
+            }
+            return
+        }
+        val bedtimeClean = normalizeDigits(form.bedtimeTime).trim()
+        val nightClean = normalizeDigits(form.nightTime).trim()
+        val next = settings.copy(
+            nightCheckEnabled = form.nightEnabled,
+            nightCheckTime = nightClean,
+            remindNight = form.nightEnabled,
+            dose = settings.dose.copy(bedtimeTime = bedtimeClean),
+            alarms = settings.alarms.copy(
+                sound = form.sound,
+                vibrate = form.vibrate,
+                repeatMinutes = repeatMin,
+                fasting = AlarmSlot(form.fastingEnabled, normalizeDigits(form.fastingTime).trim()),
+                beforeLunch = AlarmSlot(form.beforeLunchEnabled, normalizeDigits(form.beforeLunchTime).trim()),
+                beforeSnack = AlarmSlot(form.beforeSnackEnabled, normalizeDigits(form.beforeSnackTime).trim()),
+                beforeDinner = AlarmSlot(form.beforeDinnerEnabled, normalizeDigits(form.beforeDinnerTime).trim()),
+                bedtime = AlarmSlot(form.bedtimeEnabled, bedtimeClean),
+                night = AlarmSlot(form.nightEnabled, nightClean),
+                basalEnabled = form.basalEnabled,
+                twoHourAfterMealEnabled = form.twoHourAfterMealEnabled,
+                hypoRetestEnabled = form.hypoRetestEnabled,
+            ),
+        )
+        val errors = validateSettings(next, isoOf(now()).take(10))
+        val alarmError = errors.firstOrNull {
+            it.field in setOf(
+                "bedtimeTime", "nightCheckTime", "nightCheckEnabled",
+                "alarmRepeatMinutes", "alarm-fasting", "alarm-beforeLunch",
+                "alarm-beforeSnack", "alarm-beforeDinner",
+                "alarm-bedtime", "alarm-night",
+            )
+        }
+        if (alarmError != null) {
+            update {
+                it.copy(alarmTimes = form.copy(
+                    errorFa = alarmError.messageFa, savedFa = null,
+                ))
+            }
+            return
+        }
+        launchBusy {
+            val nextMap = settingsToMap(next, settingsMap)
+            persistManagerSettingsMap(
+                next = next,
+                nextMap = nextMap,
+                reasonFa = "به‌روزرسانی زمان‌های آلارم و خواب",
+                doctorConfirmed = false,
+                localSuccessFa = "زمان‌های آلارم و خواب روی این گوشی ذخیره شد.",
+                syncedSuccessFa = "زمان‌های آلارم و خواب روی گوشی و سرور ذخیره شد.",
+                onError = { err ->
+                    update { it.copy(alarmTimes = form.copy(errorFa = err, savedFa = null)) }
+                },
+                onSuccess = { msg ->
+                    update { it.copy(alarmTimes = it.alarmTimes.copy(errorFa = null, savedFa = msg)) }
+                },
+            )
+        }
+    }
+
     fun applyTitration(key: String) {
         if (!managerSessionValid()) {
             pendingAfterUnlock = Destination.DOCTOR_ORDER
@@ -3015,6 +3367,51 @@ class AppController(
                     errorFa = "همگام‌سازی کامل نشد؛ ثبت‌های روی گوشی سر جایشان هستند. اینترنت و آدرس سرور را بررسی کن و دوباره بزن.",
                 )) }
             }
+        }
+    }
+
+    /** Retry one parked/failed queue mutation or all failed items. */
+    fun retryFailed(id: String? = null) {
+        if (busyGuard.get()) {
+            update { it.copy(pairing = it.pairing.copy(
+                messageFa = "یک کار دیگر در حال انجام است؛ چند لحظه صبر کن و دوباره بزن.",
+                errorFa = null,
+            )) }
+            return
+        }
+        launchBusy {
+            update { it.copy(pairing = it.pairing.copy(
+                busy = true, errorFa = null,
+                messageFa = "در حال ارسال دوباره ثبت‌های ذخیره‌نشده…",
+            )) }
+            val report = runCatching { sync.retryFailed(id) }.getOrNull()
+            applyFlushReport(report)
+            syncConfig = prefs.syncConfig()
+            entries = store.allEntries().sortedByDescending { it.occurredAtMs }
+            val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
+            queuePending = counts.first; queueFailed = counts.second
+            cachedFailedItems = runCatching { sync.failedItems() }.getOrDefault(emptyList())
+            val msg = when {
+                report == null -> null
+                report.sent > 0 && report.parked == 0 && !report.stoppedEarly ->
+                    "${faNum(report.sent)} ثبت با موفقیت روی سرور ذخیره شد."
+                report.sent > 0 ->
+                    "${faNum(report.sent)} ثبت ذخیره شد؛ بقیه هنوز ذخیره نشده‌اند."
+                else -> null
+            }
+            val err = when {
+                report == null ->
+                    "اتصال سرور آماده نیست؛ جفت‌سازی و اینترنت را بررسی کن."
+                report.stoppedEarly ->
+                    report.stopReasonFa ?: "سرور پاسخ نداد؛ ثبت‌ها همچنان روی گوشی امن هستند."
+                report.parked > 0 ->
+                    "سرور هنوز این ثبت را نپذیرفت؛ دلیلش در فهرست پایین آمده است."
+                else -> null
+            }
+            update { it.copy(pairing = it.pairing.copy(
+                busy = false, messageFa = msg, errorFa = err,
+            )) }
+            refreshAll()
         }
     }
 
@@ -3131,6 +3528,7 @@ class AppController(
         entries = store.allEntries().sortedByDescending { it.occurredAtMs }
         val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
         queuePending = counts.first; queueFailed = counts.second
+        cachedFailedItems = runCatching { sync.failedItems() }.getOrDefault(emptyList())
         // Entry syncState is set per-entry by pull/merge; a blanket
         // QUEUED->SYNCED here would also bless failed items.
         if (ok) {

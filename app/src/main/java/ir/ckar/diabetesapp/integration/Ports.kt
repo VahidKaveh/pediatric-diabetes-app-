@@ -105,7 +105,20 @@ interface SyncPort {
     /** Mutation ids still PENDING / FAILED in the offline queue. */
     suspend fun queuePendingIds(): Set<String> = emptySet()
     suspend fun queueFailedIds(): Set<String> = emptySet()
+    /** Read-only view of parked/failed queue mutations for the Sync screen. */
+    suspend fun failedItems(): List<FailedQueueItem> = emptyList()
+    /** Retry one parked mutation (if [id] != null) or all parked mutations. */
+    suspend fun retryFailed(id: String? = null): MutationQueue.FlushReport? =
+        flush(includeFailed = true)
 }
+
+data class FailedQueueItem(
+    val clientMutationId: String,
+    val action: String,
+    val failedReasonFa: String?,
+    val failedAtMs: Long?,
+    val localEntry: Map<String, Any?>? = null,
+)
 
 /**
  * One alarm occurrence the domain wants armed. [id] is

@@ -49,10 +49,17 @@ class ScreenshotTest {
     @get:Rule val composeRule = createComposeRule()
     private val out = File(System.getProperty("screenshot.dir") ?: "build/screenshots")
 
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
     private fun shot(name: String, content: @Composable () -> Unit) {
+        System.setProperty("roborazzi.test.record", "true")
         out.mkdirs()
         composeRule.setContent { DiabetesTheme { content() } }
-composeRule.onRoot().captureRoboImage(File(out, "$name.png"))
+        composeRule.onRoot().captureRoboImage(
+            File(out, "$name.png"),
+            roborazziOptions = com.github.takahirom.roborazzi.RoborazziOptions(
+                taskType = com.github.takahirom.roborazzi.RoborazziTaskType.Record,
+            ),
+        )
     }
 
     private val migrationText =
@@ -466,5 +473,122 @@ val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         File(out, "$name.png").outputStream().use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
+    }
+
+    @Test fun phase2HomeShortNextStep() = shot("p2-01-home") {
+        DiabetesApp(
+            AppUiState(
+                home = homeState().copy(
+                    nextStep = NextStepUi.DueNow(
+                        titleFa = "وقت انسولین پایه است",
+                        detailFa = "۲۱ واحد پایه ساعت ۱۱:۰۰ طبق دستور پزشک.",
+                        actionLabelFa = "ثبت انسولین پایه",
+                        target = Destination.BASAL,
+                        summaryFa = "انسولین پایه را بزن و همین‌جا ثبت کن.",
+                    ),
+                ),
+            ),
+            AppCallbacks(),
+        )
+    }
+
+    @Test fun phase2FoodMealChips() = shot("p2-02-food-chips") {
+        MealFoodScreen(
+            state = MealUiState(
+                meal = MealKind.LUNCH,
+                categoriesFa = listOf("نان و برنج", "میوه"),
+                foods = listOf(
+                    FoodUiItem("f1", "برنج پخته نمونه", "۱ کفگیر", "۱٫۵ واحد غذا", quantity = 1.0),
+                    FoodUiItem("f2", "ماست نمونه", "۱ کاسه کوچک", "۰٫۵ واحد غذا", quantity = 0.0),
+                ),
+                selectedSummaryFa = "برنج پخته نمونه × ۱ — جمع ۱٫۵ واحد غذا",
+                canContinue = true,
+            ),
+            onSearch = {}, onCategory = {}, onQuantityChange = { _, _ -> },
+            onContinue = {}, onBack = {}, onSelectMeal = {},
+        )
+    }
+
+    @Test fun phase2ResultWarningAndInlineError() = shot("p2-03-result-inline-error") {
+        DoseResultScreen(
+            decision = DoseDecisionUi.Inject(
+                unitsFa = "۴",
+                reasonFa = "محاسبه کامل داخل بخش بیشتر بخوان.",
+                warningsFa = listOf(
+                    "قند بالای ۲۵۰ است؛ کتون ادرار را چک کن. اگر نوار نداری، آب کافی بده و علائم خطر را بررسی کن.",
+                ),
+            ),
+            saving = false,
+            onInjected = { _, _ -> }, onNotInjected = {}, onSaveNoInsulin = {},
+            onAskDone = {}, onRecheck = {},
+            inlineNoticeFa = "اول تیک «هشدارها را خواندم» را بزن.",
+        )
+    }
+
+    @Test fun phase2HypoRetestEmpty() = shot("p2-04-hypo-retest") {
+        HypoScreen(
+            state = HypoUiState(
+                step = HypoUiState.Step.RETEST,
+                instructionFa = "وقت تست دوباره است.",
+            ),
+            onSubmitGlucose = {}, onTreatmentGiven = {},
+            onCloseWithoutSaving = {}, onDoneHome = {},
+        )
+    }
+
+    @Test fun phase2ManagerPinNew() = shot("p2-05-manager-pin-new") {
+        ManagerPinScreen(
+            state = ManagerUiState(pinIsNew = true),
+            onUnlock = { _, _ -> }, onBack = {},
+        )
+    }
+
+    @Test fun phase2SyncFailedItems() = shot("p2-06-sync-failed") {
+        PairingScreen(
+            state = PairingUiState(
+                connected = true,
+                deviceNameFa = "گوشی نمونه",
+                lastSyncFa = "دیروز — ساعت ۲۱:۰۰",
+                failedItems = listOf(
+                    FailedSyncItemUi(
+                        id = "f1",
+                        titleFa = "ثبت قند",
+                        timeFa = "۶ دی — ساعت ۱۲:۱۵",
+                        reasonFa = "سرور موقتاً پاسخ نداد؛ می‌توانی دوباره تلاش کنی.",
+                    ),
+                ),
+            ),
+            onPair = { _, _, _, _ -> }, onSyncNow = {}, onDisconnect = {}, onBack = {},
+        )
+    }
+
+    @Test fun phase2EmergencyEdit() = shot("p2-07-emergency-edit") {
+        EmergencyEditScreen(
+            state = EmergencyEditUiState(
+                doctorName = "دکتر نمونه",
+                doctorPhone = "0210000000",
+                parentPhone = "09120000000",
+                hospital = "بیمارستان نمونه",
+                notes = "فقط برای نمونه تصویری",
+            ),
+            saving = false,
+            onSave = { _, _, _, _, _ -> }, onBack = {},
+        )
+    }
+
+    @Test fun phase2AlarmTimes() = shot("p2-08-alarm-times") {
+        AlarmTimesScreen(
+            state = AlarmTimesUiState(
+                fastingTime = "07:00",
+                beforeLunchTime = "12:30",
+                beforeSnackTime = "16:30",
+                beforeDinnerTime = "19:00",
+                bedtimeTime = "22:00",
+                nightTime = "03:00",
+                repeatMinutesFa = "۱۵",
+            ),
+            saving = false,
+            onSave = {}, onBack = {},
+        )
     }
 }

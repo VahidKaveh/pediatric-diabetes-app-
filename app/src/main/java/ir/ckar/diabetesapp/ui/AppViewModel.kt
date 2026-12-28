@@ -38,6 +38,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             navigate = c::navigate,
             back = c::back,
             startMeal = c::startMeal,
+            selectMealKind = c::selectMealKind,
             saveGlucose = c::saveGlucose,
             searchFood = c::searchFood,
             selectCategory = c::selectCategory,
@@ -78,6 +79,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             testAlarm = testAlarm,
             pair = c::pair,
             syncNow = c::syncNow,
+            retryFailed = c::retryFailed,
             disconnect = c::disconnect,
             requestAnalysis = c::requestAnalysis,
             exportBackup = c::exportBackup,
@@ -94,6 +96,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             dismissDailyTip = c::dismissDailyTip,
             mergeCorrectionWithFood = c::mergeCorrectionWithFood,
             ketoneNoStrip = c::ketoneNoStrip,
+            saveEmergencyCard = c::saveEmergencyCard,
+            saveAlarmTimes = c::saveAlarmTimes,
         )
     }
 }

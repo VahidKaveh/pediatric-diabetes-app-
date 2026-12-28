@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ fun MealFoodScreen(
         { _, _, _, _, _, _ -> },
     onContextChange: (Boolean, Boolean) -> Unit = { _, _ -> },
     onShowMore: () -> Unit = {},
+    onSelectMeal: (MealKind) -> Unit = {},
 ) {
     var showCustom by remember { mutableStateOf(false) }
     var customName by remember { mutableStateOf("") }
@@ -92,8 +94,21 @@ fun MealFoodScreen(
     ) {
         ScreenTitle(
             if (state.meal == MealKind.SNACK) "میان‌وعده چه می‌خورد؟" else "${state.meal.labelFa} چه می‌خورد؟",
-            "اول خوراکی را انتخاب کن.",
+            "اول نوع وعده و خوراکی را انتخاب کن.",
         )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MealKind.entries.forEach { kind ->
+                FilterChip(
+                    selected = state.meal == kind,
+                    onClick = { onSelectMeal(kind) },
+                    label = { Text(kind.labelFa, style = MaterialTheme.typography.labelLarge) },
+                    modifier = Modifier.heightIn(min = 52.dp),
+                )
+            }
+        }
         TodayAccordion("غذاهای امروز", state.todayFoodsFa)
         OutlinedTextField(
             value = state.queryFa,
@@ -378,6 +393,8 @@ fun DoseResultScreen(
     todayInjectionsFa: List<String> = emptyList(),
     injectionWarningFa: String? = null,
     onMergeWithFood: () -> Unit = {},
+    inlineNoticeFa: String? = null,
+    onDismissNotice: () -> Unit = {},
 ) {
     var ack by remember(decision) { mutableStateOf(false) }
     var ketoneNoStrip by remember(decision) { mutableStateOf(false) }
@@ -396,6 +413,9 @@ fun DoseResultScreen(
     val canAct = warnings.isEmpty() || ack
     Page(
         bottomBar = {
+            inlineNoticeFa?.let { notice ->
+                InlineNoticeBanner(notice, onDismissNotice)
+            }
             when (decision) {
                 is DoseDecisionUi.Inject -> Row(
                     Modifier.fillMaxWidth(),
@@ -445,20 +465,24 @@ fun DoseResultScreen(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه") }
+                decision.warningsFa.forEach {
+                    InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
+                }
             }
             is DoseDecisionUi.NoInject -> {
                 InfoCard(decision.reasonFa, Tone.GOOD, titleFa = "نزن، لازم نیست",
                     summaryFa = decision.summaryFa)
-                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه") }
+                decision.warningsFa.forEach {
+                    InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
+                }
             }
             is DoseDecisionUi.Ask -> {
                 InfoCard(decision.reasonFa, Tone.DANGER, titleFa = "از ${decision.askWhoFa} بپرس",
-                    summaryFa = decision.summaryFa)
+                    summaryFa = decision.summaryFa, alwaysExpanded = true)
             }
             is DoseDecisionUi.RecheckGlucose -> {
                 InfoCard(decision.reasonFa, Tone.WARN, titleFa = "اول قند را دوباره بگیر",
-                    summaryFa = decision.summaryFa)
+                    summaryFa = decision.summaryFa, alwaysExpanded = true)
             }
         }
         if (warnings.any { it.contains("کتون") && it.contains("تست") }) {
@@ -468,6 +492,7 @@ fun DoseResultScreen(
                     ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_DETAIL_FA,
                     Tone.DANGER, titleFa = "نوار نداری؛ این کار را بکن",
                     summaryFa = ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_SHORT_FA,
+                    alwaysExpanded = true,
                 )
             }
         }
@@ -509,6 +534,8 @@ fun ConfirmPendingScreen(
     onWarningsAck: (Boolean) -> Unit = {},
     todayInjectionsFa: List<String> = emptyList(),
     injectionWarningFa: String? = null,
+    inlineNoticeFa: String? = null,
+    onDismissNotice: () -> Unit = {},
 ) {
     var actual by remember(detailFa) { mutableStateOf("") }
     var duplicateReason by remember(detailFa) { mutableStateOf("") }
@@ -516,6 +543,9 @@ fun ConfirmPendingScreen(
     val canAct = warningsFa.isEmpty() || ack
     Page(
         bottomBar = {
+            inlineNoticeFa?.let { notice ->
+                InlineNoticeBanner(notice, onDismissNotice)
+            }
             BigButton(
                 "زدم، ثبت کن", enabled = !saving && canAct &&
                     (!duplicateWarning || duplicateReason.trim().length >= 2) &&
@@ -561,6 +591,42 @@ fun ConfirmPendingScreen(
             label = { Text("دلیل (برای دوز تکراری یا عدد واقعی متفاوت لازم است)") },
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         )
+    }
+}
+
+@Composable
+private fun InlineNoticeBanner(messageFa: String, onDismiss: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(R.drawable.ic_warning),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                messageFa,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("دیدم", style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
 }
 

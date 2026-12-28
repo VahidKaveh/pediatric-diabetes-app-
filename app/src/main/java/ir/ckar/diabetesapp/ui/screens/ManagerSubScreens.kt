@@ -1,0 +1,296 @@
+package ir.ckar.diabetesapp.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import ir.ckar.diabetesapp.R
+import ir.ckar.diabetesapp.ui.AlarmTimesUiState
+import ir.ckar.diabetesapp.ui.EmergencyEditUiState
+import ir.ckar.diabetesapp.ui.components.BigButton
+import ir.ckar.diabetesapp.ui.components.BigNumberField
+import ir.ckar.diabetesapp.ui.components.InfoCard
+import ir.ckar.diabetesapp.ui.components.Page
+import ir.ckar.diabetesapp.ui.components.ScreenTitle
+import ir.ckar.diabetesapp.ui.components.SecondaryButton
+import ir.ckar.diabetesapp.ui.components.TimeFaPickerDialog
+import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.faDigits
+import ir.ckar.diabetesapp.ui.normalizeDigits
+
+/** Manager editor for emergency contact card (phones, hospital, notes). */
+@Composable
+fun EmergencyEditScreen(
+    state: EmergencyEditUiState,
+    saving: Boolean,
+    onSave: (
+        doctorName: String,
+        doctorPhone: String,
+        parentPhone: String,
+        hospital: String,
+        notes: String,
+    ) -> Unit,
+    onBack: () -> Unit,
+) {
+    var doctorName by remember(state.doctorName) { mutableStateOf(state.doctorName) }
+    var doctorPhone by remember(state.doctorPhone) { mutableStateOf(state.doctorPhone) }
+    var parentPhone by remember(state.parentPhone) { mutableStateOf(state.parentPhone) }
+    var hospital by remember(state.hospital) { mutableStateOf(state.hospital) }
+    var notes by remember(state.notes) { mutableStateOf(state.notes) }
+
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    if (saving) "در حال ذخیره…" else "ذخیره کارت اضطراری",
+                    enabled = !saving,
+                    loading = saving,
+                    iconRes = R.drawable.ic_check_circle,
+                    modifier = Modifier.weight(1.6f),
+                ) { onSave(doctorName, doctorPhone, parentPhone, hospital, notes) }
+                SecondaryButton(
+                    "برگرد",
+                    iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
+        ScreenTitle("کارت اضطراری", "شماره‌ها و اطلاعات تماس را اینجا بنویس.")
+        state.errorFa?.let { InfoCard(it, Tone.DANGER, alwaysExpanded = true) }
+        state.savedFa?.let { InfoCard(it, Tone.GOOD, alwaysExpanded = true) }
+        OutlinedTextField(
+            value = doctorName,
+            onValueChange = { doctorName = it },
+            label = { Text("نام پزشک") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        )
+        BigNumberField(
+            value = doctorPhone,
+            onValueChange = { doctorPhone = it },
+            labelFa = "شماره تماس پزشک",
+        )
+        BigNumberField(
+            value = parentPhone,
+            onValueChange = { parentPhone = it },
+            labelFa = "شماره تماس والدین / خانواده",
+        )
+        OutlinedTextField(
+            value = hospital,
+            onValueChange = { hospital = it },
+            label = { Text("نام بیمارستان یا مرکز درمان") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        )
+        OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = { Text("یادداشت کوتاه اضطراری (اختیاری)") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+        )
+    }
+}
+
+/** Manager editor for alarm, fasting, sleep, and night-check times. */
+@Composable
+fun AlarmTimesScreen(
+    state: AlarmTimesUiState,
+    saving: Boolean,
+    onSave: (AlarmTimesUiState) -> Unit,
+    onBack: () -> Unit,
+) {
+    var form by remember(
+        state.fastingTime, state.beforeLunchTime, state.beforeSnackTime,
+        state.beforeDinnerTime, state.bedtimeTime, state.nightTime,
+        state.fastingEnabled, state.beforeLunchEnabled, state.beforeSnackEnabled,
+        state.beforeDinnerEnabled, state.bedtimeEnabled, state.nightEnabled,
+        state.basalEnabled, state.twoHourAfterMealEnabled, state.hypoRetestEnabled,
+        state.sound, state.vibrate, state.repeatMinutesFa,
+    ) { mutableStateOf(state) }
+
+    var activePicker by remember { mutableStateOf<String?>(null) }
+
+    when (activePicker) {
+        "fasting" -> TimeFaPickerDialog(
+            "ساعت قند ناشتا", normalizeDigits(form.fastingTime),
+            onDismiss = { activePicker = null },
+            onConfirm = { form = form.copy(fastingTime = it); activePicker = null },
+        )
+        "lunch" -> TimeFaPickerDialog(
+            "ساعت قبل ناهار", normalizeDigits(form.beforeLunchTime),
+            onDismiss = { activePicker = null },
+            onConfirm = { form = form.copy(beforeLunchTime = it); activePicker = null },
+        )
+        "snack" -> TimeFaPickerDialog(
+            "ساعت قبل میان‌وعده", normalizeDigits(form.beforeSnackTime),
+            onDismiss = { activePicker = null },
+            onConfirm = { form = form.copy(beforeSnackTime = it); activePicker = null },
+        )
+        "dinner" -> TimeFaPickerDialog(
+            "ساعت قبل شام", normalizeDigits(form.beforeDinnerTime),
+            onDismiss = { activePicker = null },
+            onConfirm = { form = form.copy(beforeDinnerTime = it); activePicker = null },
+        )
+        "bedtime" -> TimeFaPickerDialog(
+            "ساعت قبل خواب", normalizeDigits(form.bedtimeTime),
+            onDismiss = { activePicker = null },
+            onConfirm = { form = form.copy(bedtimeTime = it); activePicker = null },
+        )
+        "night" -> TimeFaPickerDialog(
+            "ساعت چک شب", normalizeDigits(form.nightTime),
+            onDismiss = { activePicker = null },
+            onConfirm = { form = form.copy(nightTime = it); activePicker = null },
+        )
+    }
+
+    Page(
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BigButton(
+                    if (saving) "در حال ذخیره…" else "ذخیره زمان‌ها",
+                    enabled = !saving,
+                    loading = saving,
+                    iconRes = R.drawable.ic_check_circle,
+                    modifier = Modifier.weight(1.6f),
+                ) { onSave(form) }
+                SecondaryButton(
+                    "برگرد",
+                    iconRes = R.drawable.ic_back,
+                    modifier = Modifier.weight(1f),
+                ) { onBack() }
+            }
+        },
+    ) {
+        ScreenTitle("زمان‌های آلارم و خواب", "ساعت‌های یادآوری و خواب را اینجا تنظیم کن.")
+        state.errorFa?.let { InfoCard(it, Tone.DANGER, alwaysExpanded = true) }
+        state.savedFa?.let { InfoCard(it, Tone.GOOD, alwaysExpanded = true) }
+
+        TimeSlotRow("قند ناشتا", form.fastingTime, form.fastingEnabled,
+            onToggle = { form = form.copy(fastingEnabled = it) },
+            onPick = { activePicker = "fasting" })
+        TimeSlotRow("قبل ناهار", form.beforeLunchTime, form.beforeLunchEnabled,
+            onToggle = { form = form.copy(beforeLunchEnabled = it) },
+            onPick = { activePicker = "lunch" })
+        TimeSlotRow("قبل میان‌وعده", form.beforeSnackTime, form.beforeSnackEnabled,
+            onToggle = { form = form.copy(beforeSnackEnabled = it) },
+            onPick = { activePicker = "snack" })
+        TimeSlotRow("قبل شام", form.beforeDinnerTime, form.beforeDinnerEnabled,
+            onToggle = { form = form.copy(beforeDinnerEnabled = it) },
+            onPick = { activePicker = "dinner" })
+        TimeSlotRow("قبل خواب", form.bedtimeTime, form.bedtimeEnabled,
+            onToggle = { form = form.copy(bedtimeEnabled = it) },
+            onPick = { activePicker = "bedtime" })
+        TimeSlotRow("چک شب", form.nightTime, form.nightEnabled,
+            onToggle = { form = form.copy(nightEnabled = it) },
+            onPick = { activePicker = "night" })
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(
+                Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("یادآوری‌های دیگر", style = MaterialTheme.typography.titleMedium)
+                ToggleRow("یادآوری انسولین پایه", form.basalEnabled) {
+                    form = form.copy(basalEnabled = it)
+                }
+                ToggleRow("یادآوری دو ساعت بعد غذا", form.twoHourAfterMealEnabled) {
+                    form = form.copy(twoHourAfterMealEnabled = it)
+                }
+                ToggleRow("یادآوری تست دوباره افت", form.hypoRetestEnabled) {
+                    form = form.copy(hypoRetestEnabled = it)
+                }
+                ToggleRow("صدای آلارم", form.sound) {
+                    form = form.copy(sound = it)
+                }
+                ToggleRow("لرزش آلارم", form.vibrate) {
+                    form = form.copy(vibrate = it)
+                }
+            }
+        }
+
+        BigNumberField(
+            value = form.repeatMinutesFa,
+            onValueChange = { form = form.copy(repeatMinutesFa = it) },
+            labelFa = "تکرار آلارم عقب‌افتاده (دقیقه)",
+            helperFa = "بین ۱ تا ۱۲۰ دقیقه.",
+        )
+    }
+}
+
+@Composable
+private fun TimeSlotRow(
+    titleFa: String,
+    timeHhMm: String,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onPick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ToggleRow(titleFa, enabled, onToggle)
+            SecondaryButton(
+                "ساعت $titleFa: ${faDigits(normalizeDigits(timeHhMm))}",
+                iconRes = R.drawable.ic_clock,
+                enabled = enabled,
+            ) { onPick() }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    labelFa: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            labelFa,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { contentDescription = labelFa },
+        )
+    }
+}

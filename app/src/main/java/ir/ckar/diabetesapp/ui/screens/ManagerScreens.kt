@@ -1,9 +1,14 @@
 package ir.ckar.diabetesapp.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,13 +61,16 @@ fun EmergencyScreen(state: EmergencyUiState, onCall: (String) -> Unit, onBack: (
         },
     ) {
         ScreenTitle("کارت اضطراری")
-        InfoCard("اول افت قند را از صفحه «افت قند» شروع کن؛ این کارت برای تماس است.", Tone.WARN)
+        InfoCard("اول افت قند را از صفحه «افت قند» شروع کن؛ این کارت برای تماس است.", Tone.WARN, alwaysExpanded = true)
+        state.doctorName?.let { InfoCard("نام پزشک: $it", Tone.PLAIN, alwaysExpanded = true) }
         if (state.doctorPhone != null) BigButton("تلفن دکتر: ${state.doctorPhone}", iconRes = R.drawable.ic_phone) { onCall(state.doctorPhone) }
         if (state.familyPhone != null) SecondaryButton("تلفن خانواده: ${state.familyPhone}", iconRes = R.drawable.ic_phone) { onCall(state.familyPhone) }
+        state.hospital?.let { InfoCard("بیمارستان: $it", Tone.PLAIN, alwaysExpanded = true) }
+        state.notes?.let { InfoCard(it, Tone.PLAIN, titleFa = "یادداشت اضطراری", alwaysExpanded = true) }
         if (state.doctorPhone == null && state.familyPhone == null) {
-            InfoCard("شماره‌ها را مدیر در تنظیمات مدیر، بخش کارت اضطراری، وارد می‌کند.", Tone.PLAIN)
+            InfoCard("شماره‌ها را مدیر در تنظیمات مدیر، بخش کارت اضطراری، وارد می‌کند.", Tone.PLAIN, alwaysExpanded = true)
         }
-        state.doctorOrderFa?.let { InfoCard(it, Tone.PLAIN, titleFa = "دستور فعلی پزشک") }
+        state.doctorOrderFa?.let { InfoCard(it, Tone.PLAIN, titleFa = "دستور فعلی پزشک", alwaysExpanded = true) }
     }
 }
 
@@ -121,8 +129,8 @@ fun WidgetGuideScreen(onBack: () -> Unit) {
 /** Manager gate. PIN is verified by the caller (local + server rules). */
 @Composable
 fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String, String) -> Unit, onBack: () -> Unit) {
-    var pin by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
+    var pin by remember(state.pinIsNew) { mutableStateOf("") }
+    var confirm by remember(state.pinIsNew) { mutableStateOf("") }
     Page(
         bottomBar = {
             Row(
@@ -130,7 +138,11 @@ fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String, String) -> Unit, 
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 BigButton(
-                    if (state.pinChecking) "در حال بررسی رمز…" else "باز کن",
+                    when {
+                        state.pinChecking -> "در حال بررسی رمز…"
+                        state.pinIsNew -> "ثبت رمز تازه"
+                        else -> "باز کن"
+                    },
                     enabled = pin.length >= (if (state.pinIsNew) 6 else 4) &&
                         (!state.pinIsNew || confirm == pin) && !state.pinChecking,
                     iconRes = R.drawable.ic_lock,
@@ -143,13 +155,20 @@ fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String, String) -> Unit, 
             }
         },
     ) {
-        ScreenTitle("تنظیمات مدیر", "این بخش برای مدیر است.")
+        ScreenTitle(
+            if (state.pinIsNew) "ساخت رمز مدیر" else "تنظیمات مدیر",
+            if (state.pinIsNew) "برای ورود به بخش مدیر، یک رمز تازه بساز." else "این بخش برای مدیر است.",
+        )
         BigNumberField(pin, { pin = it },
             if (state.pinIsNew) "رمز تازه مدیر (حداقل ۶ رقم)" else "رمز مدیر",
             errorFa = state.pinErrorFa, password = true)
         if (state.pinIsNew) {
             BigNumberField(confirm, { confirm = it }, "تکرار رمز تازه", password = true)
-            InfoCard("این رمز روی همین گوشی می‌ماند. اگر فراموش شود، راه بازیابی داخل برنامه نیست؛ آن را جای امنی نگه دار.", Tone.WARN)
+            InfoCard(
+                "این رمز روی همین گوشی می‌ماند. اگر فراموش شود، راه بازیابی داخل برنامه نیست؛ آن را جای امنی نگه دار.",
+                Tone.WARN,
+                alwaysExpanded = true,
+            )
         }
     }
 }
@@ -159,6 +178,8 @@ fun ManagerMenuScreen(onNavigate: (Destination) -> Unit, onLock: () -> Unit) {
     Page {
         ScreenTitle("تنظیمات مدیر", "تنظیمات فقط با حساب مدیر عوض می‌شود.")
         BigButton("دستور فعلی پزشک", iconRes = R.drawable.ic_book) { onNavigate(Destination.DOCTOR_ORDER) }
+        SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY_EDIT) }
+        SecondaryButton("زمان‌های آلارم و خواب", iconRes = R.drawable.ic_clock) { onNavigate(Destination.ALARM_TIMES) }
         SecondaryButton("آلارم‌ها و اجازه‌ها", iconRes = R.drawable.ic_alarm) { onNavigate(Destination.ALARMS_PERMISSIONS) }
         SecondaryButton("جفت‌سازی و همگام‌سازی", iconRes = R.drawable.ic_sync) { onNavigate(Destination.PAIRING) }
         SecondaryButton("پشتیبان و بازیابی", iconRes = R.drawable.ic_backup) { onNavigate(Destination.BACKUP) }
@@ -211,8 +232,8 @@ fun DoctorOrderScreen(
         },
     ) {
         ScreenTitle("دستور فعلی پزشک")
-        InfoCard("فقط وقتی پزشک دستور تازه داده است این‌ها را عوض کن.", Tone.WARN)
-        if (state.ruleFa.isNotBlank()) InfoCard(state.ruleFa, Tone.ACCENT, titleFa = "قانون پلکانی پزشک")
+        InfoCard("فقط وقتی پزشک دستور تازه داده است این‌ها را عوض کن.", Tone.WARN, alwaysExpanded = true)
+        if (state.ruleFa.isNotBlank()) InfoCard(state.ruleFa, Tone.ACCENT, titleFa = "قانون پلکانی پزشک", summaryFa = "قانون پزشک را این‌جا ببین.")
         state.proposals.forEach { proposal ->
             InfoCard(proposal.reasonFa, Tone.WARN, titleFa = proposal.titleFa, alwaysExpanded = true)
             BigButton("اعمال همین تغییر", iconRes = R.drawable.ic_check_circle) {
@@ -302,6 +323,7 @@ fun PairingScreen(
     onSyncNow: () -> Unit,
     onDisconnect: () -> Unit,
     onBack: () -> Unit,
+    onRetryFailed: (String?) -> Unit = {},
 ) {
     var address by remember(state.savedEndpoint) {
         mutableStateOf(state.savedEndpoint)
@@ -346,10 +368,55 @@ fun PairingScreen(
             InfoCard("در حال انجام است؛ این صفحه را نبند.", Tone.ACCENT,
                 titleFa = "در حال همگام‌سازی…")
         }
-        state.errorFa?.let { InfoCard(it, Tone.DANGER, titleFa = "همگام‌سازی نشد") }
-        pairingValidationFa?.let { InfoCard(it, Tone.WARN, titleFa = "یک چیز کم است") }
+        state.errorFa?.let { InfoCard(it, Tone.DANGER, titleFa = "همگام‌سازی نشد", alwaysExpanded = true) }
+        pairingValidationFa?.let { InfoCard(it, Tone.WARN, titleFa = "یک چیز کم است", alwaysExpanded = true) }
         state.messageFa?.let {
-            if (!state.busy) InfoCard(it, Tone.GOOD, titleFa = "وضعیت همگام‌سازی")
+            if (!state.busy) InfoCard(it, Tone.GOOD, titleFa = "وضعیت همگام‌سازی", alwaysExpanded = true)
+        }
+        if (state.failedItems.isNotEmpty()) {
+            InfoCard(
+                "این ثبت‌ها روی گوشی ذخیره شده‌اند، ولی هنوز روی سرور نرفته‌اند.",
+                Tone.WARN,
+                titleFa = "ثبت‌های ذخیره‌نشده (${faDigits(state.failedItems.size.toString())})",
+                alwaysExpanded = true,
+            )
+            if (state.failedItems.size > 1) {
+                SecondaryButton(
+                    "تلاش دوباره برای همه",
+                    enabled = !state.busy,
+                    iconRes = R.drawable.ic_sync,
+                ) { onRetryFailed(null) }
+            }
+            state.failedItems.forEach { item ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                ) {
+                    Column(
+                        Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(item.titleFa, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            item.timeFa,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            item.reasonFa,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        SecondaryButton(
+                            "تلاش دوباره",
+                            enabled = !state.busy,
+                            iconRes = R.drawable.ic_sync,
+                        ) { onRetryFailed(item.id) }
+                    }
+                }
+            }
         }
         if (state.connected) {
             InfoCard(
@@ -427,7 +494,7 @@ fun AnalysisScreen(state: AnalysisUiState, onRequest: () -> Unit, onBack: () -> 
         ScreenTitle("پایش هوشمند CKAR")
         InfoCard(state.statusFa, Tone.PLAIN, titleFa = "وضعیت تحلیل")
         state.resultFa?.let { InfoCard(it, Tone.ACCENT, titleFa = "نتیجه تحلیل") }
-        InfoCard("تحلیل فقط پیشنهاد است؛ دوز را عوض نمی‌کند. تغییر دستور فقط با پزشک و مدیر است.", Tone.WARN)
+        InfoCard("تحلیل فقط پیشنهاد است؛ دوز را عوض نمی‌کند. تغییر دستور فقط با پزشک و مدیر است.", Tone.WARN, alwaysExpanded = true)
     }
 }
 

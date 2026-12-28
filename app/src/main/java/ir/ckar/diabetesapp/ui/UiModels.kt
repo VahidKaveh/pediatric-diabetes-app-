@@ -11,6 +11,7 @@ enum class Destination {
     HOME, GLUCOSE, MEAL, RESULT, CONFIRM_PENDING, HYPO,
     LOG, LOG_EDIT, REPORT, MORE, EMERGENCY,
     MANAGER_PIN, MANAGER_MENU, DOCTOR_ORDER, ALARMS_PERMISSIONS,
+    EMERGENCY_EDIT, ALARM_TIMES,
     PAIRING, ANALYSIS, BACKUP, BASAL, EDUCATION, WIDGET_GUIDE
 }
 
@@ -20,8 +21,18 @@ enum class MealKind(val labelFa: String) {
 
 /** One clear next step on Home. Exactly one of these is rendered. */
 sealed interface NextStepUi {
-    data class DueNow(val titleFa: String, val detailFa: String, val actionLabelFa: String, val target: Destination) : NextStepUi
-    data class MealStart(val meal: MealKind, val detailFa: String) : NextStepUi
+    data class DueNow(
+        val titleFa: String,
+        val detailFa: String,
+        val actionLabelFa: String,
+        val target: Destination,
+        val summaryFa: String? = null,
+    ) : NextStepUi
+    data class MealStart(
+        val meal: MealKind,
+        val detailFa: String,
+        val summaryFa: String? = null,
+    ) : NextStepUi
     data class Future(val titleFa: String, val timeFa: String, val tomorrow: Boolean) : NextStepUi
     data object AllDone : NextStepUi
     data object Loading : NextStepUi
@@ -190,6 +201,13 @@ data class PermissionsUiState(
     val testAlarmFa: String? = null,
 )
 
+data class FailedSyncItemUi(
+    val id: String,
+    val titleFa: String,
+    val timeFa: String,
+    val reasonFa: String,
+)
+
 data class PairingUiState(
     val connected: Boolean = false,
     /** Prefill for re-pairing (manager-entered, never baked in). */
@@ -200,6 +218,7 @@ data class PairingUiState(
     val busy: Boolean = false,
     val messageFa: String? = null,
     val errorFa: String? = null,
+    val failedItems: List<FailedSyncItemUi> = emptyList(),
 )
 
 data class AnalysisUiState(
@@ -209,9 +228,45 @@ data class AnalysisUiState(
 )
 
 data class EmergencyUiState(
+    val doctorName: String? = null,
     val doctorPhone: String? = null,
     val familyPhone: String? = null,
+    val hospital: String? = null,
+    val notes: String? = null,
     val doctorOrderFa: String? = null,
+)
+
+data class EmergencyEditUiState(
+    val doctorName: String = "",
+    val doctorPhone: String = "",
+    val parentPhone: String = "",
+    val hospital: String = "",
+    val notes: String = "",
+    val errorFa: String? = null,
+    val savedFa: String? = null,
+)
+
+data class AlarmTimesUiState(
+    val fastingEnabled: Boolean = true,
+    val fastingTime: String = "07:00",
+    val beforeLunchEnabled: Boolean = true,
+    val beforeLunchTime: String = "12:30",
+    val beforeSnackEnabled: Boolean = true,
+    val beforeSnackTime: String = "16:30",
+    val beforeDinnerEnabled: Boolean = true,
+    val beforeDinnerTime: String = "19:00",
+    val bedtimeEnabled: Boolean = true,
+    val bedtimeTime: String = "22:00",
+    val nightEnabled: Boolean = true,
+    val nightTime: String = "03:00",
+    val basalEnabled: Boolean = true,
+    val twoHourAfterMealEnabled: Boolean = true,
+    val hypoRetestEnabled: Boolean = true,
+    val sound: Boolean = true,
+    val vibrate: Boolean = true,
+    val repeatMinutesFa: String = "15",
+    val errorFa: String? = null,
+    val savedFa: String? = null,
 )
 
 /** Persian digits for display; input fields keep raw text and normalize. */

@@ -45,6 +45,7 @@ import ir.ckar.diabetesapp.ui.components.BigButton
 import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.SecondaryButton
 import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.screens.AlarmTimesScreen
 import ir.ckar.diabetesapp.ui.screens.AlarmsPermissionsScreen
 import ir.ckar.diabetesapp.ui.screens.AnalysisScreen
 import ir.ckar.diabetesapp.ui.screens.BackupScreen
@@ -52,6 +53,7 @@ import ir.ckar.diabetesapp.ui.screens.BasalScreen
 import ir.ckar.diabetesapp.ui.screens.ConfirmPendingScreen
 import ir.ckar.diabetesapp.ui.screens.DoctorOrderScreen
 import ir.ckar.diabetesapp.ui.screens.DoseResultScreen
+import ir.ckar.diabetesapp.ui.screens.EmergencyEditScreen
 import ir.ckar.diabetesapp.ui.screens.EmergencyScreen
 import ir.ckar.diabetesapp.ui.screens.GlucoseScreen
 import ir.ckar.diabetesapp.ui.screens.HomeScreen
@@ -93,6 +95,8 @@ data class AppUiState(
     val pairing: PairingUiState = PairingUiState(),
     val analysis: AnalysisUiState = AnalysisUiState(),
     val emergency: EmergencyUiState = EmergencyUiState(),
+    val emergencyEdit: EmergencyEditUiState = EmergencyEditUiState(),
+    val alarmTimes: AlarmTimesUiState = AlarmTimesUiState(),
     val backupMessageFa: String? = null,
     val backupSettingsAvailable: Boolean = false,
     val pendingWarningsFa: List<String> = emptyList(),
@@ -112,7 +116,8 @@ data class AppUiState(
 class AppCallbacks(
     val navigate: (Destination) -> Unit = {},
     val back: () -> Unit = {},
-    val startMeal: (MealKind) -> Unit = {},
+    val startMeal: (MealKind?) -> Unit = {},
+    val selectMealKind: (MealKind) -> Unit = {},
     val saveGlucose: (String, List<String>, String?) -> Unit = { _, _, _ -> },
     val searchFood: (String) -> Unit = {},
     val selectCategory: (String?) -> Unit = {},
@@ -154,6 +159,7 @@ class AppCallbacks(
     val testAlarm: () -> Unit = {},
     val pair: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     val syncNow: () -> Unit = {},
+    val retryFailed: (String?) -> Unit = {},
     val disconnect: () -> Unit = {},
     val requestAnalysis: () -> Unit = {},
     val exportBackup: () -> Unit = {},
@@ -170,6 +176,8 @@ class AppCallbacks(
     val dismissDailyTip: () -> Unit = {},
     val mergeCorrectionWithFood: () -> Unit = {},
     val ketoneNoStrip: () -> Unit = {},
+    val saveEmergencyCard: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    val saveAlarmTimes: (AlarmTimesUiState) -> Unit = {},
 )
 
 
@@ -187,19 +195,21 @@ class AppCallbacks(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
-    // System back goes to the parent page, never exits mid-decision.
-    BackHandler(
-        enabled = state.destination != Destination.HOME ||
-            state.mealStep != MealStep.FOOD,
-    ) { callbacks.back() }
+    // System back goes to the parent page, never exits mid-decision,
+    // and is never trapped on Home.
+    BackHandler(enabled = state.destination != Destination.HOME) { callbacks.back() }
     val showTabs = state.destination in setOf(
         Destination.HOME, Destination.MEAL, Destination.LOG, Destination.MORE,
     ) && !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT)
     val imeVisible = WindowInsets.isImeVisible
     val snackbarHostState = remember { SnackbarHostState() }
-    /* Errors from «زدم» / save-without-insulin happen ON the result
-       screen; hiding the snackbar there made them silent (U32). */
-    val transientNotice = state.noticeFa
+    // Decision screens show errors INLINE above the action buttons so
+    // the sticky «زدم/نزدم» buttons are never covered by a Snackbar.
+    val showInlineNoticeOnScreen =
+        state.destination == Destination.RESULT ||
+            state.destination == Destination.CONFIRM_PENDING ||
+            (state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT)
+    val transientNotice = if (showInlineNoticeOnScreen) null else state.noticeFa
     LaunchedEffect(transientNotice) {
         if (transientNotice != null) {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -275,7 +285,7 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
                             callbacks.navigate(Destination.HOME)
                         }
                         TabItem("غذا", R.drawable.ic_food, state.destination == Destination.MEAL) {
-                            callbacks.startMeal(MealKind.SNACK)
+                            callbacks.startMeal(null)
                         }
                         TabItem("دفتر", R.drawable.ic_book, state.destination == Destination.LOG) {
                             callbacks.navigate(Destination.LOG)
@@ -325,7 +335,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 state.meal, callbacks.searchFood, callbacks.selectCategory,
                 callbacks.changeQuantity, callbacks.mealContinue, callbacks.back,
                 callbacks.addCustomFood, callbacks.setMealContext,
-                callbacks.showMoreFoods,
+                callbacks.showMoreFoods, callbacks.selectMealKind,
             )
             MealStep.GLUCOSE_NEED -> MealGlucoseScreen(
                 state.glucoseNeed, state.mealGlucoseErrorFa, state.busy,
@@ -341,6 +351,8 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 onWarningsAck = callbacks.setWarningsAck,
                 onAskSaveNoInsulin = callbacks.askSaveNoInsulin,
                 onMergeWithFood = callbacks.mergeCorrectionWithFood,
+                inlineNoticeFa = state.noticeFa,
+                onDismissNotice = callbacks.dismissNotice,
             )
         }
         Destination.RESULT -> DoseResultScreen(
@@ -351,7 +363,9 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
             onWarningsAck = callbacks.setWarningsAck,
             onAskSaveNoInsulin = callbacks.askSaveNoInsulin,
-                    onMergeWithFood = callbacks.mergeCorrectionWithFood,
+            onMergeWithFood = callbacks.mergeCorrectionWithFood,
+            inlineNoticeFa = state.noticeFa,
+            onDismissNotice = callbacks.dismissNotice,
         )
         Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
             state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,
@@ -361,6 +375,8 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             warningsFa = state.pendingWarningsFa,
             duplicateWarning = state.pendingDuplicateWarning,
             onWarningsAck = callbacks.setWarningsAck,
+            inlineNoticeFa = state.noticeFa,
+            onDismissNotice = callbacks.dismissNotice,
         )
         Destination.HYPO -> HypoScreen(
             state.hypo, callbacks.hypoGlucose, callbacks.hypoTreatmentGiven,
@@ -393,8 +409,15 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             callbacks.openBatterySettings, callbacks.testAlarm, callbacks.back,
             callbacks.openFullScreenSettings,
         )
+        Destination.EMERGENCY_EDIT -> EmergencyEditScreen(
+            state.emergencyEdit, state.busy, callbacks.saveEmergencyCard, callbacks.back,
+        )
+        Destination.ALARM_TIMES -> AlarmTimesScreen(
+            state.alarmTimes, state.busy, callbacks.saveAlarmTimes, callbacks.back,
+        )
         Destination.PAIRING -> PairingScreen(
             state.pairing, callbacks.pair, callbacks.syncNow, callbacks.disconnect, callbacks.back,
+            onRetryFailed = callbacks.retryFailed,
         )
         Destination.ANALYSIS -> AnalysisScreen(state.analysis, callbacks.requestAnalysis, callbacks.back)
         Destination.BACKUP -> BackupScreen(
