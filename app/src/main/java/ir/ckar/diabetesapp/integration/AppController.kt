@@ -2273,6 +2273,22 @@ class AppController(
             return
         }
         launchBusy {
+            /* test28: basal already recorded today must not be
+               recorded twice from a shortcut/alarm re-entry. */
+            if (done && entries.any { e ->
+                    e.kind == "basal" && e.status == "done" &&
+                        e.deletedAtIso == null &&
+                        tehranDayKey(e.occurredAtMs) ==
+                        tehranDayKey(now())
+                }
+            ) {
+                update { it.copy(
+                    destination = Destination.HOME,
+                    noticeFa = "انسولین پایه امروز قبلاً ثبت شده است.",
+                ) }
+                refreshAll()
+                return@launchBusy
+            }
             // Default basal timestamp is the doctor-ordered basal time,
             // NOT the moment the button was tapped; «ساعت دیگر» overrides it.
             val basalMs = resolveBasalTimeMs(

@@ -67,12 +67,14 @@ fun coefficientWatch(
             it.kind == EntryKind.MEAL && !it.isPostMealCorrection &&
             it.meal in setOf(MealKey.BREAKFAST, MealKey.LUNCH, MealKey.DINNER)
     }
-    fun mealCoefficientOf(reading: LogEntry): Double? = meals
+    fun linkedMealOf(reading: LogEntry): LogEntry? = meals
         .filter {
             it.occurredAtMs <= reading.occurredAtMs &&
                 reading.occurredAtMs - it.occurredAtMs in
                 45L * 60000..210L * 60000
-        }.maxByOrNull { it.occurredAtMs }?.coefficient
+        }.maxByOrNull { it.occurredAtMs }
+    fun mealCoefficientOf(reading: LogEntry): Double? =
+        linkedMealOf(reading)?.coefficient
     // One reading per meal (rechecks within 90 min replace, not add;
     // distinct meals' two-hour checks can be under 3 h apart);
     // only the latest evidence may raise a card, the streak itself
@@ -83,11 +85,16 @@ fun coefficientWatch(
             val c = mealCoefficientOf(it)
             c != null && kotlin.math.abs(c - fixedCoefficient) < 1e-9
         }
+    /* test28: one reading per MEAL, by linked meal identity —
+       two readings 90 min apart after the same lunch are one
+       evidence, never two streak steps. */
     val post = mutableListOf<LogEntry>()
     for (r in postAll) {
-        if (post.isEmpty() ||
-            r.occurredAtMs - post.last().occurredAtMs >= 90L * 60000
-        ) post += r else post[post.lastIndex] = r
+        val mealMs = linkedMealOf(r)?.occurredAtMs
+        val lastMealMs = post.lastOrNull()
+            ?.let { linkedMealOf(it)?.occurredAtMs }
+        if (post.isEmpty() || mealMs != lastMealMs) post += r
+        else post[post.lastIndex] = r
     }
     val latest = post.lastOrNull() ?: return null
     if (nowMs - latest.occurredAtMs > 7L * 24 * 3600 * 1000) return null
