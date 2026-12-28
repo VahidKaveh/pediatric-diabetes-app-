@@ -31,6 +31,19 @@ class ReminderCheckWorker(context: Context, params: WorkerParameters) : Worker(c
         // Fresh process after boot: hooks may be unregistered, so
         // build the real controller/repository directly.
         runCatching {
+            val syncHook = PlatformHooks.syncNow
+            if (syncHook != null) {
+                syncHook()
+            } else {
+                ir.ckar.diabetesapp.integration.AppFactory.controller(
+                    applicationContext,
+                    kotlinx.coroutines.CoroutineScope(
+                        kotlinx.coroutines.Dispatchers.Default
+                    ),
+                ).syncBlocking()
+            }
+        }
+        runCatching {
             val hook = PlatformHooks.refreshAlarms
             if (hook != null) hook() else {
                 ir.ckar.diabetesapp.integration.AppFactory.controller(

@@ -16,10 +16,20 @@ import ir.ckar.diabetesapp.domain.RoutineSettings
 import ir.ckar.diabetesapp.domain.computeRoutineSchedule
 import ir.ckar.diabetesapp.domain.FamilyDeviceRole
 import ir.ckar.diabetesapp.domain.FamilyMessage
+import ir.ckar.diabetesapp.domain.PersonalEducationProgress
+import ir.ckar.diabetesapp.domain.advanceProfileDailyTip
 import ir.ckar.diabetesapp.domain.computeMealGuidance
+import ir.ckar.diabetesapp.domain.detectSyncConflicts
+import ir.ckar.diabetesapp.domain.educationProfileKey
+import ir.ckar.diabetesapp.domain.educationProgressMapFromWire
+import ir.ckar.diabetesapp.domain.educationProgressMapToWire
+import ir.ckar.diabetesapp.domain.emptyEducationProgress
 import ir.ckar.diabetesapp.domain.familyMessageFromMap
 import ir.ckar.diabetesapp.domain.familyMessageToMap
+import ir.ckar.diabetesapp.domain.markProfileLessonRead
+import ir.ckar.diabetesapp.domain.mergeEducationProgressMaps
 import ir.ckar.diabetesapp.domain.mergeFamilyMessages
+import ir.ckar.diabetesapp.domain.migrateLegacySharedEducation
 import ir.ckar.diabetesapp.domain.minutesToHhMm
 import ir.ckar.diabetesapp.domain.nextUnreadMessageFor
 import ir.ckar.diabetesapp.domain.resolveBasalTimeMs
@@ -195,7 +205,12 @@ class AppController(
     private var tipSessionFresh: Boolean = true
     private var seenTransientNoticeKey: String? = null
     private var educationReadIds: Set<String> = emptySet()
+    private var educationProfiles: Map<String, PersonalEducationProgress> = emptyMap()
+    private var legacyUnattributedLessonIds: Set<String> = emptySet()
+    private var legacyEducationNoteFa: String? = null
     private var highlightedLessonId: String? = null
+    private var remoteEditConflictCount: Int = 0
+    private var networkOnline: Boolean = true
 
     // Meal draft
     private var mealKind: MealKind = MealKind.SNACK
@@ -292,7 +307,7 @@ class AppController(
                     it.copy(migrationWarningFa =
                         "اگر نسخه قبلی روی گوشی است، آن را حذف نکن؛ هیچ داده‌ای پاک نشده. " +
                         "اول در برنامه قبلی همگام‌سازی کن تا صف خالی شود، بعد از آن فایل پشتیبان بگیر و همین‌جا بازیابی کن. " +
-                        "سپس این نسخه CKAR را با کد جفت‌سازی تازه به سرور وصل کن و دفتر را بررسی کن؛ فقط بعد از اطمینان، نسخه قبلی را حذف کن. " +
+                        "سپس این نسخه برنامه دیابت را با کد جفت‌سازی تازه به سرور وصل کن و دفتر را بررسی کن؛ فقط بعد از اطمینان، نسخه قبلی را حذف کن. " +
                         "توکن جفت‌سازی به‌خاطر تغییر شناسه برنامه خودکار منتقل نمی‌شود.")
                 }
             } else if (!cfg.migrationDone && platform.legacyWebViewPresent() &&
@@ -333,13 +348,10 @@ class AppController(
         cachedFailedItems = runCatching { sync.failedItems() }.getOrDefault(emptyList())
         restoreHypoSession()
         dailyTipDismissedDay = prefs.blob(DAILY_TIP_KEY)
-        tipIndex = prefs.blob(TIP_INDEX_KEY)?.toIntOrNull() ?: 0
-        tipNextAtMs = prefs.blob(TIP_NEXT_AT_KEY)?.toLongOrNull() ?: 0L
         seenTransientNoticeKey = prefs.blob(TRANSIENT_NOTICE_KEY)
         loadRoutineAppliedState()
         loadFamilyState()
-        educationReadIds = runCatching { store.educationRead().toSet() }
-            .getOrDefault(emptySet())
+        loadEducationProgress()
         loaded = true
         refreshAll()
     }
@@ -670,11 +682,21 @@ class AppController(
                 tehranDayKey(it.occurredAtMs) == today
         }
         val pending = pendingEntry()
+        val syncConflicts = detectSyncConflicts(
+            entries = logs,
+            nowMs = nowMs,
+            remoteEditConflictCount = remoteEditConflictCount,
+        )
+        val syncConflictFa = syncConflicts.firstOrNull()?.messageFa
         val syncWarn = when {
             queueFailed > 0 ->
-                "${faNum(queueFailed)} ثبت هنوز روی سرور ذخیره نشده. از تنظیمات مدیر، بخش همگام‌سازی، دوباره تلاش کن."
+                "${faNum(queueFailed)} ثبت هنوز روی سرور ذخیره نشده. مدیر از بخش تنظیمات بررسی کند."
+            !networkOnline && syncConfig.endpoint.isNotBlank() && queuePending > 0 ->
+                "اینترنت قطع است؛ ${faNum(queuePending)} ثبت روی گوشی امن است و با وصل شدن خودکار فرستاده می‌شود."
+            !networkOnline && syncConfig.endpoint.isNotBlank() ->
+                "اینترنت قطع است؛ ثبت‌های جدید روی گوشی می‌ماند و بعداً خودکار فرستاده می‌شود."
             queuePending > 0 ->
-                "${faNum(queuePending)} ثبت در صف ارسال است و با وصل شدن اینترنت فرستاده می‌شود."
+                "${faNum(queuePending)} ثبت در صف ارسال است و خودکار فرستاده می‌شود."
             syncConfig.lastSyncErrorFa != null -> syncConfig.lastSyncErrorFa
             settingsMap != null && settingsMap?.obj("doctorTitration") == null &&
                 kotlin.math.abs(settings.fixedCoefficient - 1.5) < 1e-9 &&
@@ -809,6 +831,7 @@ class AppController(
             glucoseAdviceSummaryFa = glucoseAdviceSummaryFa,
             ketonePrompt = ketonePrompt,
             syncWarningFa = syncWarn?.let(::stripMotherJargon),
+            syncConflictFa = syncConflictFa,
             injectionWarningFa = summary.injectionWarningFa,
             familyMessage = nextUnreadMessageFor(familyMessages, familyDeviceRole)?.let { msg ->
                 FamilyMessageUi(
@@ -939,6 +962,9 @@ class AppController(
                 education = EducationUiState(
                     readIds = educationReadIds,
                     highlightedLessonId = highlightedLessonId,
+                    profileLabelFa = familyDeviceRole.labelFa,
+                    legacyUnattributedCount = legacyUnattributedLessonIds.size,
+                    legacyNoteFa = legacyEducationNoteFa,
                 ),
                 analysis = run {
                     val learnMap = settingsMap?.obj("learning")
@@ -1151,13 +1177,40 @@ class AppController(
     }
     fun dismissDailyTip() {
         // «خواندم»: card goes away now; the next tip in importance
-        // order shows after 10 minutes or on the next app entry.
-        tipIndex += 1
-        tipNextAtMs = System.currentTimeMillis() + ir.ckar.diabetesapp.domain.TIP_NEXT_DELAY_MS
+        // order shows after 10 minutes or on the next app entry —
+        // strictly scoped to THIS person's profile (role + deviceId).
+        val nowMs = now()
+        val nextAtMs = System.currentTimeMillis() + ir.ckar.diabetesapp.domain.TIP_NEXT_DELAY_MS
+        val updated = advanceProfileDailyTip(currentEducationProgress(), nextAtMs, nowMs)
+        educationProfiles = educationProfiles + (updated.profileKey to updated)
+        tipIndex = updated.tipIndex
+        tipNextAtMs = updated.tipNextAtMs
         tipSessionFresh = false
         scope.launch {
-            prefs.putBlob(TIP_INDEX_KEY, tipIndex.toString())
-            prefs.putBlob(TIP_NEXT_AT_KEY, tipNextAtMs.toString())
+            persistEducationProfiles()
+            runCatching {
+                sync.enqueue(
+                    "markEducation",
+                    mapOf(
+                        "cardId" to "daily-tip",
+                        "kind" to "dailyTip",
+                        "profileKey" to updated.profileKey,
+                        "role" to updated.roleWire,
+                        "deviceId" to updated.deviceId,
+                        "tipIndex" to updated.tipIndex,
+                        "tipNextAtMs" to updated.tipNextAtMs,
+                        "tipUpdatedAtMs" to updated.tipUpdatedAtMs,
+                        "readAt" to isoOf(nowMs),
+                    ),
+                    localEntry = null,
+                )
+            }
+            val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
+            queuePending = counts.first; queueFailed = counts.second
+            platform.enqueueSyncWork()
+            if (syncConfig.endpoint.isNotBlank() && secrets.readToken() is SecretRead.Present) {
+                syncNowInternal(pull = false)
+            }
         }
         refreshAll()
     }
@@ -3941,6 +3994,7 @@ class AppController(
             .getOrDefault(emptySet())
         val failedIds = runCatching { sync.queueFailedIds() }
             .getOrDefault(emptySet())
+        var editConflicts = 0
         for (m in serverEntries) {
             val parsed = storedEntryFromWire(m) ?: continue
             val existing = parsed.clientMutationId?.let { byMutation[it] }
@@ -3948,6 +4002,9 @@ class AppController(
             if (existing != null && existing.clientMutationId != null &&
                 existing.clientMutationId in pendingIds
             ) {
+                if (existing.serverId != null && entriesConflict(existing, parsed)) {
+                    editConflicts++
+                }
                 // A local edit still waiting in the queue must not be
                 // overwritten by the older server copy.
                 if (existing.serverId == null && parsed.serverId != null) {
@@ -3958,6 +4015,9 @@ class AppController(
             if (existing != null && existing.clientMutationId != null &&
                 existing.clientMutationId in failedIds
             ) {
+                if (existing.serverId != null && entriesConflict(existing, parsed)) {
+                    editConflicts++
+                }
                 // Keep local edited/confirmed state and FAILED flag even
                 // when the server already has an older copy (serverId != null),
                 // so a parked update/delete is never silently reverted.
@@ -4033,6 +4093,7 @@ class AppController(
                 settings = settingsFromMap(merged)
             }
         }
+        remoteEditConflictCount = editConflicts
         // Merge targeted family messages from server (union of read receipts)
         val serverMessages = serverSettings?.list("familyMessages")
             ?.mapNotNull { familyMessageFromMap(it.asObject()) }
@@ -4050,10 +4111,29 @@ class AppController(
                 settingsMap = updatedMap
             }
         }
+        // Merge per-person education progress strictly by profileKey (never leak across roles/devices)
+        val serverEduRaw = result.obj("educationProgress")
+            ?: serverSettings?.obj("educationProgress")
+        val serverEdu = educationProgressMapFromWire(serverEduRaw)
+        if (serverEdu.isNotEmpty()) {
+            val mergedEdu = mergeEducationProgressMaps(educationProfiles, serverEdu)
+            if (mergedEdu != educationProfiles) {
+                educationProfiles = mergedEdu
+                persistEducationProfiles()
+                applyActiveEducationProfile()
+            }
+        }
         return if (incompleteFa != null) PullResult(false, recordCount = serverEntries.size, errorFa = incompleteFa) else PullResult(true, recordCount = serverEntries.size)
     }
 
-    /** Quiet live foreground refresh (called on resume & every ~30s while open). */
+    private fun entriesConflict(local: StoredEntry, server: StoredEntry): Boolean =
+        local.status != server.status ||
+            local.deletedAtIso != server.deletedAtIso ||
+            local.payload["glucose"] != server.payload["glucose"] ||
+            local.payload["finalUnits"] != server.payload["finalUnits"] ||
+            local.payload["basalUnits"] != server.payload["basalUnits"]
+
+    /** Quiet live foreground refresh (called on resume, reconnect & every ~15s while open). */
     fun refreshFromServerQuietly() {
         if (quietSyncInFlight) return
         if (syncConfig.endpoint.isBlank() || secrets.readToken() !is SecretRead.Present) return
@@ -4066,6 +4146,19 @@ class AppController(
                 quietSyncInFlight = false
             }
         }
+    }
+
+    fun setNetworkOnline(online: Boolean) {
+        if (networkOnline == online) return
+        networkOnline = online
+        refreshAll()
+    }
+
+    fun onNetworkRestored() {
+        networkOnline = true
+        platform.enqueueSyncWork()
+        refreshFromServerQuietly()
+        refreshAll()
     }
 
     private suspend fun loadFamilyState() {
@@ -4118,6 +4211,7 @@ class AppController(
         val role = FamilyDeviceRole.fromWire(roleWire) ?: return
         if (role == FamilyDeviceRole.ALL) return
         familyDeviceRole = role
+        applyActiveEducationProfile()
         persistFamilyState()
         refreshAll()
     }
@@ -4468,6 +4562,58 @@ class AppController(
     }
 
     /* ---------- education tracking & contextual links ---------- */
+    private fun currentEducationProfileKey(): String =
+        educationProfileKey(familyDeviceRole, syncConfig.deviceId)
+
+    private fun currentEducationProgress(): PersonalEducationProgress {
+        val key = currentEducationProfileKey()
+        return educationProfiles[key] ?: emptyEducationProgress(familyDeviceRole, syncConfig.deviceId)
+    }
+
+    private fun applyActiveEducationProfile() {
+        val active = currentEducationProgress()
+        educationReadIds = active.readLessonIds
+        tipIndex = active.tipIndex
+        tipNextAtMs = active.tipNextAtMs
+    }
+
+    private suspend fun loadEducationProgress() {
+        val storedMap = prefs.blob(EDUCATION_PROFILES_KEY)
+            ?.let { runCatching { Json.parseOrNull(it) }.getOrNull() }
+            ?.asObject()
+        educationProfiles = educationProgressMapFromWire(storedMap)
+        val storedLegacy = prefs.blob(EDUCATION_LEGACY_KEY)
+            ?.let { runCatching { Json.parseOrNull(it) }.getOrNull() }
+            ?.let { it as? List<*> }
+            ?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+            ?.toSet()
+            .orEmpty()
+        legacyUnattributedLessonIds = storedLegacy
+        val migrated = prefs.blob(EDUCATION_MIGRATED_KEY) == "1"
+        if (!migrated) {
+            val legacyRows = runCatching { store.educationRead() }.getOrDefault(emptyList())
+            val migration = migrateLegacySharedEducation(legacyRows)
+            legacyUnattributedLessonIds = legacyUnattributedLessonIds + migration.unattributedLessonIds
+            legacyEducationNoteFa = migration.noteFa
+            prefs.putBlob(
+                EDUCATION_LEGACY_KEY,
+                Json.stringify(legacyUnattributedLessonIds.sorted()),
+            )
+            prefs.putBlob(EDUCATION_MIGRATED_KEY, "1")
+        } else {
+            legacyEducationNoteFa = if (legacyUnattributedLessonIds.isEmpty()) null
+            else "چند درس در نسخه قبل ثبت شده بود، اما مشخص نبود چه کسی خوانده است؛ پس برای کسی خودکار تیک نخورد."
+        }
+        applyActiveEducationProfile()
+    }
+
+    private suspend fun persistEducationProfiles() {
+        prefs.putBlob(
+            EDUCATION_PROFILES_KEY,
+            Json.stringify(educationProgressMapToWire(educationProfiles)),
+        )
+    }
+
     fun openLesson(lessonId: String) {
         highlightedLessonId = lessonId
         navigate(Destination.EDUCATION)
@@ -4475,26 +4621,43 @@ class AppController(
     }
 
     fun markLessonRead(lessonId: String) {
-        if (lessonId in educationReadIds) return
-        educationReadIds = educationReadIds + lessonId
+        val nowMs = now()
+        val current = currentEducationProgress()
+        if (lessonId in current.readLessonIds) return
+        val updated = markProfileLessonRead(current, lessonId, nowMs)
+        educationProfiles = educationProfiles + (updated.profileKey to updated)
+        educationReadIds = updated.readLessonIds
         update {
             it.copy(education = EducationUiState(
                 readIds = educationReadIds,
                 highlightedLessonId = highlightedLessonId,
+                profileLabelFa = familyDeviceRole.labelFa,
+                legacyUnattributedCount = legacyUnattributedLessonIds.size,
+                legacyNoteFa = legacyEducationNoteFa,
             ))
         }
         launchBusy {
+            persistEducationProfiles()
+            // Legacy compat mirror only (reload reads exclusively from per-profile store after migration).
             store.markEducationRead(lessonId)
             sync.enqueue(
                 "markEducation",
                 mapOf(
                     "cardId" to lessonId,
-                    "readAt" to isoOf(now()),
+                    "kind" to "lesson",
+                    "profileKey" to updated.profileKey,
+                    "role" to updated.roleWire,
+                    "deviceId" to updated.deviceId,
+                    "readAt" to isoOf(nowMs),
                 ),
                 localEntry = null,
             )
             val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
             queuePending = counts.first; queueFailed = counts.second
+            platform.enqueueSyncWork()
+            if (syncConfig.endpoint.isNotBlank() && secrets.readToken() is SecretRead.Present) {
+                syncNowInternal(pull = false)
+            }
             refreshAll()
         }
     }
@@ -4687,5 +4850,8 @@ class AppController(
         private const val FAMILY_ROLE_KEY = "family-device-role"
         private const val FAMILY_MSG_KEY = "family-messages-json"
         private const val FAMILY_NOTIFIED_KEY = "family-messages-notified"
+        private const val EDUCATION_PROFILES_KEY = "education-progress-by-profile-json"
+        private const val EDUCATION_LEGACY_KEY = "education-legacy-unattributed-json"
+        private const val EDUCATION_MIGRATED_KEY = "education-profile-migrated-v1"
     }
 }

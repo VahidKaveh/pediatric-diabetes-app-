@@ -139,6 +139,35 @@ fun HomeScreen(
             InfoCard(it, Tone.WARN, titleFa = "ذخیره در سرور",
                 alwaysExpanded = true)
         }
+        state.syncConflictFa?.let {
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("home_sync_conflict_card"),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                ),
+            ) {
+                Column(
+                    Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "تعارض ثبت‌ها",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    SecondaryButton(
+                        "بررسی دفتر",
+                        iconRes = R.drawable.ic_book,
+                        modifier = Modifier.fillMaxWidth().testTag("sync_conflict_review_button"),
+                    ) { onNavigate(Destination.LOG) }
+                }
+            }
+        }
         state.injectionWarningFa?.let {
             InfoCard(it, Tone.DANGER, titleFa = "فاصله تزریق",
                 alwaysExpanded = true)

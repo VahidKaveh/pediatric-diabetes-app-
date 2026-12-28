@@ -2,6 +2,9 @@ package ir.ckar.diabetesapp
 
 import android.Manifest
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -42,6 +45,7 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: AppViewModel by viewModels()
     private var pendingSave: AppEffect.SaveTextFile? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -86,10 +90,11 @@ class MainActivity : ComponentActivity() {
         viewModel.start(destinationFrom(intent))
         mealFrom(intent)?.let { viewModel.controller.startMeal(it) }
         refreshPermissions()
+        registerNetworkCallback()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    delay(30_000L)
+                    delay(15_000L)
                     viewModel.controller.refreshFromServerQuietly()
                 }
             }
@@ -170,7 +175,44 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissions()
+        updateCurrentNetworkState()
         viewModel.controller.refreshFromServerQuietly()
+    }
+
+    override fun onDestroy() {
+        networkCallback?.let { cb ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb)
+            }
+        }
+        networkCallback = null
+        super.onDestroy()
+    }
+
+    private fun updateCurrentNetworkState() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val online = runCatching {
+            val active = cm.activeNetwork ?: return@runCatching false
+            val caps = cm.getNetworkCapabilities(active) ?: return@runCatching false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(true)
+        viewModel.controller.setNetworkOnline(online)
+    }
+
+    private fun registerNetworkCallback() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        updateCurrentNetworkState()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runOnUiThread { viewModel.controller.onNetworkRestored() }
+            }
+
+            override fun onLost(network: Network) {
+                runOnUiThread { updateCurrentNetworkState() }
+            }
+        }
+        val registered = runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess
+        if (registered) networkCallback = cb
     }
 
     private fun destinationFrom(intent: Intent?): Destination {

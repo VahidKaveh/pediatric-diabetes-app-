@@ -1,0 +1,242 @@
+package ir.ckar.diabetesapp.domain
+
+/*
+ * Per-person education and Daily Tip progress (Phase 8).
+ *
+ * Core rule: medical logs are shared across the family; education
+ * read status and Daily Tip rotation belong strictly to one person
+ * (role + deviceId). Reading a lesson on Father's phone never marks
+ * it read on Mother's or Child's phone, and legacy unattributed
+ * shared read rows are never auto-ticked for anyone.
+ */
+
+data class PersonalEducationProgress(
+    val profileKey: String,
+    val roleWire: String,
+    val deviceId: String? = null,
+    val readLessonIds: Set<String> = emptySet(),
+    val lessonReadAtMs: Map<String, Long> = emptyMap(),
+    val tipIndex: Int = 0,
+    val tipNextAtMs: Long = 0L,
+    val tipUpdatedAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
+)
+
+/** Stable key isolating progress per role and per device. */
+fun educationProfileKey(role: FamilyDeviceRole, deviceId: String?): String {
+    val cleanRole = if (role == FamilyDeviceRole.ALL) FamilyDeviceRole.MOTHER.wire else role.wire
+    val cleanDev = deviceId
+        ?.trim()
+        ?.lowercase()
+        ?.replace(Regex("[^a-z0-9_-]"), "")
+        ?.take(32)
+        ?.takeIf { it.isNotEmpty() }
+        ?: "local"
+    return "$cleanRole:$cleanDev"
+}
+
+fun emptyEducationProgress(
+    role: FamilyDeviceRole,
+    deviceId: String?,
+): PersonalEducationProgress {
+    val cleanRole = if (role == FamilyDeviceRole.ALL) FamilyDeviceRole.MOTHER else role
+    val cleanDev = deviceId?.trim()?.takeIf { it.isNotEmpty() }
+    return PersonalEducationProgress(
+        profileKey = educationProfileKey(cleanRole, cleanDev),
+        roleWire = cleanRole.wire,
+        deviceId = cleanDev,
+    )
+}
+
+/**
+ * Mark a lesson read ONLY inside [current]'s profile.
+ * Never alters another profile.
+ */
+fun markProfileLessonRead(
+    current: PersonalEducationProgress,
+    lessonId: String,
+    atMs: Long,
+): PersonalEducationProgress {
+    val id = lessonId.trim()
+    if (id.isEmpty() || id in current.readLessonIds) return current
+    val prevAt = current.lessonReadAtMs[id]
+    val nextReadAt = if (prevAt == null) atMs else minOf(prevAt, atMs)
+    return current.copy(
+        readLessonIds = current.readLessonIds + id,
+        lessonReadAtMs = current.lessonReadAtMs + (id to nextReadAt),
+        updatedAtMs = maxOf(current.updatedAtMs, atMs),
+    )
+}
+
+/**
+ * Advance Daily Tip rotation ONLY inside [current]'s profile.
+ */
+fun advanceProfileDailyTip(
+    current: PersonalEducationProgress,
+    nextTipAtMs: Long,
+    nowMs: Long,
+): PersonalEducationProgress = current.copy(
+    tipIndex = current.tipIndex + 1,
+    tipNextAtMs = nextTipAtMs,
+    tipUpdatedAtMs = maxOf(current.tipUpdatedAtMs, nowMs),
+    updatedAtMs = maxOf(current.updatedAtMs, nowMs),
+)
+
+/**
+ * Order-independent merge of two snapshots for the SAME profileKey.
+ * Read lesson sets union (keeping earliest read timestamp); Daily Tip
+ * state picks whichever record was updated most recently (on tie,
+ * higher tipIndex / tipNextAtMs wins so tips never jump backward).
+ */
+fun mergeSingleEducationProgress(
+    local: PersonalEducationProgress,
+    remote: PersonalEducationProgress,
+): PersonalEducationProgress {
+    require(local.profileKey == remote.profileKey) {
+        "Cannot merge education progress from different profiles: ${local.profileKey} vs ${remote.profileKey}"
+    }
+    val mergedReadIds = local.readLessonIds + remote.readLessonIds
+    val mergedReadAt = LinkedHashMap<String, Long>()
+    for (id in mergedReadIds) {
+        val a = local.lessonReadAtMs[id]
+        val b = remote.lessonReadAtMs[id]
+        val chosen = when {
+            a != null && b != null -> minOf(a, b)
+            a != null -> a
+            b != null -> b
+            else -> null
+        }
+        if (chosen != null) mergedReadAt[id] = chosen
+    }
+    val useRemoteTip = when {
+        remote.tipUpdatedAtMs > local.tipUpdatedAtMs -> true
+        remote.tipUpdatedAtMs < local.tipUpdatedAtMs -> false
+        remote.tipIndex > local.tipIndex -> true
+        remote.tipIndex < local.tipIndex -> false
+        else -> remote.tipNextAtMs > local.tipNextAtMs
+    }
+    return PersonalEducationProgress(
+        profileKey = local.profileKey,
+        roleWire = local.roleWire.ifBlank { remote.roleWire },
+        deviceId = local.deviceId ?: remote.deviceId,
+        readLessonIds = mergedReadIds,
+        lessonReadAtMs = mergedReadAt,
+        tipIndex = if (useRemoteTip) remote.tipIndex else local.tipIndex,
+        tipNextAtMs = if (useRemoteTip) remote.tipNextAtMs else local.tipNextAtMs,
+        tipUpdatedAtMs = maxOf(local.tipUpdatedAtMs, remote.tipUpdatedAtMs),
+        updatedAtMs = maxOf(local.updatedAtMs, remote.updatedAtMs),
+    )
+}
+
+/**
+ * Merge full profile maps strictly per profileKey.
+ * Profiles present on only one side are preserved untouched; no lesson
+ * or tip ever leaks across different profile keys.
+ */
+fun mergeEducationProgressMaps(
+    local: Map<String, PersonalEducationProgress>,
+    remote: Map<String, PersonalEducationProgress>,
+): Map<String, PersonalEducationProgress> {
+    val out = LinkedHashMap<String, PersonalEducationProgress>()
+    val allKeys = local.keys + remote.keys
+    for (key in allKeys) {
+        val l = local[key]
+        val r = remote[key]
+        out[key] = when {
+            l != null && r != null -> mergeSingleEducationProgress(l, r)
+            l != null -> l
+            else -> r!!
+        }
+    }
+    return out
+}
+
+/**
+ * Safe legacy migration helper: pre-existing shared read ids have no
+ * reliable owner, so they are quarantined here and NOT attributed to
+ * Mother, Father, or Child automatically.
+ */
+data class LegacyEducationMigrationResult(
+    val unattributedLessonIds: Set<String>,
+    val noteFa: String?,
+)
+
+fun migrateLegacySharedEducation(legacyCardIds: Collection<String>): LegacyEducationMigrationResult {
+    val knownIds = EDUCATION_LESSONS_FA.map { it.id }.toSet()
+    val clean = legacyCardIds.map { it.trim() }.filter { it in knownIds }.toSet()
+    val note = if (clean.isEmpty()) null
+    else "چند درس در نسخه قبل ثبت شده بود، اما مشخص نبود چه کسی خوانده است؛ پس برای کسی خودکار تیک نخورد."
+    return LegacyEducationMigrationResult(
+        unattributedLessonIds = clean,
+        noteFa = note,
+    )
+}
+
+fun personalEducationToMap(p: PersonalEducationProgress): Map<String, Any?> = mapOf(
+    "profileKey" to p.profileKey,
+    "role" to p.roleWire,
+    "deviceId" to p.deviceId,
+    "readLessonIds" to p.readLessonIds.sorted(),
+    "lessonReadAtMs" to p.lessonReadAtMs,
+    "tipIndex" to p.tipIndex,
+    "tipNextAtMs" to p.tipNextAtMs,
+    "tipUpdatedAtMs" to p.tipUpdatedAtMs,
+    "updatedAtMs" to p.updatedAtMs,
+)
+
+fun personalEducationFromMap(
+    fallbackKey: String?,
+    m: Map<String, Any?>?,
+): PersonalEducationProgress? {
+    if (m == null) return null
+    val roleWire = (m["role"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: fallbackKey?.substringBefore(':')?.takeIf { it.isNotEmpty() }
+        ?: FamilyDeviceRole.MOTHER.wire
+    val role = FamilyDeviceRole.fromWire(roleWire) ?: FamilyDeviceRole.MOTHER
+    val deviceId = (m["deviceId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    val profileKey = (m["profileKey"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: fallbackKey?.trim()?.takeIf { it.isNotEmpty() }
+        ?: educationProfileKey(role, deviceId)
+    val readIds = (m["readLessonIds"] as? List<*>)
+        ?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+        ?.toSet()
+        .orEmpty()
+    val readAtRaw = m["lessonReadAtMs"] as? Map<*, *>
+    val readAt = buildMap<String, Long> {
+        readAtRaw?.forEach { (k, v) ->
+            val key = k as? String ?: return@forEach
+            val ts = (v as? Number)?.toLong() ?: return@forEach
+            put(key, ts)
+        }
+    }
+    return PersonalEducationProgress(
+        profileKey = profileKey,
+        roleWire = role.wire,
+        deviceId = deviceId,
+        readLessonIds = readIds + readAt.keys,
+        lessonReadAtMs = readAt,
+        tipIndex = (m["tipIndex"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+        tipNextAtMs = (m["tipNextAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
+        tipUpdatedAtMs = (m["tipUpdatedAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
+        updatedAtMs = (m["updatedAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
+    )
+}
+
+fun educationProgressMapToWire(
+    profiles: Map<String, PersonalEducationProgress>,
+): Map<String, Any?> = profiles.mapValues { (_, p) -> personalEducationToMap(p) }
+
+fun educationProgressMapFromWire(
+    raw: Map<*, *>?,
+): Map<String, PersonalEducationProgress> {
+    if (raw == null) return emptyMap()
+    val out = LinkedHashMap<String, PersonalEducationProgress>()
+    raw.forEach { (k, v) ->
+        val key = (k as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+        @Suppress("UNCHECKED_CAST")
+        val valueMap = v as? Map<String, Any?> ?: return@forEach
+        val parsed = personalEducationFromMap(key, valueMap) ?: return@forEach
+        out[parsed.profileKey] = parsed
+    }
+    return out
+}

@@ -107,8 +107,20 @@ fun EducationScreen(
     ) {
         ScreenTitle(
             "آموزش ساده",
-            "${faNum(readCount)} از ${faNum(allLessons.size)} درس خوانده شده",
+            if (state.profileLabelFa.isNotBlank()) {
+                "برای ${state.profileLabelFa} — ${faNum(readCount)} از ${faNum(allLessons.size)} درس خوانده شده"
+            } else {
+                "${faNum(readCount)} از ${faNum(allLessons.size)} درس خوانده شده"
+            },
         )
+        state.legacyNoteFa?.let { note ->
+            InfoCard(
+                note,
+                Tone.PLAIN,
+                titleFa = "آموزش‌های نسخه قبل",
+                alwaysExpanded = true,
+            )
+        }
         lessons.forEach { lesson ->
             val isRead = lesson.id in state.readIds
             val isHighlighted = lesson.id == state.highlightedLessonId

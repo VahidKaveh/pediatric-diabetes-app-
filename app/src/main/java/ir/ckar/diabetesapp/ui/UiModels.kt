@@ -63,6 +63,8 @@ data class HomeUiState(
     val basalReturnFa: String? = null,
     /** Persistent sync state (J1): never a one-shot snackbar. */
     val syncWarningFa: String? = null,
+    /** Plain warning when two phones created concurrent conflicting records. */
+    val syncConflictFa: String? = null,
     val injectionWarningFa: String? = null,
     /** One compact unread targeted family message, if any. */
     val familyMessage: FamilyMessageUi? = null,
@@ -277,6 +279,9 @@ data class AnalysisUiState(
 data class EducationUiState(
     val readIds: Set<String> = emptySet(),
     val highlightedLessonId: String? = null,
+    val profileLabelFa: String = "",
+    val legacyUnattributedCount: Int = 0,
+    val legacyNoteFa: String? = null,
 )
 
 data class EmergencyUiState(
