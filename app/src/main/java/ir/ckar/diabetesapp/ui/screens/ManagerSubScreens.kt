@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -128,6 +129,7 @@ fun AlarmTimesScreen(
         state.beforeDinnerEnabled, state.bedtimeEnabled, state.nightEnabled,
         state.basalEnabled, state.twoHourAfterMealEnabled, state.hypoRetestEnabled,
         state.sound, state.vibrate, state.repeatMinutesFa,
+        state.routineLearningEnabled, state.pinnedRoutineEvents,
     ) { mutableStateOf(state) }
 
     var activePicker by remember { mutableStateOf<String?>(null) }
@@ -189,6 +191,94 @@ fun AlarmTimesScreen(
         ScreenTitle("زمان‌های آلارم و خواب", "ساعت‌های یادآوری و خواب را اینجا تنظیم کن.")
         state.errorFa?.let { InfoCard(it, Tone.DANGER, alwaysExpanded = true) }
         state.savedFa?.let { InfoCard(it, Tone.GOOD, alwaysExpanded = true) }
+
+        Card(
+            modifier = Modifier.fillMaxWidth().testTag("routine_learning_card"),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(
+                Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "یادگیری هوشمند ساعت‌های روتین",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    "ساعت یادآوری‌ها آرام و تدریجی به عادت واقعی خانواده نزدیک می‌شود. حداکثر تغییر ۱۵ دقیقه در روز و ۶۰ دقیقه از ساعت مدیر است. چک‌های پزشکی مثل ۲ ساعت بعد غذا، افت، کتون و چک شب همیشه سر جایشان می‌مانند.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.routineDayTypeFa.isNotBlank()) {
+                    Text(
+                        "امروز: ${state.routineDayTypeFa} • پیگیری ملایم: ۲۰ دقیقه بعد",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                ToggleRow(
+                    labelFa = "یادگیری هوشمند فعال باشد",
+                    checked = form.routineLearningEnabled,
+                    testTag = "routine_learning_toggle",
+                ) { form = form.copy(routineLearningEnabled = it) }
+            }
+        }
+
+        if (state.routineSlots.isNotEmpty()) {
+            state.routineSlots.forEach { slot ->
+                val isPinned = slot.eventWire in form.pinnedRoutineEvents
+                Card(
+                    modifier = Modifier.fillMaxWidth().testTag("routine_slot_${slot.eventWire}"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                ) {
+                    Column(
+                        Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ToggleRow(
+                            labelFa = "${slot.labelFa} — قفل دستی",
+                            checked = isPinned,
+                            testTag = "routine_pin_${slot.eventWire}",
+                        ) { pin ->
+                            val nextPins = if (pin) {
+                                form.pinnedRoutineEvents + slot.eventWire
+                            } else {
+                                form.pinnedRoutineEvents - slot.eventWire
+                            }
+                            form = form.copy(pinnedRoutineEvents = nextPins)
+                        }
+                        Text(
+                            "ساعت مدیر: ${faDigits(slot.managerTime)}  •  اعمال‌شده: ${faDigits(slot.appliedTime)}",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            "منبع: ${slot.sourceFa}  •  وضعیت: ${slot.stabilityFa}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            slot.weekdaySummaryFa,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            slot.weekendSummaryFa,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (slot.excludedSickDays > 0) {
+                            Text(
+                                "روزهای بیماری کنار گذاشته‌شده: ${faDigits(slot.excludedSickDays.toString())}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         TimeSlotRow("قند ناشتا", form.fastingTime, form.fastingEnabled,
             onToggle = { form = form.copy(fastingEnabled = it) },
@@ -261,7 +351,7 @@ private fun TimeSlotRow(
             Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ToggleRow(titleFa, enabled, onToggle)
+            ToggleRow(titleFa, enabled, onCheckedChange = onToggle)
             SecondaryButton(
                 "ساعت $titleFa: ${faDigits(normalizeDigits(timeHhMm))}",
                 iconRes = R.drawable.ic_clock,
@@ -275,6 +365,7 @@ private fun TimeSlotRow(
 private fun ToggleRow(
     labelFa: String,
     checked: Boolean,
+    testTag: String? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -287,10 +378,13 @@ private fun ToggleRow(
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
+        val switchMod = Modifier.semantics { contentDescription = labelFa }.let {
+            if (testTag != null) it.testTag(testTag) else it
+        }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            modifier = Modifier.semantics { contentDescription = labelFa },
+            modifier = switchMod,
         )
     }
 }

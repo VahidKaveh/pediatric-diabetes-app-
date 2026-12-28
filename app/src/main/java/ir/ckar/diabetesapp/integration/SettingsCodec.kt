@@ -9,6 +9,7 @@ import ir.ckar.diabetesapp.domain.FatProteinSettings
 import ir.ckar.diabetesapp.domain.LearningSettings
 import ir.ckar.diabetesapp.domain.ManagerSettings
 import ir.ckar.diabetesapp.domain.MealKey
+import ir.ckar.diabetesapp.domain.RoutineSettings
 import ir.ckar.diabetesapp.domain.SnackRuleSettings
 import ir.ckar.diabetesapp.domain.StandardsSettings
 import ir.ckar.diabetesapp.domain.SuppliesLite
@@ -48,6 +49,7 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
     }
     val defAlarms = AlarmSettings()
     val learnM = m.obj("learning")
+    val routineM = m.obj("routineLearning")
     val stdM = m.obj("standards")
     val supM = m.obj("supplies")
     val titM = m.obj("doctorTitration")
@@ -197,6 +199,21 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
                         .getOrNull()
                 },
         ),
+        routineLearning = RoutineSettings(
+            enabled = routineM?.bool("enabled") ?: true,
+            pinnedEvents = routineM?.list("pinnedEvents")
+                ?.mapNotNull { it as? String }
+                ?.toSet()
+                ?: emptySet(),
+            lastAppliedMinutes = routineM?.obj("lastAppliedMinutes")
+                ?.mapNotNull { (k, v) ->
+                    val n = (v as? Number)?.toInt() ?: return@mapNotNull null
+                    k to n.coerceIn(0, 1439)
+                }
+                ?.toMap()
+                ?: emptyMap(),
+            lastAppliedDayKey = routineM?.str("lastAppliedDayKey") ?: "",
+        ),
         standards = StandardsSettings(
             hypoThreshold = stdM?.num("hypoThreshold")
                 ?: DoctorDefaults.HYPO_THRESHOLD,
@@ -334,6 +351,12 @@ fun settingsToMap(
         put("applyToDose", s.learning.applyToDose)
         put("doctorConfirmed", s.learning.doctorConfirmed)
         put("resetAtMs", s.learning.resetAtMs)
+    }
+    out["routineLearning"] = LinkedHashMap(previous?.obj("routineLearning") ?: emptyMap()).apply {
+        put("enabled", s.routineLearning.enabled)
+        put("pinnedEvents", s.routineLearning.pinnedEvents.sorted())
+        put("lastAppliedMinutes", s.routineLearning.lastAppliedMinutes)
+        put("lastAppliedDayKey", s.routineLearning.lastAppliedDayKey)
     }
     out["doctorTitration"] = mapOf(
         "enabled" to s.doctorTitration.enabled,

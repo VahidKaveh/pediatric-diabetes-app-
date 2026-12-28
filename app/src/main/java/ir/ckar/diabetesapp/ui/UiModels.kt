@@ -264,6 +264,21 @@ data class EmergencyEditUiState(
     val savedFa: String? = null,
 )
 
+data class RoutineSlotUi(
+    val eventWire: String,
+    val labelFa: String,
+    val managerTime: String,
+    val appliedTime: String,
+    val sourceFa: String,
+    val stabilityFa: String,
+    val sampleCount: Int,
+    val weekdaySummaryFa: String,
+    val weekendSummaryFa: String,
+    val excludedSickDays: Int,
+    val pinned: Boolean,
+    val usesLearnedTime: Boolean,
+)
+
 data class AlarmTimesUiState(
     val fastingEnabled: Boolean = true,
     val fastingTime: String = "07:00",
@@ -283,6 +298,10 @@ data class AlarmTimesUiState(
     val sound: Boolean = true,
     val vibrate: Boolean = true,
     val repeatMinutesFa: String = "15",
+    val routineLearningEnabled: Boolean = true,
+    val pinnedRoutineEvents: Set<String> = emptySet(),
+    val routineDayTypeFa: String = "",
+    val routineSlots: List<RoutineSlotUi> = emptyList(),
     val errorFa: String? = null,
     val savedFa: String? = null,
 )

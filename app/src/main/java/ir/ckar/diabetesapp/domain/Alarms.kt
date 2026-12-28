@@ -551,6 +551,29 @@ fun upcomingDailyAlarms(
     return out.sortedBy { it.atMs }
 }
 
+/**
+ * Apply learned routine times ONLY to daily routine slots and basal.
+ * Never alters medical checks (twoHour, lateFatProtein, hypoRetest,
+ * sickRecheck, ketoneRecheck, highRecheck).
+ */
+fun applyLearnedRoutineTimes(
+    alarms: AlarmSettings,
+    basalTime: String,
+    learnedTimes: Map<String, String>,
+): Pair<AlarmSettings, String> {
+    if (learnedTimes.isEmpty()) return alarms to basalTime
+    val patchedAlarms = alarms.copy(
+        fasting = learnedTimes["fasting"]?.let { alarms.fasting.copy(time = it) } ?: alarms.fasting,
+        beforeLunch = learnedTimes["beforeLunch"]?.let { alarms.beforeLunch.copy(time = it) } ?: alarms.beforeLunch,
+        beforeSnack = learnedTimes["beforeSnack"]?.let { alarms.beforeSnack.copy(time = it) } ?: alarms.beforeSnack,
+        beforeDinner = learnedTimes["beforeDinner"]?.let { alarms.beforeDinner.copy(time = it) } ?: alarms.beforeDinner,
+        bedtime = learnedTimes["bedtime"]?.let { alarms.bedtime.copy(time = it) } ?: alarms.bedtime,
+        night = learnedTimes["night"]?.let { alarms.night.copy(time = it) } ?: alarms.night,
+    )
+    val patchedBasal = learnedTimes["basal"] ?: basalTime
+    return patchedAlarms to patchedBasal
+}
+
 /** Nearby glucose-check alarms merge into ONE at the earliest time.
  *  Hypo retest is urgent and never merges. Window 25 minutes from the
  *  group's first alarm (no chaining). */
@@ -594,19 +617,64 @@ fun upcomingAlarms(
     ketonePersistenceMinutes: Int =
         DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
     hypoRetestDueMs: Long? = null,
+    learnedTimes: Map<String, String> = emptyMap(),
 ): List<TimedAlarm> {
-    /* A bedtime/night slot already satisfied tonight (early bedtime
-       reading, early night check) moves to tomorrow instead of
-       waking the family for a check already recorded. */
-    val trusted = entries.filter { it.trusted && it.deletedAtMs == null }
-    val anchor = bedtimeAnchorEntry(
-        trusted, nowMs, timeToMinutes(alarms.bedtime.time) ?: 22 * 60,
+    /* Learned routine times apply ONLY to daily routine slots and
+       basal; medical checks below always receive raw settings & logs. */
+    val (effAlarms, effBasalTime) = applyLearnedRoutineTimes(
+        alarms, basalTime, learnedTimes,
     )
-    val nightMin = timeToMinutes(alarms.night.time) ?: 3 * 60
+    /* A routine slot already satisfied today (early reading, meal, or
+       basal) moves to tomorrow instead of waking or nagging the family
+       for a check already recorded. */
+    val trusted = entries.filter { it.trusted && it.deletedAtMs == null }
+    val todayKey = tehranDateKey(nowMs)
+    val anchor = bedtimeAnchorEntry(
+        trusted, nowMs, timeToMinutes(effAlarms.bedtime.time) ?: 22 * 60,
+    )
+    val nightMin = timeToMinutes(effAlarms.night.time) ?: 3 * 60
+    fun loggedGlucoseLabelToday(vararg labels: String): Boolean =
+        trusted.any { e ->
+            e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
+                e.glucose != null &&
+                e.occurredAtMs <= nowMs + 5 * 60000L &&
+                tehranDateKey(e.occurredAtMs) == todayKey &&
+                e.label.trim() in labels
+        }
+    fun loggedMealToday(meal: MealKey): Boolean =
+        trusted.any { e ->
+            e.kind == EntryKind.MEAL && e.meal == meal &&
+                !e.isPostMealCorrection &&
+                e.status != "not_injected" &&
+                e.occurredAtMs <= nowMs + 5 * 60000L &&
+                tehranDateKey(e.occurredAtMs) == todayKey
+        }
     val daily = upcomingDailyAlarms(
-        alarms, basalTime, nowMs, nightCheckEnabled,
+        effAlarms, effBasalTime, nowMs, nightCheckEnabled,
     ).map { slot ->
+        val slotToday = tehranDateKey(slot.atMs) == todayKey
         val satisfied = when (slot.id) {
+            "fasting" -> slotToday && (
+                loggedGlucoseLabelToday("ناشتا / قبل صبحانه", "ناشتا") ||
+                    loggedMealToday(MealKey.BREAKFAST)
+                )
+            "beforeLunch" -> slotToday && (
+                loggedGlucoseLabelToday("قبل ناهار") ||
+                    loggedMealToday(MealKey.LUNCH)
+                )
+            "beforeSnack" -> slotToday && (
+                loggedGlucoseLabelToday("قبل میان‌وعده") ||
+                    loggedMealToday(MealKey.SNACK)
+                )
+            "beforeDinner" -> slotToday && (
+                loggedGlucoseLabelToday("قبل شام") ||
+                    loggedMealToday(MealKey.DINNER)
+                )
+            "basal" -> slotToday && trusted.any { e ->
+                e.kind == EntryKind.BASAL && e.status == "done" &&
+                    e.occurredAtMs <= nowMs + 5 * 60000L &&
+                    tehranDateKey(e.occurredAtMs) == todayKey
+            }
             "bedtime" -> anchor != null &&
                 slot.atMs - anchor.occurredAtMs in
                 0..(if (anchor.label == "قبل خواب") 120 else 30) *
@@ -677,7 +745,11 @@ fun dueAlarms(
     ketonePersistenceMinutes: Int =
         DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
     hypoRetestDueMs: Long? = null,
+    learnedTimes: Map<String, String> = emptyMap(),
 ): List<DueAlarm> {
+    val (effAlarms, effBasalTime) = applyLearnedRoutineTimes(
+        alarms, basalTime, learnedTimes,
+    )
     /* Same contract as checkAlarms: deleted/unverified rows neither
        clear a due slot/basal nor count as the last reading. */
     val entries = entries.filter { it.trusted && it.deletedAtMs == null }
@@ -725,10 +797,10 @@ fun dueAlarms(
         arrayOf("night", "وقت تست قند شب است (طبق برنامه پزشک).", "glucose:۳ بامداد"),
     )
     val slotById = mapOf(
-        "fasting" to alarms.fasting, "beforeLunch" to alarms.beforeLunch,
-        "beforeSnack" to alarms.beforeSnack,
-        "beforeDinner" to alarms.beforeDinner,
-        "bedtime" to alarms.bedtime, "night" to alarms.night,
+        "fasting" to effAlarms.fasting, "beforeLunch" to effAlarms.beforeLunch,
+        "beforeSnack" to effAlarms.beforeSnack,
+        "beforeDinner" to effAlarms.beforeDinner,
+        "bedtime" to effAlarms.bedtime, "night" to effAlarms.night,
     )
     for ((id, title, action) in slots) {
         val slot = slotById[id]!!
@@ -761,10 +833,10 @@ fun dueAlarms(
     /* A missed basal stays due until the next slot; only a DONE basal
        since (slot - 4 h grace) clears it. Before the first slot of a
        fresh log it stays quiet. */
-    val basalMin = timeToMinutes(basalTime) ?: 0
+    val basalMin = timeToMinutes(effBasalTime) ?: 0
     val basalElapsed = (nowMin - basalMin + 1440) % 1440
     val basalSlotMs = slotAt(basalMin)
-    if (alarms.basalEnabled &&
+    if (effAlarms.basalEnabled &&
         (basalElapsed < 720 ||
             entries.any { it.occurredAtMs < basalSlotMs }) &&
         entries.none {

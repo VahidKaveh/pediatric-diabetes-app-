@@ -684,4 +684,68 @@ val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             AppCallbacks(),
         )
     }
+
+    @Test fun phase4ManagerRoutineLearning() = shot("p4-01-routine-manager") {
+        AlarmTimesScreen(
+            state = AlarmTimesUiState(
+                fastingTime = "09:00",
+                beforeLunchTime = "12:30",
+                beforeSnackTime = "16:30",
+                beforeDinnerTime = "19:00",
+                bedtimeTime = "22:00",
+                nightTime = "03:00",
+                repeatMinutesFa = "۲۰",
+                routineLearningEnabled = true,
+                pinnedRoutineEvents = setOf("night"),
+                routineDayTypeFa = "پنج‌شنبه و جمعه",
+                routineSlots = listOf(
+                    RoutineSlotUi(
+                        eventWire = "fasting",
+                        labelFa = "قند ناشتا",
+                        managerTime = "09:00",
+                        appliedTime = "09:15",
+                        sourceFa = "یادگرفته‌شده (آخر هفته)",
+                        stabilityFa = "ثابت",
+                        sampleCount = 6,
+                        weekdaySummaryFa = "روز عادی: ۰۹:۰۵ (۱۲ ثبت، ثابت)",
+                        weekendSummaryFa = "پنج‌شنبه و جمعه: ۰۹:۴۵ (۶ ثبت، ثابت)",
+                        excludedSickDays = 1,
+                        pinned = false,
+                        usesLearnedTime = true,
+                    ),
+                    RoutineSlotUi(
+                        eventWire = "beforeLunch",
+                        labelFa = "ناهار",
+                        managerTime = "12:30",
+                        appliedTime = "12:45",
+                        sourceFa = "یادگرفته‌شده (پشتیبان روز عادی)",
+                        stabilityFa = "نسبتاً ثابت",
+                        sampleCount = 9,
+                        weekdaySummaryFa = "روز عادی: ۱۳:۰۰ (۹ ثبت، نسبتاً ثابت)",
+                        weekendSummaryFa = "پنج‌شنبه و جمعه: داده کافی نیست (۲ از ۴)",
+                        excludedSickDays = 0,
+                        pinned = false,
+                        usesLearnedTime = true,
+                    ),
+                    RoutineSlotUi(
+                        eventWire = "night",
+                        labelFa = "چک شب",
+                        managerTime = "03:00",
+                        appliedTime = "03:00",
+                        sourceFa = "قفل دستی",
+                        stabilityFa = "ثابت",
+                        sampleCount = 10,
+                        weekdaySummaryFa = "روز عادی: ۰۳:۰۰ (۱۰ ثبت، ثابت)",
+                        weekendSummaryFa = "پنج‌شنبه و جمعه: ۰۳:۰۵ (۴ ثبت، ثابت)",
+                        excludedSickDays = 0,
+                        pinned = true,
+                        usesLearnedTime = false,
+                    ),
+                ),
+            ),
+            saving = false,
+            onSave = {},
+            onBack = {},
+        )
+    }
 }

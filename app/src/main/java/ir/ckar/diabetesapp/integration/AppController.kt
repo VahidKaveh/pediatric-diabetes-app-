@@ -10,6 +10,11 @@ import ir.ckar.diabetesapp.domain.contextualTipFa
 import ir.ckar.diabetesapp.domain.dailyTipFa
 import ir.ckar.diabetesapp.domain.formatLearningNoteFa
 import ir.ckar.diabetesapp.domain.pickLearningSuggestionForMeal
+import ir.ckar.diabetesapp.domain.RoutineConstants
+import ir.ckar.diabetesapp.domain.RoutineEvent
+import ir.ckar.diabetesapp.domain.RoutineSettings
+import ir.ckar.diabetesapp.domain.computeRoutineSchedule
+import ir.ckar.diabetesapp.domain.minutesToHhMm
 import ir.ckar.diabetesapp.domain.stripMotherJargon
 import ir.ckar.diabetesapp.domain.staleBedtimePromptSatisfied
 import ir.ckar.diabetesapp.domain.glucoseAdviceSuperseded
@@ -110,6 +115,7 @@ import ir.ckar.diabetesapp.ui.MealKind
 import ir.ckar.diabetesapp.ui.MealStep
 import ir.ckar.diabetesapp.ui.MealUiState
 import ir.ckar.diabetesapp.ui.NextStepUi
+import ir.ckar.diabetesapp.ui.RoutineSlotUi
 import ir.ckar.diabetesapp.ui.TitrationProposalUi
 import ir.ckar.diabetesapp.ui.PairingUiState
 import ir.ckar.diabetesapp.ui.PermissionsUiState
@@ -312,6 +318,7 @@ class AppController(
         tipIndex = prefs.blob(TIP_INDEX_KEY)?.toIntOrNull() ?: 0
         tipNextAtMs = prefs.blob(TIP_NEXT_AT_KEY)?.toLongOrNull() ?: 0L
         seenTransientNoticeKey = prefs.blob(TRANSIENT_NOTICE_KEY)
+        loadRoutineAppliedState()
         educationReadIds = runCatching { store.educationRead().toSet() }
             .getOrDefault(emptySet())
         loaded = true
@@ -444,37 +451,100 @@ class AppController(
                             })
                     }
                 }
-                PlatformAlarm(
-                    id = occurrenceId,
-                    kind = kind,
-                    atMs = group.first().atMs,
-                    titleFa = title,
-                    bodyFa = body.ifBlank { title },
-                    destination = when {
-                        "hypoRetest" in actionKinds -> "HYPO"
-                        "confirmInsulin" in actionKinds ->
-                            "CONFIRM_PENDING"
-                        "glucose" in actionKinds -> "GLUCOSE"
-                        "basal" in actionKinds -> "BASAL"
-                        else -> "HOME"
-                    },
-                    baseIds = baseIds,
-                    actionKinds = actionKinds,
-                    urgent = group.any { it.urgent } ||
+                    val isUrgent = group.any { it.urgent } ||
                         kind in setOf(
                             "hypoRetest", "confirmInsulin",
-                            "ketoneRecheck"),
-                    repeatMinutes = settings.alarms.repeatMinutes,
-                    sound = settings.alarms.sound,
-                    vibrate = settings.alarms.vibrate,
-                )
-            }
+                            "ketoneRecheck")
+                    val pureRoutine = !isUrgent &&
+                        kind in RoutineConstants.ROUTINE_ALARM_KINDS &&
+                        actionKinds.none {
+                            it in setOf("hypoRetest", "confirmInsulin", "ketoneRecheck")
+                        }
+                    PlatformAlarm(
+                        id = occurrenceId,
+                        kind = kind,
+                        atMs = group.first().atMs,
+                        titleFa = title,
+                        bodyFa = body.ifBlank { title },
+                        destination = when {
+                            "hypoRetest" in actionKinds -> "HYPO"
+                            "confirmInsulin" in actionKinds ->
+                                "CONFIRM_PENDING"
+                            "glucose" in actionKinds -> "GLUCOSE"
+                            "basal" in actionKinds -> "BASAL"
+                            else -> "HOME"
+                        },
+                        baseIds = baseIds,
+                        actionKinds = actionKinds,
+                        urgent = isUrgent,
+                        repeatMinutes = if (pureRoutine && settings.routineLearning.enabled) {
+                            RoutineConstants.ROUTINE_FOLLOW_UP_MINUTES
+                        } else {
+                            settings.alarms.repeatMinutes
+                        },
+                        sound = settings.alarms.sound,
+                        vibrate = settings.alarms.vibrate,
+                    )
+                }
             .sortedBy { it.atMs }
+    }
+
+    private var routineAppliedDayKey: String = ""
+    private var routineAppliedMinutes: Map<String, Int> = emptyMap()
+
+    private suspend fun loadRoutineAppliedState() {
+        val raw = prefs.blob(ROUTINE_STATE_KEY) ?: return
+        val lines = raw.lineSequence().filter { it.isNotBlank() }.toList()
+        if (lines.isEmpty()) return
+        val dayKey = lines.first().trim()
+        val parsed = lines.drop(1).mapNotNull { line ->
+            val parts = line.split("=")
+            if (parts.size != 2) return@mapNotNull null
+            val v = parts[1].trim().toIntOrNull() ?: return@mapNotNull null
+            parts[0].trim() to v.coerceIn(0, 1439)
+        }.toMap()
+        routineAppliedDayKey = dayKey
+        routineAppliedMinutes = parsed
+    }
+
+    private fun persistRoutineAppliedState(dayKey: String, map: Map<String, Int>) {
+        if (dayKey == routineAppliedDayKey && map == routineAppliedMinutes) return
+        routineAppliedDayKey = dayKey
+        routineAppliedMinutes = map
+        val encoded = buildString {
+            append(dayKey)
+            for ((k, v) in map.toSortedMap()) {
+                append('\n').append(k).append('=').append(v)
+            }
+        }
+        scope.launch { prefs.putBlob(ROUTINE_STATE_KEY, encoded) }
     }
 
     fun refreshAll() {
         val nowMs = now()
         val logs = logEntries()
+        val effectiveRoutineSettings = settings.routineLearning.copy(
+            lastAppliedDayKey = routineAppliedDayKey.ifBlank {
+                settings.routineLearning.lastAppliedDayKey
+            },
+            lastAppliedMinutes = routineAppliedMinutes.ifEmpty {
+                settings.routineLearning.lastAppliedMinutes
+            },
+        )
+        val routine = computeRoutineSchedule(
+            nowMs = nowMs,
+            entries = logs,
+            alarms = settings.alarms,
+            basalTime = settings.dose.basalTime,
+            bedtimeTime = settings.dose.bedtimeTime,
+            nightTime = settings.nightCheckTime,
+            routineSettings = effectiveRoutineSettings,
+        )
+        persistRoutineAppliedState(
+            routine.updatedSettings.lastAppliedDayKey,
+            routine.updatedSettings.lastAppliedMinutes,
+        )
+        val learnedTimes = routine.effectiveAlarmTimes
         val alarms = upcomingAlarms(
             nowMs, settings.alarms, settings.dose.basalTime,
             settings.twoHourMinutes, logs,
@@ -486,6 +556,7 @@ class AppController(
             ketoneThreshold = settings.dose.ketoneThreshold,
             ketonePersistenceMinutes = settings.ketonePersistenceMinutes,
             hypoRetestDueMs = hypoRetestDueMs,
+            learnedTimes = learnedTimes,
         )
         val due = dueAlarms(
             nowMs, settings.alarms, settings.dose.basalTime,
@@ -498,6 +569,7 @@ class AppController(
             ketoneThreshold = settings.dose.ketoneThreshold,
             ketonePersistenceMinutes = settings.ketonePersistenceMinutes,
             hypoRetestDueMs = hypoRetestDueMs,
+            learnedTimes = learnedTimes,
         )
         platform.scheduleAlarms(platformAlarms(alarms, due))
         val decision = decideNextStep(NextStepInput(
@@ -902,6 +974,38 @@ class AppController(
                     sound = settings.alarms.sound,
                     vibrate = settings.alarms.vibrate,
                     repeatMinutesFa = faDigits(settings.alarms.repeatMinutes.toString()),
+                    routineLearningEnabled = settings.routineLearning.enabled,
+                    pinnedRoutineEvents = settings.routineLearning.pinnedEvents,
+                    routineDayTypeFa = routine.todayDayType.labelFa,
+                    routineSlots = RoutineEvent.entries.mapNotNull { ev ->
+                        val p = routine.plans[ev] ?: return@mapNotNull null
+                        val wd = p.weekdayEstimate
+                        val we = p.weekendEstimate
+                        val wdSummary = if (wd.medianMinutes != null) {
+                            "روز عادی: ${faDigits(minutesToHhMm(wd.medianMinutes))} (${faDigits(wd.sampleCount.toString())} ثبت، ${wd.stability.labelFa})"
+                        } else {
+                            "روز عادی: داده کافی نیست (${faDigits(wd.sampleCount.toString())} از ۵)"
+                        }
+                        val weSummary = if (we.medianMinutes != null) {
+                            "پنج‌شنبه و جمعه: ${faDigits(minutesToHhMm(we.medianMinutes))} (${faDigits(we.sampleCount.toString())} ثبت، ${we.stability.labelFa})"
+                        } else {
+                            "پنج‌شنبه و جمعه: داده کافی نیست (${faDigits(we.sampleCount.toString())} از ۴)"
+                        }
+                        RoutineSlotUi(
+                            eventWire = ev.wire,
+                            labelFa = ev.labelFa,
+                            managerTime = p.managerTime,
+                            appliedTime = p.appliedTime,
+                            sourceFa = p.source.labelFa,
+                            stabilityFa = p.stability.labelFa,
+                            sampleCount = p.sampleCount,
+                            weekdaySummaryFa = wdSummary,
+                            weekendSummaryFa = weSummary,
+                            excludedSickDays = p.excludedSickDaySamples,
+                            pinned = p.pinned,
+                            usesLearnedTime = p.usesLearnedTime,
+                        )
+                    },
                     errorFa = st.alarmTimes.errorFa,
                     savedFa = st.alarmTimes.savedFa,
                 ),
@@ -3305,6 +3409,30 @@ class AppController(
         }
         val bedtimeClean = normalizeDigits(form.bedtimeTime).trim()
         val nightClean = normalizeDigits(form.nightTime).trim()
+        val fastingClean = normalizeDigits(form.fastingTime).trim()
+        val lunchClean = normalizeDigits(form.beforeLunchTime).trim()
+        val dinnerClean = normalizeDigits(form.beforeDinnerTime).trim()
+        val changedBaseEvents = buildSet {
+            if (fastingClean != settings.alarms.fasting.time) {
+                add(RoutineEvent.FASTING.wire)
+                add(RoutineEvent.BREAKFAST.wire)
+            }
+            if (lunchClean != settings.alarms.beforeLunch.time) add(RoutineEvent.LUNCH.wire)
+            if (dinnerClean != settings.alarms.beforeDinner.time) add(RoutineEvent.DINNER.wire)
+            if (bedtimeClean != settings.dose.bedtimeTime) add(RoutineEvent.BEDTIME.wire)
+            if (nightClean != settings.nightCheckTime) add(RoutineEvent.NIGHT.wire)
+        }
+        val filteredApplied = routineAppliedMinutes.filterKeys { key ->
+            val ev = key.substringBefore(':')
+            ev !in changedBaseEvents && ev !in form.pinnedRoutineEvents
+        }
+        val nextRoutine = settings.routineLearning.copy(
+            enabled = form.routineLearningEnabled,
+            pinnedEvents = form.pinnedRoutineEvents,
+            lastAppliedMinutes = if (form.routineLearningEnabled) filteredApplied else emptyMap(),
+            lastAppliedDayKey = if (form.routineLearningEnabled) routineAppliedDayKey else "",
+        )
+        persistRoutineAppliedState(nextRoutine.lastAppliedDayKey, nextRoutine.lastAppliedMinutes)
         val next = settings.copy(
             nightCheckEnabled = form.nightEnabled,
             nightCheckTime = nightClean,
@@ -3314,16 +3442,17 @@ class AppController(
                 sound = form.sound,
                 vibrate = form.vibrate,
                 repeatMinutes = repeatMin,
-                fasting = AlarmSlot(form.fastingEnabled, normalizeDigits(form.fastingTime).trim()),
-                beforeLunch = AlarmSlot(form.beforeLunchEnabled, normalizeDigits(form.beforeLunchTime).trim()),
+                fasting = AlarmSlot(form.fastingEnabled, fastingClean),
+                beforeLunch = AlarmSlot(form.beforeLunchEnabled, lunchClean),
                 beforeSnack = AlarmSlot(form.beforeSnackEnabled, normalizeDigits(form.beforeSnackTime).trim()),
-                beforeDinner = AlarmSlot(form.beforeDinnerEnabled, normalizeDigits(form.beforeDinnerTime).trim()),
+                beforeDinner = AlarmSlot(form.beforeDinnerEnabled, dinnerClean),
                 bedtime = AlarmSlot(form.bedtimeEnabled, bedtimeClean),
                 night = AlarmSlot(form.nightEnabled, nightClean),
                 basalEnabled = form.basalEnabled,
                 twoHourAfterMealEnabled = form.twoHourAfterMealEnabled,
                 hypoRetestEnabled = form.hypoRetestEnabled,
             ),
+            routineLearning = nextRoutine,
         )
         val errors = validateSettings(next, isoOf(now()).take(10))
         val alarmError = errors.firstOrNull {
@@ -4224,5 +4353,6 @@ class AppController(
         private const val TIP_INDEX_KEY = "daily-tip-index"
         private const val TIP_NEXT_AT_KEY = "daily-tip-next-at-ms"
         private const val TRANSIENT_NOTICE_KEY = "transient-notice-seen"
+        private const val ROUTINE_STATE_KEY = "routine-learning-applied-state"
     }
 }

@@ -64,6 +64,7 @@ data class ManagerSettings(
     val remindNight: Boolean = true,
     val alarms: AlarmSettings = AlarmSettings(),
     val learning: LearningSettings = LearningSettings(),
+    val routineLearning: RoutineSettings = RoutineSettings(),
     val doctorTitration: DoctorTitrationSettings = DoctorTitrationSettings(),
     val standards: StandardsSettings = StandardsSettings(),
     val supplies: SuppliesLite = SuppliesLite(),
