@@ -204,7 +204,7 @@ class AppCallbacks(
  * top (title + one-line summary, tap to read the full explanation)
  * with its three actions pinned in a sticky bar above the tab bar on
  * Home. The card can never again fill the screen and trap its
- * buttons half-visible (real-phone defect 2026-12-27).
+ * buttons half-visible.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -430,6 +430,8 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onBack = callbacks.back,
         )
         Destination.WIDGET_GUIDE -> ir.ckar.diabetesapp.ui.screens.WidgetGuideScreen(callbacks.back)
+        Destination.MOTHER_GUIDE -> ir.ckar.diabetesapp.ui.screens.MotherGuideScreen(callbacks.back)
+        Destination.MANAGER_GUIDE -> ir.ckar.diabetesapp.ui.screens.ManagerGuideScreen(callbacks.back)
         Destination.EMERGENCY -> EmergencyScreen(state.emergency, callbacks.callPhone) {
             callbacks.navigate(Destination.HOME)
         }

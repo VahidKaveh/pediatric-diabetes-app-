@@ -169,7 +169,7 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
             repeatMinutes = alarmsM?.num("repeatMinutes")?.toInt() ?: 15,
             fasting = slot("fasting", defAlarms.fasting).let {
                 /* Old 07:30 default migrates to the 09:00-09:30
-                   wake window (family order 2026-12-28). */
+                   wake window (family setting). */
                 if (it.time == "07:30") {
                     it.copy(time = DoctorDefaults.FASTING_WINDOW_START)
                 } else it
@@ -201,10 +201,14 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         ),
         routineLearning = RoutineSettings(
             enabled = routineM?.bool("enabled") ?: true,
-            pinnedEvents = routineM?.list("pinnedEvents")
-                ?.mapNotNull { it as? String }
-                ?.toSet()
-                ?: emptySet(),
+            pinnedEvents = if (routineM != null && routineM.containsKey("pinnedEvents")) {
+                routineM.list("pinnedEvents")
+                    ?.mapNotNull { it as? String }
+                    ?.toSet()
+                    ?: ir.ckar.diabetesapp.domain.DEFAULT_PINNED_ROUTINE_EVENTS
+            } else {
+                ir.ckar.diabetesapp.domain.DEFAULT_PINNED_ROUTINE_EVENTS
+            },
             lastAppliedMinutes = routineM?.obj("lastAppliedMinutes")
                 ?.mapNotNull { (k, v) ->
                     val n = (v as? Number)?.toInt() ?: return@mapNotNull null

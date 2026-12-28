@@ -184,7 +184,6 @@ class AppController(
     /* Correction merged into the next food (test13): the separate
        correction card is closed and food+correction round once. */
     private var mergedCorrectionGlucose: Double? = null
-    private var mergedCorrectionRaw: Double = 0.0
     private var migrationImportAfterUnlock = false
     private var backupSettingsCandidate: Map<String, Any?>? = null
     private var pinFailures = 0
@@ -791,11 +790,12 @@ class AppController(
                     tipNextAtMs, System.currentTimeMillis(), tipSessionFresh,
                 )
             ) contextualTipFa(tipIndex, tipContext) else null,
-            titrationFa = proposals.firstOrNull()?.reasonFa
-                ?: coeffWatch?.detailFa,
-            titrationSummaryFa = proposals.firstOrNull()?.shortFa
-                ?.takeIf { it.isNotBlank() }?.let(::stripMotherJargon)
-                ?: coeffWatch?.shortFa?.let(::stripMotherJargon),
+            titrationFa = ir.ckar.diabetesapp.domain.simplifyMotherTitrationFa(
+                proposals.firstOrNull(), coeffWatch,
+            )?.second,
+            titrationSummaryFa = ir.ckar.diabetesapp.domain.simplifyMotherTitrationFa(
+                proposals.firstOrNull(), coeffWatch,
+            )?.first,
             titrationNeedsManager = proposals.isNotEmpty(),
             titrationTitleFa = when (proposals.firstOrNull()?.kind) {
                 TitrationKind.BASAL_DOWN -> "کاهش انسولین شبانه"
@@ -1637,9 +1637,11 @@ class AppController(
                 Destination.ALARMS_PERMISSIONS, Destination.PAIRING,
                 Destination.ANALYSIS, Destination.BACKUP,
                 Destination.EMERGENCY_EDIT, Destination.ALARM_TIMES,
+                Destination.FAMILY_MESSAGES, Destination.MANAGER_GUIDE,
             ) && managerPin != null -> navigate(Destination.MANAGER_MENU)
             st.destination == Destination.REPORT ||
-                st.destination == Destination.WIDGET_GUIDE ->
+                st.destination == Destination.WIDGET_GUIDE ||
+                st.destination == Destination.MOTHER_GUIDE ->
                 navigate(Destination.MORE)
             st.destination == Destination.EDUCATION -> {
                 highlightedLessonId = null
@@ -1999,7 +2001,6 @@ class AppController(
                 pendingMealAtMs = nowMs
                 if (warnings.isEmpty()) ensurePendingSaved()
                 mergedCorrectionGlucose = glucose
-                mergedCorrectionRaw = correctionDecision.rawCorrection
                 val decisionUi = DoseDecisionUi.Inject(
                     faNum(correctionDecision.suggestedUnits),
                     correctionDecision.reasonFa,
@@ -2259,7 +2260,7 @@ class AppController(
             )
         )
         mealKind = resolved
-        mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+        mergedCorrectionGlucose = null
         quantities.clear(); unknownFoodIds.clear(); foodQuery = ""; foodCategory = null
         foodShowCount = FOOD_PAGE_SIZE
         mealIllness = false; mealActivity = false; warningsAck = false
@@ -2439,8 +2440,7 @@ class AppController(
                             ?: settings.fixedCoefficient,
                     ),
                     pendingInsulin = pendingEntry() != null,
-                    mergedCorrection = mergedCorrectionGlucose != null &&
-                        mealKind == MealKind.SNACK,
+                    mergedCorrection = mergedCorrectionGlucose != null,
                     trend = if (contextOnly) null else
                         ir.ckar.diabetesapp.domain.glucoseTrend(logs, glucose, nowMs),
                     nextMealUnlogged = ir.ckar.diabetesapp.domain
@@ -2532,13 +2532,10 @@ class AppController(
                     "settings" to fatProteinSettingsMap(settings.dose.fatProtein),
                 ),
             )
-            val merged = mergedCorrectionGlucose != null &&
-                mealKind == MealKind.SNACK
+            val merged = mergedCorrectionGlucose != null
             payload["mergedCorrection"] = merged
-            val detailFa = result.reasonFa +
-                " حساب: غذای ${faNum(totals.units, 1)} واحد × ضریب " +
-                "${faNum(settings.dose.coefficients[mealKeyOf(mealKind)] ?: settings.fixedCoefficient, 1)}" +
-                " = ${faNum(result.foodInsulin, 2)} واحد غذا" +
+            val detailFa = stripMotherJargon(result.reasonFa) +
+                " حساب: غذا ${faNum(result.foodInsulin, 2)} واحد" +
                 (if (result.correction > 0) {
                     " + اصلاحی ${faNum(result.correction, 2)} واحد برای قند ${faNum(glucose)}"
                 } else "") +
@@ -2549,7 +2546,7 @@ class AppController(
                     " اصلاحی کارت قبلی جدا تزریق نشد و همین‌جا با غذا یکجا حساب شد."
                 } else "")
             if (merged) {
-                mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+                mergedCorrectionGlucose = null
             }
             val learningNoteFa = pickLearningSuggestionForMeal(
                 learning.suggestions,
@@ -2668,7 +2665,11 @@ class AppController(
             decisionEntryId = null; pendingMealEntryId = null
             pendingPayload = null
             decisionWarnings = emptyList(); warningsAck = false
-            mealKind = MealKind.SNACK
+            mealKind = mealKindOf(
+                ir.ckar.diabetesapp.domain.smartMealDefault(
+                    now(), logEntries(), clockMealKey(now()),
+                ),
+            )
             quantities.clear(); unknownFoodIds.clear()
             foodQuery = ""; foodCategory = null
             foodShowCount = FOOD_PAGE_SIZE
@@ -2785,7 +2786,7 @@ class AppController(
                 args = updateEntryArgs(updated),
             )
             decisionEntryId = null; pendingMealEntryId = null
-            mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+            mergedCorrectionGlucose = null
             mealManualTimeHhMm = null
             quantities.clear()
             update { it.copy(destination = Destination.HOME, mealStep = MealStep.FOOD) }
@@ -2807,7 +2808,7 @@ class AppController(
                         action = "updateEntry",
                         args = updateEntryArgs(target.copy(status = "no_insulin", payload = p2)))
                     decisionEntryId = null
-                    mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+                    mergedCorrectionGlucose = null
                     quantities.clear(); unknownFoodIds.clear()
                     update { it.copy(destination = Destination.HOME,
                         mealStep = MealStep.FOOD,
@@ -2832,7 +2833,7 @@ class AppController(
                 "meal", "no_insulin", pendingMealAtMs, payload, idGen(),
             ))
             pendingPayload = null
-            mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+            mergedCorrectionGlucose = null
             quantities.clear(); unknownFoodIds.clear()
             update { it.copy(destination = Destination.HOME,
                 mealStep = MealStep.FOOD,
@@ -2843,7 +2844,7 @@ class AppController(
     fun askDone() {
         quantities.clear(); unknownFoodIds.clear()
         pendingPayload = null; decisionEntryId = null
-        mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+        mergedCorrectionGlucose = null
         decisionWarnings = emptyList(); warningsAck = false
         update { it.copy(destination = Destination.HOME, mealStep = MealStep.FOOD, noticeFa = null) }
         refreshAll()
@@ -2871,7 +2872,7 @@ class AppController(
             ))
             quantities.clear(); unknownFoodIds.clear()
             pendingPayload = null; decisionEntryId = null
-            mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+            mergedCorrectionGlucose = null
             decisionWarnings = emptyList(); warningsAck = false
             update { it.copy(destination = Destination.HOME,
                 mealStep = MealStep.FOOD,
@@ -3106,7 +3107,7 @@ class AppController(
         Destination.ALARMS_PERMISSIONS, Destination.PAIRING,
         Destination.BACKUP, Destination.ANALYSIS,
         Destination.EMERGENCY_EDIT, Destination.ALARM_TIMES,
-        Destination.FAMILY_MESSAGES,
+        Destination.FAMILY_MESSAGES, Destination.MANAGER_GUIDE,
     )
     fun unlockManager(pinText: String, confirmPinText: String = "") {
         val pin = normalizeDigits(pinText).trim()
@@ -3660,7 +3661,7 @@ class AppController(
     fun syncNow() {
         // Never silent: show progress immediately, then success with
         // time/record count or the exact plain error (real-phone
-        // defect 2026-12-27: tapping sync appeared to do nothing).
+        // Guard against overlapping taps while saving/syncing.
         if (busyGuard.get()) {
             update { it.copy(pairing = it.pairing.copy(
                 messageFa = "یک کار دیگر در حال انجام است؛ چند لحظه صبر کن و دوباره بزن.",

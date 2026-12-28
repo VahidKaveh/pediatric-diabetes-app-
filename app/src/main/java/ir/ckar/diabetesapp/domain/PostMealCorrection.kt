@@ -1,6 +1,6 @@
 package ir.ckar.diabetesapp.domain
 
-/* Doctor order (2026-12-27, clarified by the family the same day):
+/* Doctor order (clarified by the family):
  * at the two-hour check after breakfast/lunch/dinner, glucose above
  * 150 gets a fresh rapid correction:
  *   (glucose - 150) / 100 * current coefficient

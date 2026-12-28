@@ -69,11 +69,14 @@ enum class RoutineSource(val labelFa: String) {
     LEARNED_WEEKDAY_FALLBACK("یادگرفته‌شده (پشتیبان روز عادی)"),
 }
 
+/** Default locked events: basal insulin time is doctor-ordered and never auto-shifted. */
+val DEFAULT_PINNED_ROUTINE_EVENTS: Set<String> = setOf(RoutineEvent.BASAL.wire)
+
 data class RoutineSettings(
     /** ON by default with safe fallback to Manager time until enough logs exist. */
     val enabled: Boolean = true,
     /** Event wire IDs pinned manually by Manager (never auto-shifted). */
-    val pinnedEvents: Set<String> = emptySet(),
+    val pinnedEvents: Set<String> = DEFAULT_PINNED_ROUTINE_EVENTS,
     /** Last applied effective minute-of-day keyed by "eventWire:dayTypeWire". */
     val lastAppliedMinutes: Map<String, Int> = emptyMap(),
     /** Tehran YYYY-MM-DD key when lastAppliedMinutes was last stepped. */

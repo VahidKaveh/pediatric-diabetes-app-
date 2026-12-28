@@ -71,6 +71,35 @@ fun pickLearningSuggestionForMeal(
         ?: suggestions.first()
 }
 
+/** Plain, jargon-free Home card text for clinician titration warnings/proposals. */
+fun simplifyMotherTitrationFa(
+    proposal: TitrationProposal?,
+    watch: CoefficientWatch?,
+): Pair<String, String>? {
+    if (proposal != null) {
+        return when (proposal.kind) {
+            TitrationKind.BASAL_DOWN ->
+                "قند ناشتا امروز پایین بوده؛ مدیر تنظیم انسولین شبانه را بررسی کند." to
+                    "تا وقتی مدیر تأیید نکرده، هیچ مقداری خودکار عوض نمی‌شود."
+            TitrationKind.BASAL_UP ->
+                "قند ناشتا دو روز پشت سر هم بالا بوده؛ مدیر انسولین شبانه را بررسی کند." to
+                    "تا وقتی مدیر تأیید نکرده، هیچ مقداری خودکار عوض نمی‌شود."
+            TitrationKind.COEFFICIENT_UP ->
+                "چند نوبت قند دو ساعت بعد غذا بالا بوده؛ مدیر مقدار انسولین غذا را بررسی کند." to
+                    "هیچ تغییری خودکار انجام نمی‌شود؛ فقط با تأیید مدیر."
+        }
+    }
+    if (watch != null) {
+        val heldNote = if (watch.heldForFeverAndBasal) {
+            "به‌خاطر تب یا تغییر انسولین شبانه، فعلاً تغییری پیشنهاد نمی‌شود."
+        } else {
+            "اگر وعده بعد هم بالا ماند، مدیر مقدار انسولین غذا را بررسی می‌کند."
+        }
+        return "دو نوبت قند دو ساعت بعد غذا بالا بوده." to heldNote
+    }
+    return null
+}
+
 /** Replace any leftover technical terms in mother-facing labels. */
 fun stripMotherJargon(text: String): String =
     text
@@ -78,6 +107,10 @@ fun stripMotherJargon(text: String): String =
         .replace("اصلاحی مستقل", "اصلاحی جدا")
         .replace("همگام‌سازی", "ذخیره در سرور")
         .replace("تیتراسیون", "تغییر پله‌ای")
+        .replace("ضریب غذا و اصلاحی", "مقدار انسولین")
+        .replace("ضریب اصلاحی", "مقدار اصلاحی")
+        .replace("ضریب غذا", "مقدار انسولین غذا")
+        .replace("ضریب", "مقدار انسولین")
         .replace("پایش هوشمند CKAR", "تحلیل دفتر")
         .replace("یادآوری CKAR", "یادآوری قند")
         .replace(" CKAR", "")

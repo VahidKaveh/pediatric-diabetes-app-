@@ -334,8 +334,7 @@ class SyncClient(
 object GetStatePager {
     /**
      * The family server's getState answer is the bare state object and
-     * carries NO ok field (verified live 2026-12-27: entries/settings/
-     * hasMoreEntries, ok absent). Requiring ok=true rejected every
+     * carries NO ok field (entries/settings/hasMoreEntries, ok absent). Requiring ok=true rejected every
      * successful pull after pairing. Accept a page when it is not an
      * explicit ok=false and it carries the entries list.
      */

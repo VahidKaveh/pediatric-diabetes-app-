@@ -59,6 +59,7 @@ fun MoreScreen(onNavigate: (Destination) -> Unit) {
         SecondaryButton("گزارش پزشک", iconRes = R.drawable.ic_report) { onNavigate(Destination.REPORT) }
         SecondaryButton("یادگیری و تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
         SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY) }
+        SecondaryButton("راهنمای سریع مادر", iconRes = R.drawable.ic_book) { onNavigate(Destination.MOTHER_GUIDE) }
         SecondaryButton("ویجت و ساعت هوشمند", iconRes = R.drawable.ic_info) { onNavigate(Destination.WIDGET_GUIDE) }
         SecondaryButton("تنظیمات مدیر", iconRes = R.drawable.ic_settings) { onNavigate(Destination.MANAGER_PIN) }
     }
@@ -272,6 +273,7 @@ fun ManagerMenuScreen(onNavigate: (Destination) -> Unit, onLock: () -> Unit) {
         SecondaryButton("یادگیری و تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
         SecondaryButton("جفت‌سازی و همگام‌سازی", iconRes = R.drawable.ic_sync) { onNavigate(Destination.PAIRING) }
         SecondaryButton("پشتیبان و بازیابی", iconRes = R.drawable.ic_backup) { onNavigate(Destination.BACKUP) }
+        SecondaryButton("راهنمای مدیر", iconRes = R.drawable.ic_book) { onNavigate(Destination.MANAGER_GUIDE) }
         SecondaryButton("قفل کن", iconRes = R.drawable.ic_lock) { onLock() }
     }
 }

@@ -88,8 +88,8 @@ private data class AlarmReading(
  * a post-meal two-hour check for a meal eaten BEFORE that reading,
  * due during the sleep window, is the same wake-up twice. It merges
  * into the bedtime reading and the next step becomes the doctor's
- * night check (03:00) — e.g. bedtime 319 at 23:40 must not leave a
- * 00:28 «two hours after dinner» alarm behind.
+ * night check (03:00) — e.g. a late bedtime reading after dinner must
+ * not leave a midnight «two hours after dinner» alarm behind.
  *
  * Never merged away: hypo retest, ketone recheck, sick-day recheck,
  * late fat/protein check (explicit «keep the late alarm» guidance),

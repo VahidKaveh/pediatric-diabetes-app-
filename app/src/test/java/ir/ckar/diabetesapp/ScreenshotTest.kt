@@ -111,8 +111,8 @@ class ScreenshotTest {
                     GlucoseUiState(
                         contextLabelFa = "قبل خواب",
                         todayGlucoseFa = listOf(
-                            "ساعت ۰۹:۴۲ — قند ۲۴۹ (ناشتا / قبل صبحانه)",
-                            "ساعت ۲۲:۲۶ — قند ۲۷۹ (دو ساعت بعد غذا)",
+                            "ساعت ۰۹:۰۰ — قند ۱۱۸ (ناشتا / قبل صبحانه)",
+                            "ساعت ۲۱:۳۰ — قند ۱۷۲ (دو ساعت بعد غذا)",
                         ),
                     ), { _, _, _ -> }, {},
                 )
@@ -127,8 +127,8 @@ class ScreenshotTest {
             DoseDecisionUi.Inject("۲", "اصلاحی مستقل طبق دستور پزشک."),
             false, { _, _ -> }, {}, {}, {}, {},
             todayInjectionsFa = listOf(
-                "ساعت ۲۰:۲۴ — نوورپید ۸ واحد",
-                "ساعت ۲۲:۲۸ — نوورپید ۲ واحد (اصلاحی)",
+                "ساعت ۱۳:۰۰ — نوورپید ۵ واحد",
+                "ساعت ۱۵:۰۵ — نوورپید ۱ واحد (اصلاحی)",
             ),
         )
     }
@@ -366,16 +366,15 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
         composeRule.onNode(isDialog()).captureRoboImage(File(out, "28-jalali-picker.png"))
     }
 
-    @Test fun correction316MergeWithFood() = shot("32-correction-316-merge") {
+    @Test fun correctionMergeWithFood() = shot("32-correction-merge") {
         DoseResultScreen(
             DoseDecisionUi.Inject(
-                "۲",
-                "قند دو ساعت بعد صبحانه ۳۱۶ و بالای ۱۵۰ است. حساب اصلاحی: " +
-                    "(۳۱۶−۱۵۰)÷۱۰۰×۱٫۵ = ۲٫۴۹ واحد؛ بعد از گرد کردن ۲ واحد. " +
-                    "گرد کردن به نزدیک‌ترین واحد است: کسر کمتر از نیم به پایین و " +
-                    "بیشتر از نیم به بالا (دستور پزشک). فقط همین یک اصلاحی را " +
+                "۱",
+                "قند دو ساعت بعد صبحانه ۲۵۰ و بالای ۱۵۰ است. حساب اصلاحی: " +
+                    "(۲۵۰−۱۵۰)÷۱۰۰×۱٫۵ = ۱٫۵ واحد؛ بعد از گرد کردن ۱ واحد. " +
+                    "گرد کردن به نزدیک‌ترین واحد است (دستور پزشک). فقط همین یک اصلاحی را " +
                     "بزن و «زدم» را ثبت کن؛ دوباره پشت سر هم نزن.",
-                summaryFa = "قند ۳۱۶ بالاست. اصلاحی ۲ واحد بزن.",
+                summaryFa = "قند ۲۵۰ بالاست. اصلاحی ۱ واحد بزن.",
                 canMergeWithFood = true,
             ),
             false, { _, _ -> }, {}, {}, {}, {},
@@ -402,14 +401,9 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
     @Test fun homeCoefficientWatch() = shot("34-home-coefficient-watch") {
         DiabetesApp(
             AppUiState(home = homeState().copy(
-                titrationFa = "قند دو ساعت بعد غذا ۲ نوبت پشت سر هم بالای " +
-                    "۱۵۰ بوده (۲۷۹، ۳۱۶). شمارش از تغییر ضریب شروع شده و " +
-                    "وعده‌های ضریب قبلی شمرده نشده‌اند. تب و بیماری خودش قند " +
-                    "را بالا می‌برد و وقتی تب قطع شود خطر افت بالا می‌رود؛ " +
-                    "برنامه هیچ تغییری را خودکار نمی‌دهد.",
-                titrationSummaryFa = "دو نوبت پشت سر هم بالا بوده؛ اگر این " +
-                    "وعده هم دو ساعت بعد بالای ۱۵۰ ماند، از وعده بعد ضریب ۱٫۷ می‌شود.",
-                titrationTitleFa = "ضریب غذا؛ زیر نظر",
+                titrationFa = "اگر وعده بعد هم بالا ماند، مدیر مقدار انسولین غذا را بررسی می‌کند.",
+                titrationSummaryFa = "دو نوبت قند دو ساعت بعد غذا بالا بوده.",
+                titrationTitleFa = "مقدار انسولین؛ زیر نظر",
                 glucoseAdviceFa = ir.ckar.diabetesapp.domain
                     .KETONE_NO_STRIP_DETAIL_FA,
                 glucoseAdviceSummaryFa = "کتون را تست کن. نوار داری؟",
@@ -835,6 +829,41 @@ val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             basalSet = true,
             scheduledTime = "11:00",
             onRecordWithTime = { _, _ -> },
+        )
+    }
+
+    @Test fun phase6MotherGuide() = shot("p6-01-mother-guide") {
+        MotherGuideScreen(onBack = {})
+    }
+
+    @Test fun phase6ManagerGuide() = shot("p6-02-manager-guide") {
+        ManagerGuideScreen(onBack = {})
+    }
+
+    @Test fun phase6HomeTitrationPlain() = shot("p6-03-home-titration-plain") {
+        DiabetesApp(
+            AppUiState(
+                home = homeState().copy(
+                    titrationTitleFa = "تغییر مقدار انسولین؛ تأیید مدیر",
+                    titrationSummaryFa = "چند نوبت قند دو ساعت بعد غذا بالا بوده؛ مدیر مقدار انسولین غذا را بررسی کند.",
+                    titrationFa = "هیچ تغییری خودکار انجام نمی‌شود؛ فقط با تأیید مدیر.",
+                    titrationNeedsManager = true,
+                ),
+            ),
+            AppCallbacks(),
+        )
+    }
+
+    @Test fun phase6DoseMergedMainMeal() = shot("p6-04-dose-merged-lunch") {
+        DoseResultScreen(
+            decision = DoseDecisionUi.Inject(
+                unitsFa = "۵",
+                reasonFa = "غذا و اصلاحی با هم حساب شد؛ اصلاحی جدا نزن، فقط همین یک تزریق. حساب: غذا ۴٫۵ واحد + اصلاحی ۱٫۰۵ واحد برای قند ۲۲۰؛ جمع خام ۵٫۵۵ واحد و بعد از گرد کردن ۵ واحد.",
+                summaryFa = "غذا و اصلاحی با هم حساب شد؛ اصلاحی جدا نزن، فقط همین یک تزریق.",
+            ),
+            saving = false,
+            onInjected = { _, _ -> }, onNotInjected = {}, onSaveNoInsulin = {},
+            onAskDone = {}, onRecheck = {},
         )
     }
 }

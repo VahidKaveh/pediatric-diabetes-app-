@@ -3,7 +3,7 @@ package ir.ckar.diabetesapp.domain
 import java.time.Instant
 import java.time.ZoneId
 
-/** Clinician titration rule (2026-12-27), proposal-only in the app:
+/** Clinician titration rule, proposal-only in the app:
  *  a manager confirms before any setting changes. The idempotency key
  *  is derived from the triggering readings, so the same evidence can
  *  never be applied twice. */

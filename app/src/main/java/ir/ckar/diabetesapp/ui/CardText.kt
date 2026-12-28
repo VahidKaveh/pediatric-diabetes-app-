@@ -5,7 +5,7 @@ package ir.ckar.diabetesapp.ui
  * tested). A long warning/explanation card starts collapsed: title +
  * one short summary line. The full text is one tap away and the same
  * control collapses it again, so a long card can never push the
- * screen's buttons off the phone (real-device defect 2026-12-27).
+ * screen's buttons off the phone.
  */
 
 /** Above this length a card becomes an accordion. */

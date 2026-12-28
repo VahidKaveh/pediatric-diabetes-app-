@@ -102,8 +102,7 @@ data class SnackAdvice(
 )
 
 /**
- * Nearest-step rounding (doctor rule, corrected 2026-12-28 after a
- * real 316 reading: raw correction 2.49 must become 2, not 3):
+ * Nearest-step rounding (doctor rule — e.g. raw 2.49 rounds to 2, not 3):
  * fraction below half a step rounds DOWN, above half rounds UP.
  * Exactly half a step is the FAMILY rule, not the doctor's:
  * glucose above 180 rounds up, otherwise down. All four dose

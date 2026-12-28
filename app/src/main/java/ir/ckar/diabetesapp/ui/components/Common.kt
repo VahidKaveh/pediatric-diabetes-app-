@@ -92,8 +92,7 @@ fun Page(
             // adjustResize already shrinks the activity window above
             // the keyboard. Adding IME padding here counted the
             // keyboard twice: content stuck to the top and a keyboard-
-            // sized blank area remained under the buttons (real-phone
-            // defect 2026-12-27, test7). Only the navigation bar is
+            // sized blank area remained under the buttons. Only the navigation bar is
             // padded, and only outside the app Scaffold.
             Surface(
                 color = MaterialTheme.colorScheme.surface,
