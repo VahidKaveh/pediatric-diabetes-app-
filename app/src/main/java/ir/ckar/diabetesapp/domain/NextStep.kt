@@ -157,6 +157,13 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
             (e.status == "injected" || (e.foodUnits ?: 0.0) > 0) &&
             e.occurredAtMs <= nowMs + 5 * 60000
     }.maxOfOrNull { it.occurredAtMs }
+    val latestMainMealMs = entries.filter { e ->
+        e.kind == EntryKind.MEAL && e.trusted &&
+            !e.isPostMealCorrection && e.meal != MealKey.SNACK &&
+            e.status in listOf("injected", "no_insulin", "not_injected") &&
+            (e.status == "injected" || (e.foodUnits ?: 0.0) > 0) &&
+            e.occurredAtMs <= nowMs + 5 * 60000
+    }.maxOfOrNull { it.occurredAtMs }
     val twoHourDue = input.remindTwoHour && entries.any { e ->
         if (e.kind != EntryKind.MEAL || !e.trusted ||
             e.deletedAtMs != null ||
@@ -166,7 +173,7 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         if (e.status != "injected" && !((e.foodUnits ?: 0.0) > 0)) {
             return@any false
         }
-        if (e.occurredAtMs != latestCheckableMealMs) return@any false
+        if (e.occurredAtMs != latestCheckableMealMs && (e.occurredAtMs != latestMainMealMs || latestMainMealMs == null || latestCheckableMealMs == null || latestMainMealMs + input.twoHourMinutes * 60000L <= latestCheckableMealMs)) return@any false
         val dueMs = e.occurredAtMs + input.twoHourMinutes * 60000L
         /* Covered by the bedtime reading: never due again tonight. */
         if (twoHourMergedIntoBedtime(
@@ -327,7 +334,7 @@ fun smartGlucoseLabel(
         }
         .maxByOrNull { it.occurredAtMs } ?: return clockLabel
     val mins = (nowMs - meal.occurredAtMs) / 60000.0
-    return if (mins in 90.0..150.0) "دو ساعت بعد غذا" else clockLabel
+    return if (mins in 90.0..180.0) "دو ساعت بعد غذا" else clockLabel
 }
 
 /* ---------- «به‌زودی می‌خوابد» bedtime decision ---------- */

@@ -849,7 +849,7 @@ class AppController(
             syncWarningFa = syncWarn?.let(::stripMotherJargon),
             syncConflictFa = syncConflictFa,
             injectionWarningFa = summary.injectionWarningFa,
-            familyMessage = nextUnreadMessageFor(familyMessages, familyDeviceRole)?.let { msg ->
+            familyMessage = nextUnreadMessageFor(familyMessages, familyDeviceRole, syncConfig.deviceId)?.let { msg ->
                 FamilyMessageUi(
                     id = msg.id,
                     targetLabelFa = msg.targetRole.labelFa,
@@ -3852,6 +3852,25 @@ class AppController(
         }
     }
 
+    /** Delete one parked unsaved item and its local row. */
+    fun deleteFailed(id: String) {
+        if (busyGuard.get()) return
+        launchBusy {
+            val ok = runCatching { sync.deleteFailed(id) }.getOrDefault(false)
+            if (ok) runCatching { store.deleteLocalEntry(id) }
+            entries = store.allEntries().sortedByDescending { it.occurredAtMs }
+            val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
+            queuePending = counts.first; queueFailed = counts.second
+            cachedFailedItems = runCatching { sync.failedItems() }
+                .getOrDefault(emptyList())
+            update { it.copy(pairing = it.pairing.copy(
+                messageFa = if (ok) "ثبت ذخیره‌نشده حذف شد." else null,
+                errorFa = if (ok) null else "این ثبت حذف نشد.",
+            )) }
+            refreshAll()
+        }
+    }
+
     data class PullResult(
         val ok: Boolean,
         val recordCount: Int = 0,
@@ -4295,6 +4314,7 @@ class AppController(
             bodyFa = clean.take(ir.ckar.diabetesapp.domain.MAX_FAMILY_MESSAGE_LENGTH),
             createdAtMs = now(),
             senderLabelFa = "مدیر",
+            senderDeviceId = syncConfig.deviceId,
         )
         familyMessages = mergeFamilyMessages(listOf(msg), familyMessages)
         persistFamilyState()
@@ -4353,7 +4373,7 @@ class AppController(
     fun ackFamilyMessage(messageId: String) {
         val nowMs = now()
         val updated = familyMessages.map { m ->
-            if (m.id == messageId && !m.isReadBy(familyDeviceRole)) {
+            if (m.id == messageId && m.isForRole(familyDeviceRole) && m.senderDeviceId != syncConfig.deviceId && !m.isReadBy(familyDeviceRole)) {
                 m.markRead(familyDeviceRole, nowMs)
             } else m
         }
@@ -4562,24 +4582,11 @@ class AppController(
                 doctorConfirmed = false,
                 before = baseMap,
             )
-            // Queue explicit learning-state clear request for the server.
-            sync.enqueue(
-                "updateLearningState",
-                mapOf(
-                    "aiEnabled" to false,
-                    "aiConsentAt" to null,
-                    "aiPending" to null,
-                    "aiAnalysis" to null,
-                    "clearAnalysis" to true,
-                    "requestedAt" to isoOf(now()),
-                ),
-                localEntry = null,
-            )
             val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
             queuePending = counts.first; queueFailed = counts.second
             val paired = syncConfig.endpoint.isNotBlank() &&
                 secrets.readToken() is SecretRead.Present
-            var msg = "رضایت قطع شد، تحلیل روی گوشی پاک شد و درخواست پاک کردن برای سرور در صف قرار گرفت."
+            var msg = "رضایت قطع شد، تحلیل روی گوشی پاک شد و پاک کردن روی سرور بعد از وصل شدن انجام می‌شود."
             if (paired) {
                 when (val r = sync.callPinWrite(
                     "updateSettings",
@@ -4598,7 +4605,7 @@ class AppController(
                             msg = "رضایت قطع شد؛ تحلیل روی گوشی پاک شد و روی سرور هم ثبت شد."
                         }
                     }
-                    else -> Unit // Already queued via updateLearningState above.
+                    else -> Unit // Local clear already done.
                 }
             }
             update {

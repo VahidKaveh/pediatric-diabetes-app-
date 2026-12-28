@@ -80,6 +80,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             pair = c::pair,
             syncNow = c::syncNow,
             retryFailed = c::retryFailed,
+            deleteFailed = c::deleteFailed,
             disconnect = c::disconnect,
             requestAnalysis = c::requestAnalysis,
             setAiAnalysisEnabled = c::setAiAnalysisEnabled,

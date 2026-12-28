@@ -427,6 +427,7 @@ fun PairingScreen(
     onDisconnect: () -> Unit,
     onBack: () -> Unit,
     onRetryFailed: (String?) -> Unit = {},
+    onDeleteFailed: (String) -> Unit = {},
 ) {
     var address by remember(state.savedEndpoint) {
         mutableStateOf(state.savedEndpoint)
@@ -437,6 +438,7 @@ fun PairingScreen(
     var deviceName by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
     var pairingValidationFa by remember { mutableStateOf<String?>(null) }
     Page(
         bottomBar = {
@@ -517,6 +519,20 @@ fun PairingScreen(
                             enabled = !state.busy,
                             iconRes = R.drawable.ic_sync,
                         ) { onRetryFailed(item.id) }
+                        if (confirmDeleteId == item.id) {
+                            Text("این ثبت اشتباه حذف شود؟ روی سرور نیست.")
+                            BigButton("بله، حذف کن", danger = true) {
+                                confirmDeleteId = null; onDeleteFailed(item.id)
+                            }
+                            SecondaryButton("نه، نگه دار") {
+                                confirmDeleteId = null
+                            }
+                        } else {
+                            SecondaryButton(
+                                "حذف این ثبت اشتباه",
+                                enabled = !state.busy,
+                            ) { confirmDeleteId = item.id }
+                        }
                     }
                 }
             }

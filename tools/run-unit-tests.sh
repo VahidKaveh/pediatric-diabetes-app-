@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$HOME/workspace/tools/android-toolchain}"
 # Without the local toolchain, Gradle's own test task is the runner.
 if [ ! -x "$TOOLCHAIN_DIR/jdk/bin/java" ]; then exec ./gradlew --no-daemon :app:testDebugUnitTest; fi
-./build.sh :app:compileDebugUnitTestKotlin --console=plain
+bash build.sh :app:compileDebugUnitTestKotlin --console=plain
 C="$TOOLCHAIN_DIR/gradle-home/caches/modules-2/files-2.1"
 JUNIT="$(find "$C/junit" -name 'junit-4*.jar' | head -1)"
 HAMCREST="$(find "$C/org.hamcrest" -name 'hamcrest-core-*.jar' | head -1)"
@@ -44,5 +44,6 @@ CP="app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug
   ir.ckar.diabetesapp.domain.Test23NextStepTimingTest \
   ir.ckar.diabetesapp.domain.Test24NextStepMealCardTest \
   ir.ckar.diabetesapp.domain.Test25NextStepWordingTest \
-  ir.ckar.diabetesapp.domain.Test26SafetyFixesTest
+  ir.ckar.diabetesapp.domain.Test26SafetyFixesTest \
+  ir.ckar.diabetesapp.domain.Test27RemainingFixesTest
 "$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" ir.ckar.diabetesapp.domain.DomainGoldenTestsKt

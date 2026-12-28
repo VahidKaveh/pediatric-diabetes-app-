@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    delay(15_000L)
+                    delay(120_000L)
                     viewModel.controller.refreshFromServerQuietly()
                 }
             }

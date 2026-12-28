@@ -311,10 +311,7 @@ class Phase3Test {
         delay(80)
         assertFalse(c.state.value.analysis.aiEnabled)
         assertNull(c.state.value.analysis.resultFa)
-        val clearAction = sync.enqueued.lastOrNull { it.action == "updateLearningState" }
-        assertNotNull("Expected queued updateLearningState clear request", clearAction)
-        assertEquals(true, clearAction!!.args["clearAnalysis"])
-        assertEquals(false, clearAction.args["aiEnabled"])
+        assertTrue(sync.enqueued.none { it.action == "updateLearningState" })
     }
 
     @Test fun analysisScreenConfirmDialogCallsRevokeCallback() {

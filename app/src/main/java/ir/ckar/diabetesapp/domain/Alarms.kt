@@ -288,9 +288,13 @@ fun checkAlarms(
         val latestCheckableMs = entries.filter {
             isCheckableMeal(it) && it.occurredAtMs <= nowMs + 5 * 60000
         }.maxOfOrNull { it.occurredAtMs }
+        val latestMainMs = entries.filter {
+            isCheckableMeal(it) && it.meal != MealKey.SNACK &&
+                it.occurredAtMs <= nowMs + 5 * 60000
+        }.maxOfOrNull { it.occurredAtMs }
         for (e in entries) {
             if (!isCheckableMeal(e)) continue
-            if (e.occurredAtMs != latestCheckableMs) continue
+            if (e.occurredAtMs != latestCheckableMs && (e.occurredAtMs != latestMainMs || latestMainMs == null || latestCheckableMs == null || latestMainMs + twoHourMinutes * 60000L <= latestCheckableMs)) continue
             val dueMs = e.occurredAtMs + twoHourMinutes * 60000L
             if (dueMs < nowMs - 240 * 60000) continue
             if (checkedAfter(e.key, dueMs - 15 * 60000, e.occurredAtMs)) {
@@ -698,7 +702,7 @@ fun upcomingAlarms(
             }
             "bedtime" -> anchor != null &&
                 slot.atMs - anchor.occurredAtMs in
-                0..(if (anchor.label == "قبل خواب") 120 else 30) *
+                0..(if (anchor.label == "قبل خواب") 180 else 30) *
                 60000L
             "night" -> trusted.any { e ->
                 e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&

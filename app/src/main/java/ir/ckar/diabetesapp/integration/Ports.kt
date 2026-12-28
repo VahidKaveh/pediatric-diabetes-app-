@@ -30,6 +30,7 @@ interface LogStore {
     suspend fun allEntries(): List<StoredEntry>
     /** Insert or update by clientMutationId/localId; returns stored row. */
     suspend fun upsert(entry: StoredEntry): StoredEntry
+    suspend fun deleteLocalEntry(clientMutationId: String): Boolean = false
     suspend fun settings(): Pair<Map<String, Any?>?, String?> // json, updatedAt
     suspend fun saveSettings(
         settings: Map<String, Any?>, updatedAtIso: String?,
@@ -111,6 +112,7 @@ interface SyncPort {
     /** Retry one parked mutation (if [id] != null) or all parked mutations. */
     suspend fun retryFailed(id: String? = null): MutationQueue.FlushReport? =
         flush(includeFailed = true)
+    suspend fun deleteFailed(id: String): Boolean = false
 }
 
 data class FailedQueueItem(

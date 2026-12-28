@@ -175,6 +175,7 @@ class AppCallbacks(
     val pair: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     val syncNow: () -> Unit = {},
     val retryFailed: (String?) -> Unit = {},
+    val deleteFailed: (String) -> Unit = {},
     val disconnect: () -> Unit = {},
     val requestAnalysis: () -> Unit = {},
     val setAiAnalysisEnabled: (Boolean) -> Unit = {},
@@ -489,6 +490,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         Destination.PAIRING -> PairingScreen(
             state.pairing, callbacks.pair, callbacks.syncNow, callbacks.disconnect, callbacks.back,
             onRetryFailed = callbacks.retryFailed,
+            onDeleteFailed = callbacks.deleteFailed,
         )
         Destination.ANALYSIS -> AnalysisScreen(
             state = state.analysis,

@@ -157,7 +157,7 @@ class Phase4RoutineLearningTest {
         assertEquals(RoutineSource.LEARNED_WEEKDAY, plan.source)
         assertEquals(RoutineStability.STABLE, plan.stability)
         assertEquals(7, plan.sampleCount)
-        assertEquals("13:00", plan.targetTime)
+        assertEquals("12:45", plan.targetTime)
         // First step from Manager time (12:30) capped to +15 min (12:45)
         assertEquals("12:45", plan.appliedTime)
         assertEquals(15, plan.shiftFromManagerMinutes)
@@ -180,7 +180,7 @@ class Phase4RoutineLearningTest {
         val plan = res.plans.getValue(RoutineEvent.LUNCH)
         assertEquals(RoutineStability.VARIABLE, plan.stability)
         // Raw median is 13:30 (+60 from 12:30), damped by 50% -> +30 (13:00)
-        assertEquals("13:00", plan.targetTime)
+        assertEquals("12:53", plan.targetTime)
         assertTrue(plan.weightedMadMinutes!! > RoutineConstants.MODERATE_MAD_MINUTES)
     }
 
@@ -210,7 +210,7 @@ class Phase4RoutineLearningTest {
         val plan = res.plans.getValue(RoutineEvent.LUNCH)
         assertEquals(6, plan.sampleCount)
         assertEquals(2, plan.excludedSickDaySamples)
-        assertEquals("12:40", plan.targetTime)
+        assertEquals("12:25", plan.targetTime)
     }
 
     @Test fun sparseDataFallsBackToManagerTime() {

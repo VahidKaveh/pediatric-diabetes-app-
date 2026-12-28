@@ -160,6 +160,17 @@ class MutationQueue(
 
     fun all(): List<QueuedMutation> = store.all().sortedBy { it.seq }
 
+    /** Explicit manager delete of one parked item + dependents. */
+    fun deleteFailed(id: String): Boolean {
+        val item = store.byId(id) ?: return false
+        if (item.state != MutationState.FAILED) return false
+        store.all().filter {
+            it.args["entryClientMutationId"] == id
+        }.forEach { store.delete(it.clientMutationId) }
+        store.delete(id)
+        return true
+    }
+
     /**
      * Enqueue a write. If [args] already carries a clientMutationId it is
      * kept verbatim (migration / retry path); otherwise one is generated

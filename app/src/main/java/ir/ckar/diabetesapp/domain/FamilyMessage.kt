@@ -37,6 +37,7 @@ data class FamilyMessage(
     val createdAtMs: Long,
     val readBy: Map<String, Long> = emptyMap(),
     val senderLabelFa: String = "مدیر",
+    val senderDeviceId: String? = null,
 ) {
     fun isForRole(role: FamilyDeviceRole): Boolean =
         targetRole == FamilyDeviceRole.ALL || targetRole == role
@@ -71,6 +72,7 @@ fun familyMessageToMap(msg: FamilyMessage): Map<String, Any?> = mapOf(
     "createdAtMs" to msg.createdAtMs,
     "readBy" to msg.readBy,
     "senderLabelFa" to msg.senderLabelFa,
+    "senderDeviceId" to msg.senderDeviceId,
 )
 
 fun familyMessageFromMap(m: Map<String, Any?>?): FamilyMessage? {
@@ -95,6 +97,7 @@ fun familyMessageFromMap(m: Map<String, Any?>?): FamilyMessage? {
         createdAtMs = createdAt,
         readBy = readBy,
         senderLabelFa = sender,
+        senderDeviceId = m["senderDeviceId"] as? String,
     )
 }
 
@@ -129,6 +132,10 @@ fun mergeFamilyMessages(
 fun nextUnreadMessageFor(
     messages: List<FamilyMessage>,
     deviceRole: FamilyDeviceRole,
+    deviceId: String? = null,
 ): FamilyMessage? = messages
     .sortedByDescending { it.createdAtMs }
-    .firstOrNull { it.isForRole(deviceRole) && !it.isReadBy(deviceRole) }
+    .firstOrNull {
+        it.isForRole(deviceRole) && !it.isReadBy(deviceRole) &&
+            (deviceId == null || it.senderDeviceId != deviceId)
+    }

@@ -68,6 +68,14 @@ class RoomLogStore(private val db: AppDatabase) : LogStore {
             }
         }
 
+    override suspend fun deleteLocalEntry(clientMutationId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val row = db.entries().byClientMutationId(clientMutationId)
+                ?: return@withContext false
+            if (row.serverId != null) return@withContext false
+            db.entries().deleteByLocalId(row.localId); true
+        }
+
     override suspend fun settings(): Pair<Map<String, Any?>?, String?> =
         withContext(Dispatchers.IO) {
             val row = db.settings().get()
@@ -336,6 +344,8 @@ class RepositorySyncPort(
         }
     override suspend fun retryFailed(id: String?): MutationQueue.FlushReport? =
         repo.flushQueue(includeFailed = true, onlyFailedId = id)
+    override suspend fun deleteFailed(id: String): Boolean =
+        withContext(Dispatchers.IO) { repo.queue.deleteFailed(id) }
 }
 
 class AndroidPlatform(

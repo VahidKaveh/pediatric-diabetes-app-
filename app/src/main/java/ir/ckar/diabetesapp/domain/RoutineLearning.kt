@@ -274,9 +274,15 @@ private fun estimateBucket(
         abs(circularDiffMinutes(medMin, s.minutes)).toDouble() to s.weight
     }
     val mad = weightedMedian(absDevs) ?: 0.0
+    val meanDev = if (totalWeight > 0) {
+        absDevs.sumOf { it.first * it.second } / totalWeight
+    } else 0.0
+    val spread = maxOf(mad, meanDev / 2.0)
     val stability = when {
-        mad <= RoutineConstants.STABLE_MAD_MINUTES -> RoutineStability.STABLE
-        mad <= RoutineConstants.MODERATE_MAD_MINUTES -> RoutineStability.MODERATE
+        spread <= RoutineConstants.STABLE_MAD_MINUTES ->
+            RoutineStability.STABLE
+        spread <= RoutineConstants.MODERATE_MAD_MINUTES ->
+            RoutineStability.MODERATE
         else -> RoutineStability.VARIABLE
     }
     return RoutineBucketEstimate(
@@ -313,8 +319,7 @@ private fun eventOfEntry(
             val m = tehranMinutesOfDay(e.occurredAtMs)
             when (e.label.trim()) {
                 "ناشتا / قبل صبحانه", "ناشتا" -> RoutineEvent.FASTING
-                "قبل ناهار" -> RoutineEvent.LUNCH
-                "قبل شام" -> RoutineEvent.DINNER
+                "قبل ناهار", "قبل شام" -> null
                 "قبل خواب" -> RoutineEvent.BEDTIME
                 "۳ بامداد", "چک شب" -> RoutineEvent.NIGHT
                 else -> {
@@ -327,7 +332,7 @@ private fun eventOfEntry(
                     candidates.minByOrNull { ev ->
                         abs(circularDiffMinutes(managerMinutesByEvent[ev] ?: 0, m))
                     }?.takeIf { ev ->
-                        abs(circularDiffMinutes(managerMinutesByEvent[ev] ?: 0, m)) <= 90
+                        abs(circularDiffMinutes(managerMinutesByEvent[ev] ?: 0, m)) <= 30
                     }
                 }
             }
@@ -344,10 +349,10 @@ private fun managerMinutesMap(
 ): Map<RoutineEvent, Int> = mapOf(
     RoutineEvent.FASTING to (timeToMinutes(alarms.fasting.time) ?: 9 * 60),
     RoutineEvent.BREAKFAST to ((timeToMinutes(alarms.fasting.time) ?: 9 * 60) + 30) % 1440,
-    RoutineEvent.LUNCH to (timeToMinutes(alarms.beforeLunch.time) ?: 12 * 60 + 30),
-    RoutineEvent.DINNER to (timeToMinutes(alarms.beforeDinner.time) ?: 19 * 60),
+    RoutineEvent.LUNCH to (timeToMinutes(alarms.beforeLunch.time) ?: 12 * 60 + 45),
+    RoutineEvent.DINNER to (timeToMinutes(alarms.beforeDinner.time) ?: 20 * 60),
     RoutineEvent.BASAL to (timeToMinutes(basalTime) ?: 11 * 60),
-    RoutineEvent.BEDTIME to (timeToMinutes(bedtimeTime) ?: 22 * 60),
+    RoutineEvent.BEDTIME to (timeToMinutes(bedtimeTime) ?: 23 * 60 + 30),
     RoutineEvent.NIGHT to (timeToMinutes(nightTime) ?: 3 * 60),
 )
 
@@ -476,7 +481,11 @@ fun computeRoutineSchedule(
         }
 
         val targetMin = if (chosenEst?.medianMinutes != null) {
-            val rawOffset = circularDiffMinutes(baseMin, chosenEst.medianMinutes)
+            val learnedMin = if (ev == RoutineEvent.LUNCH ||
+                ev == RoutineEvent.DINNER) {
+                normalizeMinutesOfDay(chosenEst.medianMinutes - 15)
+            } else chosenEst.medianMinutes
+            val rawOffset = circularDiffMinutes(baseMin, learnedMin)
             val dampedOffset = if (chosenEst.stability == RoutineStability.VARIABLE) {
                 (rawOffset * RoutineConstants.VARIABLE_DAMPING).roundToInt()
             } else rawOffset
