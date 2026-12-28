@@ -47,6 +47,15 @@ object AlarmNotifications {
     const val REMOTE_INPUT_GLUCOSE = "glucose_value"
 
     fun post(context: Context, alarm: ScheduledAlarm, errorFa: String? = null) {
+        /* test28: a follow-up past its horizon is stale; never
+           (re)post it as if current. */
+        if (alarm.kind != "test" && errorFa == null &&
+            System.currentTimeMillis() > alarm.dueAtMs +
+            alarmFollowUpHorizonMinutes(alarm.kind) * 60_000L
+        ) {
+            AlarmScheduler.dismissNotification(context, alarm.id)
+            return
+        }
         NotificationChannels.ensure(context)
         val channel = NotificationChannels.channelForKind(
             alarm.kind, alarm.sound, alarm.vibrate)
@@ -57,20 +66,12 @@ object AlarmNotifications {
                 "یادآوری دوباره: " + alarm.titleFa
             else -> alarm.titleFa
         }
-        val body = buildString {
-            append(errorFa ?: alarm.bodyFa)
-            if (followUp && errorFa == null &&
-                !alarm.bodyFa.contains("یادآوری قطع")
-            ) {
-                if (isNotEmpty()) append(' ')
-                append("ثبت کن تا یادآوری قطع شود.")
-            }
-        }
+        val body = errorFa ?: alarm.bodyFa
 
         val openPending = openPendingIntent(context, alarm)
         val publicVersion = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("یادآوری قند")
+            .setContentTitle("یادآوری محمد")
             .setContentText("برنامه را باز کن.")
             .build()
 
@@ -156,7 +157,7 @@ object AlarmNotifications {
         )
         val publicVersion = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("یادآوری قند")
+            .setContentTitle("یادآوری محمد")
             .setContentText("برنامه را باز کن.")
             .build()
         val builder = NotificationCompat.Builder(context, channel)

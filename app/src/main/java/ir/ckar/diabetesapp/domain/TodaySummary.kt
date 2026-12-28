@@ -68,20 +68,23 @@ fun todaySummary(entries: List<LogEntry>, nowMs: Long): TodaySummary {
             it.occurredAtMs <= nowMs + 5 * 60000 &&
             it.occurredAtMs >= nowMs - 24 * 3600000
     }.sortedBy { it.occurredAtMs }
+    /* test28: only the LATEST pair, and only while that insulin
+       is still active. An afternoon pair must not warn all night
+       after later entries (witnessed 22:13). */
     var warning: String? = null
-    for (i in 1 until rolling.size) {
-        val prev = rolling[i - 1]
-        val cur = rolling[i]
-        if (tehranDayKey(cur.occurredAtMs) != today) continue
+    if (rolling.size >= 2) {
+        val prev = rolling[rolling.size - 2]
+        val cur = rolling.last()
         val gap = (cur.occurredAtMs - prev.occurredAtMs) / 60000
         val orderedCorrection = cur.isPostMealCorrection &&
             !prev.isPostMealCorrection && gap in 90..150
-        if (gap in 0 until 120 && !orderedCorrection) {
+        if (gap in 0 until 120 && !orderedCorrection &&
+            nowMs - cur.occurredAtMs in 0..180 * 60000L
+        ) {
             warning = "دو نوورپید با فاصله ${faNum(gap.toDouble())} دقیقه زده شده " +
                 "(ساعت ${tehranTimeFa(prev.occurredAtMs)} و " +
                 "${tehranTimeFa(cur.occurredAtMs)}). انسولین قبلی هنوز اثر دارد؛ " +
                 "برای تزریق بعدی اول با برنامه حساب کن."
-            break
         }
     }
     if (warning == null && rows.any {

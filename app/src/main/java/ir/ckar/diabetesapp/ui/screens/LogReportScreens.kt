@@ -36,9 +36,11 @@ fun LogScreen(
     showDeleted: Boolean,
     onToggleDeleted: (Boolean) -> Unit,
     onEdit: (String) -> Unit,
+    onDelete: (String) -> Unit = {},
     onLoadMore: () -> Unit,
     hasMore: Boolean,
 ) {
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
     Page {
         ScreenTitle("دفتر ثبت")
         if (entries.isEmpty()) {
@@ -54,8 +56,27 @@ fun LogScreen(
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (entry.editable) {
-                        OutlinedButton(onClick = { onEdit(entry.id) }, modifier = Modifier.heightIn(min = 52.dp)) {
-                            Text("اصلاح این ثبت")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onEdit(entry.id) }, modifier = Modifier.heightIn(min = 52.dp)) {
+                                Text("اصلاح این ثبت")
+                            }
+                            OutlinedButton(onClick = { confirmDeleteId = entry.id }, modifier = Modifier.heightIn(min = 52.dp)) {
+                                Text("حذف این ثبت اشتباه")
+                            }
+                        }
+                        if (confirmDeleteId == entry.id) {
+                            Text("این ثبت اشتباه حذف شود؟")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    confirmDeleteId = null
+                                    onDelete(entry.id)
+                                }, modifier = Modifier.heightIn(min = 52.dp)) {
+                                    Text("بله، حذف کن")
+                                }
+                                OutlinedButton(onClick = { confirmDeleteId = null }, modifier = Modifier.heightIn(min = 52.dp)) {
+                                    Text("نه")
+                                }
+                            }
                         }
                     }
                 }

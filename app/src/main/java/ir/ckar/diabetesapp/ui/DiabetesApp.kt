@@ -158,6 +158,7 @@ class AppCallbacks(
     val hypoDoneHome: () -> Unit = {},
     val toggleDeleted: (Boolean) -> Unit = {},
     val editEntry: (String) -> Unit = {},
+    val deleteEntry: (String) -> Unit = {},
     val loadMoreLog: () -> Unit = {},
     val reportRange: (String) -> Unit = {},
     val sharePdf: () -> Unit = {},
@@ -444,7 +445,8 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         )
         Destination.LOG -> LogScreen(
             state.logEntries, state.logShowDeleted, callbacks.toggleDeleted,
-            callbacks.editEntry, callbacks.loadMoreLog, state.logHasMore,
+            callbacks.editEntry, callbacks.deleteEntry,
+            callbacks.loadMoreLog, state.logHasMore,
         )
         Destination.LOG_EDIT -> LogEditScreen(
             state.logEditTitleFa, state.logEditCurrentFa, state.logEditErrorFa,

@@ -346,6 +346,10 @@ class RepositorySyncPort(
         repo.flushQueue(includeFailed = true, onlyFailedId = id)
     override suspend fun deleteFailed(id: String): Boolean =
         withContext(Dispatchers.IO) { repo.queue.deleteFailed(id) }
+    override suspend fun deleteQueuedOrFailed(id: String): Boolean =
+        withContext(Dispatchers.IO) {
+            repo.queue.deleteQueuedOrFailed(id)
+        }
 }
 
 class AndroidPlatform(

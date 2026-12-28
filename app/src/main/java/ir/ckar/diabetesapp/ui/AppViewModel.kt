@@ -63,6 +63,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             hypoDoneHome = c::hypoDoneHome,
             toggleDeleted = c::toggleDeleted,
             editEntry = c::editEntry,
+            deleteEntry = c::deleteEntryFromLog,
             loadMoreLog = c::loadMoreLog,
             reportRange = c::reportRange,
             sharePdf = c::sharePdf,

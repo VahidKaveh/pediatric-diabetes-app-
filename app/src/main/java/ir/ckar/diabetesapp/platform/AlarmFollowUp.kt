@@ -194,6 +194,27 @@ fun staleAlarmNotificationTags(
     tag != "test-alarm" && tag !in wantedIds
 }
 
+/**
+ * test28: notifications posted by older builds used a hash id and
+ * NO tag, so the tag sweep never saw them and they sat in the
+ * shade for hours (14:35 / 17:39 still visible at 22:19). Any
+ * active notification on an alarm channel that is not a wanted
+ * occurrence is stale, whatever id/tag shape it has.
+ */
+fun isStaleAlarmNotification(
+    id: Int, tag: String?, channelId: String?,
+    wantedIds: Set<String>, notificationId: Int,
+): Boolean {
+    if (tag == "test-alarm") return false
+    if (id == notificationId && tag != null && tag in wantedIds) {
+        return false
+    }
+    val alarmChannel = channelId?.startsWith("alarms") == true ||
+        channelId?.startsWith("hypo") == true ||
+        channelId?.contains("alarm") == true
+    return alarmChannel || id == notificationId
+}
+
 /** One-shot advice notifications older than this are stale. */
 const val ADVICE_NOTIFICATION_MAX_AGE_MS = 90 * 60_000L
 

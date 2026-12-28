@@ -576,7 +576,7 @@ class AppController(
             entries = logs,
             alarms = settings.alarms,
             basalTime = settings.dose.basalTime,
-            bedtimeTime = settings.dose.bedtimeTime,
+            bedtimeTime = settings.alarms.bedtime.time,
             nightTime = settings.nightCheckTime,
             routineSettings = effectiveRoutineSettings,
         )
@@ -615,7 +615,10 @@ class AppController(
         val decision = decideNextStep(NextStepInput(
             nowMs = nowMs, entries = logs,
             basalTime = settings.dose.basalTime,
-            bedtimeTime = settings.dose.bedtimeTime,
+            /* test28: one bedtime everywhere (alarm slot / learned),
+               never the stale dose default 22:00. */
+            bedtimeTime = learnedTimes["bedtime"]
+                ?: settings.alarms.bedtime.time,
             twoHourMinutes = settings.twoHourMinutes,
             nightCheckEnabled = settings.nightCheckEnabled,
             nightCheckTime = settings.nightCheckTime,
@@ -1038,7 +1041,7 @@ class AppController(
                     beforeDinnerEnabled = settings.alarms.beforeDinner.enabled,
                     beforeDinnerTime = settings.alarms.beforeDinner.time,
                     bedtimeEnabled = settings.alarms.bedtime.enabled,
-                    bedtimeTime = settings.dose.bedtimeTime,
+                    bedtimeTime = settings.alarms.bedtime.time,
                     nightEnabled = settings.nightCheckEnabled,
                     nightTime = settings.nightCheckTime,
                     basalEnabled = settings.alarms.basalEnabled,
@@ -1355,9 +1358,7 @@ class AppController(
                     if (e.deletedAtIso != null) "حذف‌شده" else null,
                     if (e.history.isNotEmpty()) "اصلاح شده" else null,
                     when (e.syncState) {
-                        "QUEUED" -> "در صف ارسال"
-                        "FAILED" -> "ذخیره‌نشده روی سرور"
-                        "LOCAL_ONLY" -> "فقط روی گوشی"
+                        "FAILED" -> "ثبت روی گوشی است؛ مدیر بررسی کند"
                         else -> null
                     },
                     if (e.status == "pending") "تأیید نشده" else null,
@@ -1592,7 +1593,7 @@ class AppController(
                 meal = mealKeyOf(mealKind),
                 entries = logEntries(),
                 settings = settings.dose,
-                bedtimeTime = settings.dose.bedtimeTime,
+                bedtimeTime = settings.alarms.bedtime.time,
             )?.let { g ->
                 MealGuidanceUi(
                     titleFa = g.titleFa,
@@ -3102,6 +3103,64 @@ class AppController(
         update { it.copy(logShowDeleted = show) }; refreshAll()
     }
     fun loadMoreLog() { logLimit += 50; refreshAll() }
+
+    /**
+     * test28: delete a wrong entry FROM THE LOG, local or synced.
+     * Local/failed rows are removed with their queue item; a synced
+     * row becomes a tombstone locally and a deleteEntry mutation
+     * carries the deletion to the server and every other phone.
+     */
+    fun deleteEntryFromLog(id: String) {
+        if (busyGuard.get()) return
+        val e = entries.firstOrNull {
+            (it.clientMutationId ?: "local-${it.localId}") == id
+        } ?: return
+        launchBusy {
+            if (e.serverId == null) {
+                val mutationId = e.clientMutationId
+                if (mutationId != null) {
+                    runCatching { sync.deleteQueuedOrFailed(mutationId) }
+                    runCatching { store.deleteLocalEntry(mutationId) }
+                } else {
+                    runCatching {
+                        store.deleteLocalEntry("local-${e.localId}")
+                    }
+                }
+                entries = store.allEntries()
+                    .sortedByDescending { it.occurredAtMs }
+                val counts = runCatching { sync.queueCounts() }
+                    .getOrDefault(0 to 0)
+                queuePending = counts.first; queueFailed = counts.second
+                cachedFailedItems = runCatching { sync.failedItems() }
+                    .getOrDefault(emptyList())
+                update { it.copy(noticeFa = "ثبت اشتباه حذف شد.") }
+                refreshAll()
+            } else {
+                val tombstone = e.copy(
+                    deletedAtIso = isoOf(now()),
+                    history = e.history + mapOf(
+                        "at" to isoOf(now()),
+                        "reason" to "حذف ثبت اشتباه از دفتر",
+                    ),
+                )
+                saveEntryAndQueue(
+                    tombstone,
+                    action = "deleteEntry",
+                    args = linkedMapOf(
+                        "id" to e.serverId,
+                        "entryClientMutationId" to e.clientMutationId,
+                        "reason" to "حذف ثبت اشتباه از دفتر",
+                        "actor" to "خانواده",
+                    ),
+                )
+                update {
+                    it.copy(noticeFa =
+                        "ثبت اشتباه حذف شد و حذفش به سرور می‌رسد.")
+                }
+                refreshAll()
+            }
+        }
+    }
     private var editingEntryId: String? = null
     fun editEntry(id: String) {
         val e = entries.firstOrNull {

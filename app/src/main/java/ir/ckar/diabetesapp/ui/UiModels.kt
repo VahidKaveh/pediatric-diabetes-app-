@@ -328,7 +328,7 @@ data class AlarmTimesUiState(
     val beforeDinnerEnabled: Boolean = true,
     val beforeDinnerTime: String = "19:00",
     val bedtimeEnabled: Boolean = true,
-    val bedtimeTime: String = "22:00",
+    val bedtimeTime: String = "23:30",
     val nightEnabled: Boolean = true,
     val nightTime: String = "03:00",
     val basalEnabled: Boolean = true,

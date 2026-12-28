@@ -168,14 +168,12 @@ object AlarmScheduler {
             NotificationManager::class.java) ?: return
         val active = runCatching { manager.activeNotifications }
             .getOrNull() ?: return
-        val staleTags = staleAlarmNotificationTags(
-            active.filter { it.id == NOTIFICATION_ID }.map { it.tag },
-            wantedIds,
-        ).toSet()
         for (n in active) {
             when {
-                n.id == NOTIFICATION_ID && n.tag in staleTags ->
-                    manager.cancel(n.tag, n.id)
+                isStaleAlarmNotification(
+                    n.id, n.tag, n.notification.channelId,
+                    wantedIds, NOTIFICATION_ID,
+                ) -> manager.cancel(n.tag, n.id)
                 n.id == 1002 &&
                     isStaleAdviceNotification(n.postTime, nowMs) ->
                     manager.cancel(n.tag, n.id)

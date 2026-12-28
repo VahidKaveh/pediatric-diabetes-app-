@@ -113,6 +113,7 @@ interface SyncPort {
     suspend fun retryFailed(id: String? = null): MutationQueue.FlushReport? =
         flush(includeFailed = true)
     suspend fun deleteFailed(id: String): Boolean = false
+    suspend fun deleteQueuedOrFailed(id: String): Boolean = false
 }
 
 data class FailedQueueItem(

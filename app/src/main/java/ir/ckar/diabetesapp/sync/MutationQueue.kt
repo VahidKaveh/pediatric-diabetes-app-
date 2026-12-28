@@ -171,6 +171,17 @@ class MutationQueue(
         return true
     }
 
+    /** test28: delete a wrong entry still queued (pending or
+        failed) so it can never sync later and resurrect. */
+    fun deleteQueuedOrFailed(id: String): Boolean {
+        val item = store.byId(id) ?: return false
+        store.all().filter {
+            it.args["entryClientMutationId"] == id
+        }.forEach { store.delete(it.clientMutationId) }
+        store.delete(id)
+        return true
+    }
+
     /**
      * Enqueue a write. If [args] already carries a clientMutationId it is
      * kept verbatim (migration / retry path); otherwise one is generated
