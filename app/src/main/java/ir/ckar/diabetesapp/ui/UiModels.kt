@@ -58,7 +58,7 @@ data class HomeUiState(
     val titrationFa: String? = null,
     val titrationSummaryFa: String? = null,
     val titrationNeedsManager: Boolean = false,
-    val titrationTitleFa: String = "قانون پلکانی پزشک",
+    val titrationTitleFa: String = "بررسی مقدار انسولین",
     val basalReturnFa: String? = null,
     /** Persistent sync state (J1): never a one-shot snackbar. */
     val syncWarningFa: String? = null,
@@ -140,8 +140,16 @@ sealed interface DoseDecisionUi {
         val summaryFa: String? = null,
         /* Correction card: offer merging into the next food. */
         val canMergeWithFood: Boolean = false,
+        /* Plain suggestion from local learning; never auto-applied. */
+        val learningNoteFa: String? = null,
     ) : DoseDecisionUi
-    data class NoInject(val reasonFa: String, val warningsFa: List<String> = emptyList(), val duplicateWarning: Boolean = false, val summaryFa: String? = null) : DoseDecisionUi
+    data class NoInject(
+        val reasonFa: String,
+        val warningsFa: List<String> = emptyList(),
+        val duplicateWarning: Boolean = false,
+        val summaryFa: String? = null,
+        val learningNoteFa: String? = null,
+    ) : DoseDecisionUi
     data class Ask(val reasonFa: String, val askWhoFa: String, val summaryFa: String? = null) : DoseDecisionUi
     data class RecheckGlucose(val reasonFa: String, val summaryFa: String? = null) : DoseDecisionUi
 }
@@ -225,6 +233,16 @@ data class AnalysisUiState(
     val statusFa: String = "هنوز تحلیلی درخواست نشده است.",
     val resultFa: String? = null,
     val busy: Boolean = false,
+    val aiEnabled: Boolean = false,
+    val aiConsentAtFa: String? = null,
+    val aiPending: Boolean = false,
+    val messageFa: String? = null,
+    val errorFa: String? = null,
+)
+
+data class EducationUiState(
+    val readIds: Set<String> = emptySet(),
+    val highlightedLessonId: String? = null,
 )
 
 data class EmergencyUiState(

@@ -42,6 +42,7 @@ interface LogStore {
     suspend fun favorites(): List<String>
     suspend fun usualMeals(): List<Map<String, Any?>>
     suspend fun educationRead(): List<String>
+    suspend fun markEducationRead(cardId: String) {}
     suspend fun importBackupRows(
         entries: List<StoredEntry>,
         customFoods: List<Map<String, Any?>>,

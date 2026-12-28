@@ -41,6 +41,7 @@ fun GlucoseScreen(
     state: GlucoseUiState,
     onSave: (glucoseText: String, symptomsFa: List<String>, ketoneText: String?) -> Unit,
     onBack: () -> Unit,
+    onOpenLesson: (String) -> Unit = {},
 ) {
     var glucose by remember { mutableStateOf("") }
     var ketone by remember { mutableStateOf<String?>(null) }
@@ -96,13 +97,16 @@ fun GlucoseScreen(
 
         if (state.showKetone) {
             InfoCard(
-                "اگر کتون را چک کردی، همان نتیجه روی نوار را انتخاب کن؛ عدد ننویس. " +
+                "اگر کتون را چک کردی، نتیجه روی نوار را انتخاب کن. " +
                     ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_DETAIL_FA,
                 Tone.WARN, titleFa = "کتون — نوار داری؟",
-                summaryFa = "نوار داری؟ اگر چک کردی نتیجه روی نوار را انتخاب کن.",
+                summaryFa = "اگر کتون را چک کردی، نتیجه روی نوار را بزن.",
                 alwaysExpanded = true,
             )
             SecondaryButton("نوار ندارم") { noStrip = true }
+            SecondaryButton("آموزش قند بالا و کتون", iconRes = R.drawable.ic_book) {
+                onOpenLesson("ketone-sick")
+            }
             if (noStrip) {
                 InfoCard(
                     ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_DETAIL_FA,

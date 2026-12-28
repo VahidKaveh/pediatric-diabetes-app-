@@ -53,25 +53,25 @@ object AlarmNotifications {
         val followUp = alarm.kind != "test"
         val title = when {
             errorFa != null -> alarm.titleFa
-            alarm.attempt > 1 && !alarm.titleFa.startsWith("پیگیری:") ->
-                "پیگیری: " + alarm.titleFa
+            alarm.attempt > 1 && !alarm.titleFa.startsWith("یادآوری دوباره:") ->
+                "یادآوری دوباره: " + alarm.titleFa
             else -> alarm.titleFa
         }
         val body = buildString {
             append(errorFa ?: alarm.bodyFa)
             if (followUp && errorFa == null &&
-                !alarm.bodyFa.contains("دوباره یادآوری")
+                !alarm.bodyFa.contains("یادآوری قطع")
             ) {
                 if (isNotEmpty()) append(' ')
-                append("تا وقتی ثبت نکنی، دوباره یادآوری می‌شود.")
+                append("ثبت کن تا یادآوری قطع شود.")
             }
         }
 
         val openPending = openPendingIntent(context, alarm)
         val publicVersion = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("یادآوری CKAR")
-            .setContentText("برای دیدن، برنامه را باز کن.")
+            .setContentTitle("یادآوری قند")
+            .setContentText("برنامه را باز کن.")
             .build()
 
         val builder = NotificationCompat.Builder(context, channel)
@@ -146,8 +146,8 @@ object AlarmNotifications {
         )
         val publicVersion = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("یادآوری CKAR")
-            .setContentText("برای دیدن، برنامه را باز کن.")
+            .setContentTitle("یادآوری قند")
+            .setContentText("برنامه را باز کن.")
             .build()
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
@@ -162,7 +162,7 @@ object AlarmNotifications {
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)
         val openAction = NotificationCompat.Action.Builder(
-            android.R.drawable.ic_menu_view, "باز کردن برنامه",
+            android.R.drawable.ic_menu_view, "باز کن",
             openPending,
         ).build()
         builder.addAction(openAction)
@@ -254,7 +254,7 @@ object AlarmNotifications {
         ) { putExtra(EXTRA_HYPO, hypo) }
         return NotificationCompat.Action.Builder(
             android.R.drawable.ic_input_add,
-            if (hypo) "ثبت قند افت" else "ثبت قند",
+            "ثبت قند",
             pending,
         ).addRemoteInput(remoteInput)
             .setAllowGeneratedReplies(false)
@@ -317,7 +317,7 @@ object AlarmNotifications {
             ).build()
         }
         out += NotificationCompat.Action.Builder(
-            android.R.drawable.ic_menu_view, "باز کردن برنامه",
+            android.R.drawable.ic_menu_view, "باز کن",
             openPending,
         ).build()
         return out

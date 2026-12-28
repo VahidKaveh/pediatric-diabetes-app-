@@ -455,6 +455,13 @@ fun DoseResultScreen(
                 InfoCard(decision.reasonFa, Tone.ACCENT,
                     titleFa = "${decision.unitsFa} واحد بزن",
                     summaryFa = decision.summaryFa)
+                decision.learningNoteFa?.let { note ->
+                    InfoCard(
+                        note, Tone.PLAIN,
+                        titleFa = "پیشنهاد برای مشورت با پزشک",
+                        alwaysExpanded = true,
+                    )
+                }
                 if (decision.canMergeWithFood) {
                     SecondaryButton(
                         "غذا می‌خواهد بخورد",
@@ -472,6 +479,13 @@ fun DoseResultScreen(
             is DoseDecisionUi.NoInject -> {
                 InfoCard(decision.reasonFa, Tone.GOOD, titleFa = "نزن، لازم نیست",
                     summaryFa = decision.summaryFa)
+                decision.learningNoteFa?.let { note ->
+                    InfoCard(
+                        note, Tone.PLAIN,
+                        titleFa = "پیشنهاد برای مشورت با پزشک",
+                        alwaysExpanded = true,
+                    )
+                }
                 decision.warningsFa.forEach {
                     InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
                 }

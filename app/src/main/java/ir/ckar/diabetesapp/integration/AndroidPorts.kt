@@ -149,6 +149,11 @@ class RoomLogStore(private val db: AppDatabase) : LogStore {
     override suspend fun educationRead(): List<String> =
         withContext(Dispatchers.IO) { db.foods().educationRead() }
 
+    override suspend fun markEducationRead(cardId: String) =
+        withContext(Dispatchers.IO) {
+            db.foods().markEducation(EducationReadEntity(cardId))
+        }
+
     override suspend fun importBackupRows(
         entries: List<StoredEntry>,
         customFoods: List<Map<String, Any?>>,

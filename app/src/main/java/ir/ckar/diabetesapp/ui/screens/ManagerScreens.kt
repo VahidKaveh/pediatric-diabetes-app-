@@ -6,23 +6,34 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ir.ckar.diabetesapp.R
+import ir.ckar.diabetesapp.domain.faNum
 import ir.ckar.diabetesapp.ui.AnalysisUiState
 import ir.ckar.diabetesapp.ui.Destination
 import ir.ckar.diabetesapp.ui.DoctorOrderUiState
+import ir.ckar.diabetesapp.ui.EducationUiState
 import ir.ckar.diabetesapp.ui.EmergencyUiState
 import ir.ckar.diabetesapp.ui.ManagerUiState
 import ir.ckar.diabetesapp.ui.PairingUiState
@@ -46,7 +57,7 @@ fun MoreScreen(onNavigate: (Destination) -> Unit) {
         ScreenTitle("بیشتر")
         BigButton("آموزش ساده", iconRes = R.drawable.ic_book) { onNavigate(Destination.EDUCATION) }
         SecondaryButton("گزارش پزشک", iconRes = R.drawable.ic_report) { onNavigate(Destination.REPORT) }
-        SecondaryButton("تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
+        SecondaryButton("یادگیری و تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
         SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY) }
         SecondaryButton("ویجت و ساعت هوشمند", iconRes = R.drawable.ic_info) { onNavigate(Destination.WIDGET_GUIDE) }
         SecondaryButton("تنظیمات مدیر", iconRes = R.drawable.ic_settings) { onNavigate(Destination.MANAGER_PIN) }
@@ -74,18 +85,94 @@ fun EmergencyScreen(state: EmergencyUiState, onCall: (String) -> Unit, onBack: (
     }
 }
 
-/** Simple education, most important first. Short cards only. */
+/** Simple education, most important first. Short cards with «خواندم» tracking. */
 @Composable
-fun EducationScreen(onBack: () -> Unit) {
+fun EducationScreen(
+    onBack: () -> Unit,
+    state: EducationUiState = EducationUiState(),
+    onMarkRead: (String) -> Unit = {},
+) {
+    val allLessons = ir.ckar.diabetesapp.domain.EDUCATION_LESSONS_FA
+    val lessons = remember(state.highlightedLessonId) {
+        val hi = state.highlightedLessonId
+        if (hi == null) allLessons
+        else allLessons.sortedBy { if (it.id == hi) 0 else 1 }
+    }
+    val readCount = allLessons.count { it.id in state.readIds }
     Page(
         bottomBar = {
             SecondaryButton("برگرد", iconRes = R.drawable.ic_back) { onBack() }
         },
     ) {
-        ScreenTitle("آموزش ساده", "مهم‌ترین‌ها اول آمده‌اند. هر کارت کوتاه است.")
-        ir.ckar.diabetesapp.domain.EDUCATION_LESSONS_FA.forEach { lesson ->
-            InfoCard(lesson.bodyFa, Tone.PLAIN, titleFa = lesson.titleFa,
-                alwaysExpanded = true)
+        ScreenTitle(
+            "آموزش ساده",
+            "${faNum(readCount)} از ${faNum(allLessons.size)} درس خوانده شده",
+        )
+        lessons.forEach { lesson ->
+            val isRead = lesson.id in state.readIds
+            val isHighlighted = lesson.id == state.highlightedLessonId
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = when {
+                        isHighlighted -> MaterialTheme.colorScheme.primaryContainer
+                        isRead -> MaterialTheme.colorScheme.secondaryContainer
+                        else -> MaterialTheme.colorScheme.surface
+                    },
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            lesson.titleFa,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isRead) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_check_circle),
+                                    contentDescription = "خوانده شد",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    "خوانده شد",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                    if (lesson.keyActionFa.isNotBlank()) {
+                        Text(
+                            lesson.keyActionFa,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(
+                        lesson.bodyFa,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (!isRead) {
+                        SecondaryButton(
+                            "خواندم",
+                            iconRes = R.drawable.ic_check_circle,
+                            modifier = Modifier.fillMaxWidth().testTag("lesson_read_${lesson.id}"),
+                        ) { onMarkRead(lesson.id) }
+                    }
+                }
+            }
         }
     }
 }
@@ -181,6 +268,7 @@ fun ManagerMenuScreen(onNavigate: (Destination) -> Unit, onLock: () -> Unit) {
         SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY_EDIT) }
         SecondaryButton("زمان‌های آلارم و خواب", iconRes = R.drawable.ic_clock) { onNavigate(Destination.ALARM_TIMES) }
         SecondaryButton("آلارم‌ها و اجازه‌ها", iconRes = R.drawable.ic_alarm) { onNavigate(Destination.ALARMS_PERMISSIONS) }
+        SecondaryButton("یادگیری و تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
         SecondaryButton("جفت‌سازی و همگام‌سازی", iconRes = R.drawable.ic_sync) { onNavigate(Destination.PAIRING) }
         SecondaryButton("پشتیبان و بازیابی", iconRes = R.drawable.ic_backup) { onNavigate(Destination.BACKUP) }
         SecondaryButton("قفل کن", iconRes = R.drawable.ic_lock) { onLock() }
@@ -470,9 +558,52 @@ fun PairingScreen(
     }
 }
 
-/** Analysis is a request + a readable answer; it never changes a dose. */
+/** Manager «یادگیری و تحلیل» screen with explicit consent toggle,
+ * transparent data explanation, and confirmed revoke/clear flow. */
 @Composable
-fun AnalysisScreen(state: AnalysisUiState, onRequest: () -> Unit, onBack: () -> Unit) {
+fun AnalysisScreen(
+    state: AnalysisUiState,
+    onRequest: () -> Unit,
+    onBack: () -> Unit,
+    onToggleAiEnabled: (Boolean) -> Unit = {},
+    onRevokeAndClear: () -> Unit = {},
+) {
+    var confirmRevoke by remember { mutableStateOf(false) }
+
+    if (confirmRevoke) {
+        AlertDialog(
+            onDismissRequest = { confirmRevoke = false },
+            title = { Text("قطع رضایت و پاک کردن تحلیل؟") },
+            text = {
+                Text(
+                    "کلید یادگیری و تحلیل خاموش می‌شود، نتیجه ذخیره‌شده روی گوشی پاک می‌شود، " +
+                        "و درخواست پاک کردن تحلیل برای سرور نیز ثبت می‌شود.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmRevoke = false
+                        onRevokeAndClear()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_revoke_analysis"),
+                ) {
+                    Text("بله، قطع کن و پاک کن")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmRevoke = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("انصراف")
+                }
+            },
+        )
+    }
+
     Page(
         bottomBar = {
             Row(
@@ -491,10 +622,84 @@ fun AnalysisScreen(state: AnalysisUiState, onRequest: () -> Unit, onBack: () -> 
             }
         },
     ) {
-        ScreenTitle("پایش هوشمند CKAR")
-        InfoCard(state.statusFa, Tone.PLAIN, titleFa = "وضعیت تحلیل")
-        state.resultFa?.let { InfoCard(it, Tone.ACCENT, titleFa = "نتیجه تحلیل") }
-        InfoCard("تحلیل فقط پیشنهاد است؛ دوز را عوض نمی‌کند. تغییر دستور فقط با پزشک و مدیر است.", Tone.WARN, alwaysExpanded = true)
+        ScreenTitle("یادگیری و تحلیل", "تنظیمات و رضایت مدیر")
+        InfoCard(
+            "چه داده‌ای و به کجا می‌رود؟ فقط خلاصه ناشناس حداکثر ۳۰ روز اخیر " +
+                "(بدون نام یا مشخصات شخصی) و فقط با روشن کردن کلید زیر برای سرور خانواده " +
+                "فرستاده می‌شود. هرگز دوز انسولین را خودکار تغییر نمی‌دهد.",
+            Tone.PLAIN,
+            titleFa = "حریم خصوصی و نحوه کار",
+            alwaysExpanded = true,
+        )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+            ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "یادگیری و تحلیل هوشمند",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        if (state.aiEnabled) {
+                            state.aiConsentAtFa?.let { "فعال با رضایت مدیر ($it)" }
+                                ?: "فعال با رضایت مدیر"
+                        } else {
+                            "خاموش — هیچ خلاصه‌ای برای تحلیل سرور ارسال نمی‌شود"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = state.aiEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) onToggleAiEnabled(true)
+                        else confirmRevoke = true
+                    },
+                    enabled = !state.busy,
+                    modifier = Modifier
+                        .semantics {
+                            contentDescription = "روشن یا خاموش کردن یادگیری و تحلیل هوشمند"
+                        }
+                        .testTag("ai_consent_switch"),
+                )
+            }
+        }
+        state.errorFa?.let { InfoCard(it, Tone.DANGER, alwaysExpanded = true) }
+        state.messageFa?.let { InfoCard(it, Tone.GOOD, alwaysExpanded = true) }
+        InfoCard(
+            state.statusFa,
+            if (state.aiPending) Tone.WARN else Tone.PLAIN,
+            titleFa = "وضعیت تحلیل",
+            alwaysExpanded = true,
+        )
+        state.resultFa?.let {
+            InfoCard(it, Tone.ACCENT, titleFa = "نتیجه تحلیل", alwaysExpanded = true)
+        }
+        SecondaryButton(
+            "قطع رضایت و پاک کردن تحلیل",
+            iconRes = R.drawable.ic_warning,
+            modifier = Modifier.fillMaxWidth().testTag("revoke_analysis_button"),
+        ) { confirmRevoke = true }
+        InfoCard(
+            "تحلیل فقط پیشنهاد است؛ دوز را عوض نمی‌کند. تغییر دستور فقط با پزشک و مدیر است.",
+            Tone.WARN,
+            alwaysExpanded = true,
+        )
     }
 }
 

@@ -5,7 +5,12 @@ import ir.ckar.diabetesapp.data.migration.entryFingerprint
 import ir.ckar.diabetesapp.data.migration.planRestore
 import ir.ckar.diabetesapp.domain.AlarmSlot
 import ir.ckar.diabetesapp.domain.DoseOutcome
+import ir.ckar.diabetesapp.domain.DailyTipContext
+import ir.ckar.diabetesapp.domain.contextualTipFa
 import ir.ckar.diabetesapp.domain.dailyTipFa
+import ir.ckar.diabetesapp.domain.formatLearningNoteFa
+import ir.ckar.diabetesapp.domain.pickLearningSuggestionForMeal
+import ir.ckar.diabetesapp.domain.stripMotherJargon
 import ir.ckar.diabetesapp.domain.staleBedtimePromptSatisfied
 import ir.ckar.diabetesapp.domain.glucoseAdviceSuperseded
 import ir.ckar.diabetesapp.domain.timeToMinutes
@@ -90,6 +95,7 @@ import ir.ckar.diabetesapp.ui.AppUiState
 import ir.ckar.diabetesapp.ui.Destination
 import ir.ckar.diabetesapp.ui.DoctorOrderUiState
 import ir.ckar.diabetesapp.ui.DoseDecisionUi
+import ir.ckar.diabetesapp.ui.EducationUiState
 import ir.ckar.diabetesapp.ui.EmergencyEditUiState
 import ir.ckar.diabetesapp.ui.EmergencyUiState
 import ir.ckar.diabetesapp.ui.FailedSyncItemUi
@@ -170,6 +176,8 @@ class AppController(
     private var tipNextAtMs: Long = 0L
     private var tipSessionFresh: Boolean = true
     private var seenTransientNoticeKey: String? = null
+    private var educationReadIds: Set<String> = emptySet()
+    private var highlightedLessonId: String? = null
 
     // Meal draft
     private var mealKind: MealKind = MealKind.SNACK
@@ -304,6 +312,8 @@ class AppController(
         tipIndex = prefs.blob(TIP_INDEX_KEY)?.toIntOrNull() ?: 0
         tipNextAtMs = prefs.blob(TIP_NEXT_AT_KEY)?.toLongOrNull() ?: 0L
         seenTransientNoticeKey = prefs.blob(TRANSIENT_NOTICE_KEY)
+        educationReadIds = runCatching { store.educationRead().toSet() }
+            .getOrDefault(emptySet())
         loaded = true
         refreshAll()
     }
@@ -639,6 +649,39 @@ class AppController(
             }
         } ?: false
         val summary = todaySummary(logs, nowMs)
+        val todayKey = tehranDayKey(nowMs)
+        val nowMinOfDay = ir.ckar.diabetesapp.domain.tehranMinutesOfDay(nowMs)
+        val tipContext = DailyTipContext(
+            hadHypoRecently = hypoStartedAtMs != null || logs.any {
+                it.deletedAtMs == null &&
+                    (it.kind == EntryKind.HYPO ||
+                        ((it.glucose ?: Double.POSITIVE_INFINITY) < settings.dose.hypoThreshold)) &&
+                    nowMs - it.occurredAtMs in 0..86_400_000L
+            },
+            sickToday = logs.any {
+                it.deletedAtMs == null &&
+                    tehranDayKey(it.occurredAtMs) == todayKey &&
+                    (it.sickDay || it.snackContext.illness || it.snackContext.fever)
+            },
+            hadHighGlucose = logs.any {
+                it.deletedAtMs == null &&
+                    nowMs - it.occurredAtMs in 0..43_200_000L &&
+                    (it.glucose ?: 0.0) >= settings.dose.ketoneThreshold
+            },
+            hadFattyMeal = logs.any {
+                it.deletedAtMs == null &&
+                    it.kind == EntryKind.MEAL &&
+                    nowMs - it.occurredAtMs in 0..28_800_000L &&
+                    (it.snackContext.highFatProtein || it.fatProtein?.high == true)
+            },
+            nearBedtime = (bedtimeMinutes - nowMinOfDay) in -30..90,
+            hadCorrection = logs.any {
+                it.deletedAtMs == null &&
+                    nowMs - it.occurredAtMs in 0..43_200_000L &&
+                    (it.isPostMealCorrection ||
+                        it.dosePurpose == ir.ckar.diabetesapp.domain.LogEntry.STANDALONE_CORRECTION_PURPOSE)
+            },
+        )
         val home = HomeUiState(
             dateFa = formatJalaliFa(nowMs),
             nextStep = if (loaded) nextUi else NextStepUi.Loading,
@@ -655,24 +698,25 @@ class AppController(
             dailyTipFa = if (ir.ckar.diabetesapp.domain.tipVisible(
                     tipNextAtMs, System.currentTimeMillis(), tipSessionFresh,
                 )
-            ) ir.ckar.diabetesapp.domain.tipAtIndex(tipIndex) else null,
+            ) contextualTipFa(tipIndex, tipContext) else null,
             titrationFa = proposals.firstOrNull()?.reasonFa
                 ?: coeffWatch?.detailFa,
             titrationSummaryFa = proposals.firstOrNull()?.shortFa
-                ?.takeIf { it.isNotBlank() } ?: coeffWatch?.shortFa,
+                ?.takeIf { it.isNotBlank() }?.let(::stripMotherJargon)
+                ?: coeffWatch?.shortFa?.let(::stripMotherJargon),
             titrationNeedsManager = proposals.isNotEmpty(),
             titrationTitleFa = when (proposals.firstOrNull()?.kind) {
-                TitrationKind.BASAL_DOWN -> "قانون کاهش پایه پزشک"
-                TitrationKind.BASAL_UP -> "قانون افزایش پایه پزشک"
-                TitrationKind.COEFFICIENT_UP -> "افزایش ضریب؛ تأیید خانواده"
-                null -> if (coeffWatch != null) "ضریب غذا؛ زیر نظر"
-                    else "قانون پلکانی پزشک"
+                TitrationKind.BASAL_DOWN -> "کاهش انسولین شبانه"
+                TitrationKind.BASAL_UP -> "افزایش انسولین شبانه"
+                TitrationKind.COEFFICIENT_UP -> "تغییر مقدار انسولین؛ تأیید مدیر"
+                null -> if (coeffWatch != null) "مقدار انسولین؛ زیر نظر"
+                    else "بررسی مقدار انسولین"
             },
             basalReturnFa = basalReturnFa,
             glucoseAdviceFa = glucoseAdviceFa,
             glucoseAdviceSummaryFa = glucoseAdviceSummaryFa,
             ketonePrompt = ketonePrompt,
-            syncWarningFa = syncWarn,
+            syncWarningFa = syncWarn?.let(::stripMotherJargon),
             injectionWarningFa = summary.injectionWarningFa,
         )
         /* J1: sync state is a persistent home card, never a
@@ -736,9 +780,9 @@ class AppController(
                         "${faNum(queuePending)} ثبت در صف ارسال"
                     syncConfig.endpoint.isBlank() -> "فقط روی همین گوشی"
                     lastSyncMs != null ->
-                        "همگام شد — ${formatJalaliFa(lastSyncMs, false)}" +
+                        "ذخیره شد — ${formatJalaliFa(lastSyncMs, false)}" +
                             " ساعت ${tehranTimeFa(lastSyncMs)}"
-                    else -> "وصل است؛ هنوز همگام نشده"
+                    else -> "وصل است؛ هنوز ذخیره نشده"
                 },
                 updatedFa = "${formatJalaliFa(nowMs, false)} ساعت ${tehranTimeFa(nowMs)}",
             )
@@ -787,8 +831,39 @@ class AppController(
                     hospital = settingsMap?.obj("emergency")?.str("hospital")?.takeIf { it.isNotBlank() },
                     notes = settingsMap?.obj("emergency")?.str("notes")?.takeIf { it.isNotBlank() },
                     doctorOrderFa =
-                        "ضریب غذا ${faNum(settings.fixedCoefficient, 1)}؛ اصلاحی فقط بالای ${faNum(settings.dose.threshold)}؛ پایه ${faNum(settings.dose.basalUnits)} واحد ساعت ${faDigits(settings.dose.basalTime)}.",
+                        "مقدار پزشک برای غذا: ${faNum(settings.fixedCoefficient, 1)} واحد؛ اصلاحی فقط بالای ${faNum(settings.dose.threshold)}؛ انسولین شبانه: ${faNum(settings.dose.basalUnits)} واحد ساعت ${faDigits(settings.dose.basalTime)}.",
                 ),
+                education = EducationUiState(
+                    readIds = educationReadIds,
+                    highlightedLessonId = highlightedLessonId,
+                ),
+                analysis = run {
+                    val learnMap = settingsMap?.obj("learning")
+                    val aiEnabled = learnMap?.get("aiEnabled") == true
+                    val consentAtFa = learnMap?.str("aiConsentAt")
+                        ?.let(::parseIsoMs)
+                        ?.let { formatJalaliFa(it, false) }
+                    val aiPending = learnMap?.get("aiPending") != null
+                    val serverAnalysisText = when (val raw = learnMap?.get("aiAnalysis")) {
+                        is String -> raw.takeIf { it.isNotBlank() }
+                        is Map<*, *> -> (raw["summaryFa"] ?: raw["summary"] ?: raw["text"])
+                            ?.toString()?.takeIf { it.isNotBlank() }
+                        else -> null
+                    }
+                    val statusText = when {
+                        aiPending -> "درخواست تحلیل ثبت شده؛ نتیجه پس از آماده شدن همین‌جا می‌آید."
+                        !aiEnabled && st.analysis.resultFa == null ->
+                            "تحلیل هوشمند خاموش است. فقط با رضایت مدیر روشن می‌شود."
+                        else -> st.analysis.statusFa
+                    }
+                    st.analysis.copy(
+                        aiEnabled = aiEnabled,
+                        aiConsentAtFa = consentAtFa,
+                        aiPending = aiPending,
+                        statusFa = statusText,
+                        resultFa = st.analysis.resultFa ?: serverAnalysisText,
+                    )
+                },
                 emergencyEdit = st.emergencyEdit.copy(
                     doctorName = st.emergencyEdit.doctorName.ifBlank {
                         settingsMap?.obj("emergency")?.str("doctorName").orEmpty()
@@ -946,7 +1021,7 @@ class AppController(
             append(when {
                 log.dosePurpose ==
                     ir.ckar.diabetesapp.domain.LogEntry
-                        .STANDALONE_CORRECTION_PURPOSE -> "اصلاحی مستقل"
+                        .STANDALONE_CORRECTION_PURPOSE -> "اصلاحی جدا"
                 log.isPostMealCorrection ->
                     "اصلاحی دو ساعت بعد ${log.meal?.fa ?: "غذا"}"
                 else -> log.meal?.fa ?: "غذا"
@@ -1015,7 +1090,7 @@ class AppController(
                         log.dosePurpose ==
                             ir.ckar.diabetesapp.domain.LogEntry
                                 .STANDALONE_CORRECTION_PURPOSE ->
-                            "اصلاحی مستقل"
+                            "اصلاحی جدا"
                         log.isPostMealCorrection ->
                             "اصلاحی دو ساعت بعد ${log.meal?.fa ?: "غذا"}"
                         else -> log.meal?.fa ?: "غذا"
@@ -1391,9 +1466,12 @@ class AppController(
                 Destination.EMERGENCY_EDIT, Destination.ALARM_TIMES,
             ) && managerPin != null -> navigate(Destination.MANAGER_MENU)
             st.destination == Destination.REPORT ||
-                st.destination == Destination.EDUCATION ||
                 st.destination == Destination.WIDGET_GUIDE ->
                 navigate(Destination.MORE)
+            st.destination == Destination.EDUCATION -> {
+                highlightedLessonId = null
+                navigate(Destination.MORE)
+            }
             else -> navigate(Destination.HOME)
         }
         if (st.destination == Destination.MEAL) refreshAll()
@@ -2264,6 +2342,7 @@ class AppController(
             )
             val merged = mergedCorrectionGlucose != null &&
                 mealKind == MealKind.SNACK
+            payload["mergedCorrection"] = merged
             val detailFa = result.reasonFa +
                 " حساب: غذای ${faNum(totals.units, 1)} واحد × ضریب " +
                 "${faNum(settings.dose.coefficients[mealKeyOf(mealKind)] ?: settings.fixedCoefficient, 1)}" +
@@ -2280,27 +2359,41 @@ class AppController(
             if (merged) {
                 mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
             }
+            val learningNoteFa = pickLearningSuggestionForMeal(
+                learning.suggestions,
+                mealKeyOf(mealKind).wire,
+            )?.let(::formatLearningNoteFa)
+            val cleanSummaryFa = stripMotherJargon(result.reasonFa)
             val decisionUi = when (result.outcome) {
                 DoseOutcome.NORMAL -> if (result.suggestedUnits > 0) {
                     DoseDecisionUi.Inject(
                         faNum(result.suggestedUnits), detailFa,
                         result.warningsFa, result.duplicateWarning,
-                        summaryFa = result.reasonFa,
+                        summaryFa = cleanSummaryFa,
+                        learningNoteFa = learningNoteFa,
                     )
                 } else {
-                    DoseDecisionUi.NoInject(detailFa, result.warningsFa,
-                        result.duplicateWarning, summaryFa = result.reasonFa)
+                    DoseDecisionUi.NoInject(
+                        detailFa, result.warningsFa,
+                        result.duplicateWarning,
+                        summaryFa = cleanSummaryFa,
+                        learningNoteFa = learningNoteFa,
+                    )
                 }
                 DoseOutcome.NO_SEPARATE ->
-                    DoseDecisionUi.NoInject(detailFa, result.warningsFa,
-                        result.duplicateWarning, summaryFa = result.reasonFa)
+                    DoseDecisionUi.NoInject(
+                        detailFa, result.warningsFa,
+                        result.duplicateWarning,
+                        summaryFa = cleanSummaryFa,
+                        learningNoteFa = learningNoteFa,
+                    )
                 DoseOutcome.HYPO, DoseOutcome.RECHECK ->
                     DoseDecisionUi.RecheckGlucose(detailFa,
-                        summaryFa = result.reasonFa)
+                        summaryFa = cleanSummaryFa)
                 DoseOutcome.ASK -> DoseDecisionUi.Ask(
                     detailFa,
                     settings.askContactName.ifBlank { "مدیر" },
-                    summaryFa = result.reasonFa,
+                    summaryFa = cleanSummaryFa,
                 )
             }
             // Persist the meal as pending only when insulin is to be
@@ -3355,7 +3448,7 @@ class AppController(
         launchBusy {
             update { it.copy(pairing = it.pairing.copy(
                 busy = true, errorFa = null,
-                messageFa = "در حال همگام‌سازی با سرور خانواده…",
+                messageFa = "در حال ذخیره در سرور خانواده…",
             )) }
             val ok = syncNowInternal(pull = true)
             update { it.copy(pairing = it.pairing.copy(busy = false)) }
@@ -3364,7 +3457,7 @@ class AppController(
             ) {
                 update { it.copy(pairing = it.pairing.copy(
                     messageFa = null,
-                    errorFa = "همگام‌سازی کامل نشد؛ ثبت‌های روی گوشی سر جایشان هستند. اینترنت و آدرس سرور را بررسی کن و دوباره بزن.",
+                    errorFa = "ذخیره در سرور کامل نشد؛ ثبت‌های روی گوشی سر جایشان هستند. اینترنت را بررسی کن و دوباره بزن.",
                 )) }
             }
         }
@@ -3773,7 +3866,7 @@ class AppController(
                 val stats = reportUiState()
                 resultFa = buildString {
                     append(stats.summaryLinesFa.joinToString("\n"))
-                    append("\nپایش هوشمند CKAR: آخرین قند ${lastMeasuredReading(logEntries(), now())?.value?.let { faNum(it) } ?: "—"}، ")
+                    append("\nتحلیل دفتر: آخرین قند ${lastMeasuredReading(logEntries(), now())?.value?.let { faNum(it) } ?: "—"}، ")
                     append("ثبت در صف ${faNum(queuePending)}، ارسال ناموفق ${faNum(queueFailed)}. ")
                     append("پیشنهاد پلکانی فعلی: ${if (titrationProposals(logEntries(), settings.dose, settings.fixedCoefficient, settings.doctorTitration, now()).isEmpty()) "ندارد" else "دارد — در خانه ببین"}.")
                     append("\nداده یادگیری: ${faNum(learning.certainEpisodes)} وعده قطعی، ")
@@ -3782,10 +3875,168 @@ class AppController(
                 }
             }
             update {
-                it.copy(analysis = AnalysisUiState(
+                it.copy(analysis = it.analysis.copy(
                     statusFa = statusFa, resultFa = resultFa, busy = false,
+                    errorFa = null,
                 ))
             }
+        }
+    }
+
+    /** Enable/disable server-assisted smart analysis with explicit manager consent. */
+    fun setAiAnalysisEnabled(enabled: Boolean) {
+        if (!managerSessionValid()) {
+            pendingAfterUnlock = Destination.ANALYSIS
+            navigate(Destination.MANAGER_PIN); return
+        }
+        if (!enabled) {
+            revokeAndClearAnalysis(); return
+        }
+        launchBusy {
+            val baseMap = settingsMap
+                ?: settingsToMap(settings, null)
+            val nextMap = LinkedHashMap(baseMap)
+            val learnMap = LinkedHashMap(baseMap.obj("learning") ?: emptyMap())
+            val consentIso = isoOf(now())
+            learnMap["aiEnabled"] = true
+            learnMap["aiConsentAt"] = consentIso
+            nextMap["learning"] = learnMap
+            persistManagerSettingsMap(
+                next = settings,
+                nextMap = nextMap,
+                reasonFa = "تأیید رضایت مدیر برای یادگیری و تحلیل هوشمند",
+                doctorConfirmed = false,
+                localSuccessFa = "تحلیل هوشمند با رضایت مدیر روی این گوشی فعال شد.",
+                syncedSuccessFa = "تحلیل هوشمند با رضایت مدیر فعال و روی سرور ذخیره شد.",
+                onError = { err ->
+                    update { it.copy(analysis = it.analysis.copy(errorFa = err, messageFa = null)) }
+                },
+                onSuccess = { msg ->
+                    val consentFa = formatJalaliFa(now(), false)
+                    update {
+                        it.copy(analysis = it.analysis.copy(
+                            aiEnabled = true,
+                            aiConsentAtFa = consentFa,
+                            messageFa = msg,
+                            errorFa = null,
+                        ))
+                    }
+                    refreshAll()
+                },
+            )
+        }
+    }
+
+    /** Revoke consent, clear local analysis immediately, and request server clear. */
+    fun revokeAndClearAnalysis() {
+        if (!managerSessionValid()) {
+            pendingAfterUnlock = Destination.ANALYSIS
+            navigate(Destination.MANAGER_PIN); return
+        }
+        launchBusy {
+            val baseMap = settingsMap ?: settingsToMap(settings, null)
+            val nextMap = LinkedHashMap(baseMap)
+            val learnMap = LinkedHashMap(baseMap.obj("learning") ?: emptyMap())
+            learnMap["aiEnabled"] = false
+            learnMap["aiConsentAt"] = null
+            learnMap["aiPending"] = null
+            learnMap["aiAnalysis"] = null
+            nextMap["learning"] = learnMap
+
+            // Clear local copy first so revoked analysis never stays visible.
+            settingsMap = nextMap
+            store.saveSettings(
+                nextMap, settingsUpdatedAt ?: isoOf(now()),
+                "قطع رضایت مدیر و پاک کردن تحلیل هوشمند",
+                doctorConfirmed = false,
+                before = baseMap,
+            )
+            // Queue explicit learning-state clear request for the server.
+            sync.enqueue(
+                "updateLearningState",
+                mapOf(
+                    "aiEnabled" to false,
+                    "aiConsentAt" to null,
+                    "aiPending" to null,
+                    "aiAnalysis" to null,
+                    "clearAnalysis" to true,
+                    "requestedAt" to isoOf(now()),
+                ),
+                localEntry = null,
+            )
+            val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
+            queuePending = counts.first; queueFailed = counts.second
+            val paired = syncConfig.endpoint.isNotBlank() &&
+                secrets.readToken() is SecretRead.Present
+            var msg = "رضایت قطع شد، تحلیل روی گوشی پاک شد و درخواست پاک کردن برای سرور در صف قرار گرفت."
+            if (paired) {
+                when (val r = sync.callPinWrite(
+                    "updateSettings",
+                    updateSettingsArgs(
+                        nextMap, managerPin!!,
+                        "قطع رضایت مدیر و پاک کردن تحلیل هوشمند",
+                        doctorConfirmed = false,
+                        expectedSettingsUpdatedAt = settingsUpdatedAt,
+                    ),
+                )) {
+                    is ActionOutcome.Answered -> {
+                        if (r.result["ok"] == true) {
+                            settingsStampAfterSave(r.result, null)?.let {
+                                settingsUpdatedAt = it
+                            }
+                            msg = "رضایت قطع شد؛ تحلیل روی گوشی پاک شد و روی سرور هم ثبت شد."
+                        }
+                    }
+                    else -> Unit // Already queued via updateLearningState above.
+                }
+            }
+            update {
+                it.copy(
+                    analysis = AnalysisUiState(
+                        statusFa = "رضایت قطع شد و تحلیل هوشمند خاموش است.",
+                        resultFa = null,
+                        busy = false,
+                        aiEnabled = false,
+                        aiConsentAtFa = null,
+                        aiPending = false,
+                        messageFa = msg,
+                        errorFa = null,
+                    ),
+                )
+            }
+            refreshAll()
+        }
+    }
+
+    /* ---------- education tracking & contextual links ---------- */
+    fun openLesson(lessonId: String) {
+        highlightedLessonId = lessonId
+        navigate(Destination.EDUCATION)
+        refreshAll()
+    }
+
+    fun markLessonRead(lessonId: String) {
+        if (lessonId in educationReadIds) return
+        educationReadIds = educationReadIds + lessonId
+        update {
+            it.copy(education = EducationUiState(
+                readIds = educationReadIds,
+                highlightedLessonId = highlightedLessonId,
+            ))
+        }
+        launchBusy {
+            store.markEducationRead(lessonId)
+            sync.enqueue(
+                "markEducation",
+                mapOf(
+                    "cardId" to lessonId,
+                    "readAt" to isoOf(now()),
+                ),
+                localEntry = null,
+            )
+            val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
+            queuePending = counts.first; queueFailed = counts.second
+            refreshAll()
         }
     }
 

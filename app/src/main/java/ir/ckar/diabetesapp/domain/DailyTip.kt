@@ -1,25 +1,81 @@
 package ir.ckar.diabetesapp.domain
 
 /** Short, simple education tips for Home, ordered by importance
- * (hypo and ketone first). They rotate one per day in this order;
- * «دیدم» hides today's tip only. No dose advice: the doctor's
- * order and the app's next step always come first. */
+ * (hypo and ketone first). Context-aware selection picks tips
+ * matching today's situation first; after «خواندم» the card hides
+ * for 10 minutes (or until next app entry) before showing the next tip. */
 val DAILY_TIPS_FA = listOf(
-    "همیشه یک آب‌میوه معمولی کوچک برای افت قند دم دست داشته باش.",
-    "اگر نشانه افت قند دارد، اول قند را بگیر؛ به حدس تکیه نکن.",
-    "اگر بیمار است یا تب دارد، قند را بیشتر چک کن و طبق برنامه پزشک پیش برو.",
-    "نوار کتون را دم دست نگه دار تا وقتی قند بالاست معطل نشوی.",
-    "قبل تست قند، دست‌ها را بشور و کامل خشک کن تا عدد اشتباه نشود.",
+    "آب‌میوه کوچک را همیشه برای افت قند دم دست بگذار.",
+    "اگر نشانه افت قند دیدی، اول قند را بگیر؛ حدس نزن.",
+    "در تب یا بیماری، قند را بیشتر چک کن.",
+    "نوار کتون را دم دست بگذار تا وقت نیاز معطل نشوی.",
+    "قبل تست قند، دست را بشور و کامل خشک کن.",
     "برای هر تزریق، سر سوزن تازه بگذار.",
-    "جای تزریق را هر بار کمی عوض کن تا پوست سفت نشود.",
-    "روی برچسب خوراکی، «کربوهیدرات کل» مهم است؛ قند را جدا به آن اضافه نکن.",
-    "اگر مقدار خوراکی معلوم نیست، حدس نزن؛ اول وزن یا برچسبش را پیدا کن.",
-    "قند و انسولین را همان وقت ثبت کن تا بعداً فراموش نشود.",
-    "انسولین در حال استفاده را در گرمای زیاد یا یخچال نگذار؛ روی قلم تاریخ شروع را بنویس.",
-    "خوراکی چرب ممکن است قند را دیرتر بالا ببرد؛ چک بعدی را از دست نده.",
-    "بعد از غذا کمی راه رفتن می‌تواند کمک کند؛ آب‌میوه را هم همراه داشته باش.",
-    "قبل خواب، قدم بعدی برنامه را نگاه کن تا ساعت چک شب معلوم باشد.",
+    "هر بار جای تزریق را کمی عوض کن.",
+    "روی برچسب خوراکی فقط «کربوهیدرات کل» مهم است.",
+    "اگر مقدار خوراکی معلوم نیست، حدس نزن؛ برچسب یا وزن را ببین.",
+    "قند و انسولین را همان وقت ثبت کن.",
+    "قلم بازشده را در گرمای زیاد نگذار و تاریخ شروعش را بنویس.",
+    "بعد غذای چرب، چک قند بعدی را از دست نده.",
+    "موقع بازی و راه رفتن، آب‌میوه کوچک همراهش باشد.",
+    "قبل خواب، کارت قدم بعدی را نگاه کن.",
 )
+
+/** Context tags aligned by index with DAILY_TIPS_FA. */
+private val DAILY_TIP_TAGS: List<Set<String>> = listOf(
+    setOf("hypo"),              // 0
+    setOf("hypo"),              // 1
+    setOf("illness", "ketone"), // 2
+    setOf("ketone", "high"),    // 3
+    setOf("testing"),           // 4
+    setOf("injection"),         // 5
+    setOf("injection"),         // 6
+    setOf("food"),              // 7
+    setOf("food"),              // 8
+    setOf("record"),            // 9
+    setOf("injection"),         // 10
+    setOf("fatty", "high"),     // 11
+    setOf("activity", "hypo"),  // 12
+    setOf("night"),             // 13
+)
+
+/** Today's situation signals used to prioritize relevant tips. */
+data class DailyTipContext(
+    val hadHypoRecently: Boolean = false,
+    val sickToday: Boolean = false,
+    val hadHighGlucose: Boolean = false,
+    val hadFattyMeal: Boolean = false,
+    val nearBedtime: Boolean = false,
+    val hadCorrection: Boolean = false,
+)
+
+/** Pick the most relevant tip index for today's situation, rotating
+ * smoothly through matching tips using [baseIndex]. Falls back to
+ * standard importance order when no special condition is active. */
+fun contextualTipIndex(baseIndex: Int, context: DailyTipContext): Int {
+    val activeTags = buildList {
+        if (context.hadHypoRecently) add("hypo")
+        if (context.sickToday) add("illness")
+        if (context.hadHighGlucose || context.hadCorrection) add("ketone")
+        if (context.hadHighGlucose) add("high")
+        if (context.hadFattyMeal) add("fatty")
+        if (context.nearBedtime) add("night")
+    }
+    if (activeTags.isEmpty()) {
+        return Math.floorMod(baseIndex, DAILY_TIPS_FA.size)
+    }
+    val matching = DAILY_TIP_TAGS.indices.filter { idx ->
+        DAILY_TIP_TAGS[idx].any { it in activeTags }
+    }
+    if (matching.isEmpty()) {
+        return Math.floorMod(baseIndex, DAILY_TIPS_FA.size)
+    }
+    return matching[Math.floorMod(baseIndex, matching.size)]
+}
+
+/** Tip text chosen by today's context and rotation index. */
+fun contextualTipFa(baseIndex: Int, context: DailyTipContext): String =
+    DAILY_TIPS_FA[contextualTipIndex(baseIndex, context)]
 
 /** Stable tip for a Tehran day key (yyyy-MM-dd); next day = next tip
  * in importance order, wrapping after the last. */
@@ -36,9 +92,8 @@ fun dailyTipFa(dayKey: String, dismissedDayKey: String?): String? {
 fun tipAtIndex(index: Int): String =
     DAILY_TIPS_FA[Math.floorMod(index, DAILY_TIPS_FA.size)]
 
-/** After «خواندم»: card hides, next tip (next in importance order)
- * appears after this delay in the same session, or immediately on
- * the next app entry, whichever comes first. */
+/** After «خواندم»: card hides, next tip appears after 10 minutes
+ * in the same session, or immediately on the next app entry. */
 const val TIP_NEXT_DELAY_MS = 10 * 60_000L
 
 fun tipVisible(nextTipAtMs: Long, nowMs: Long, newSession: Boolean): Boolean =

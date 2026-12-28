@@ -94,6 +94,7 @@ data class AppUiState(
     val permissions: PermissionsUiState = PermissionsUiState(),
     val pairing: PairingUiState = PairingUiState(),
     val analysis: AnalysisUiState = AnalysisUiState(),
+    val education: EducationUiState = EducationUiState(),
     val emergency: EmergencyUiState = EmergencyUiState(),
     val emergencyEdit: EmergencyEditUiState = EmergencyEditUiState(),
     val alarmTimes: AlarmTimesUiState = AlarmTimesUiState(),
@@ -162,6 +163,10 @@ class AppCallbacks(
     val retryFailed: (String?) -> Unit = {},
     val disconnect: () -> Unit = {},
     val requestAnalysis: () -> Unit = {},
+    val setAiAnalysisEnabled: (Boolean) -> Unit = {},
+    val revokeAndClearAnalysis: () -> Unit = {},
+    val markLessonRead: (String) -> Unit = {},
+    val openLesson: (String) -> Unit = {},
     val exportBackup: () -> Unit = {},
     val importBackup: () -> Unit = {},
     val recordBasal: (Boolean) -> Unit = {},
@@ -328,8 +333,12 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onDismissGlucoseAdvice = callbacks.dismissGlucoseAdvice,
             onDismissDailyTip = callbacks.dismissDailyTip,
             onKetoneNoStrip = callbacks.ketoneNoStrip,
+            onOpenLesson = callbacks.openLesson,
         )
-        Destination.GLUCOSE -> GlucoseScreen(state.glucose, callbacks.saveGlucose, callbacks.back)
+        Destination.GLUCOSE -> GlucoseScreen(
+            state.glucose, callbacks.saveGlucose, callbacks.back,
+            onOpenLesson = callbacks.openLesson,
+        )
         Destination.MEAL -> when (state.mealStep) {
             MealStep.FOOD -> MealFoodScreen(
                 state.meal, callbacks.searchFood, callbacks.selectCategory,
@@ -382,6 +391,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             state.hypo, callbacks.hypoGlucose, callbacks.hypoTreatmentGiven,
             callbacks.hypoCloseWithoutSaving,
             onDoneHome = callbacks.hypoDoneHome,
+            onOpenLesson = callbacks.openLesson,
         )
         Destination.LOG -> LogScreen(
             state.logEntries, state.logShowDeleted, callbacks.toggleDeleted,
@@ -396,7 +406,11 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             callbacks.shareCsv, callbacks.saveReportToFile, callbacks.back,
         )
         Destination.MORE -> MoreScreen(callbacks.navigate)
-        Destination.EDUCATION -> ir.ckar.diabetesapp.ui.screens.EducationScreen(callbacks.back)
+        Destination.EDUCATION -> ir.ckar.diabetesapp.ui.screens.EducationScreen(
+            state = state.education,
+            onMarkRead = callbacks.markLessonRead,
+            onBack = callbacks.back,
+        )
         Destination.WIDGET_GUIDE -> ir.ckar.diabetesapp.ui.screens.WidgetGuideScreen(callbacks.back)
         Destination.EMERGENCY -> EmergencyScreen(state.emergency, callbacks.callPhone) {
             callbacks.navigate(Destination.HOME)
@@ -419,7 +433,13 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             state.pairing, callbacks.pair, callbacks.syncNow, callbacks.disconnect, callbacks.back,
             onRetryFailed = callbacks.retryFailed,
         )
-        Destination.ANALYSIS -> AnalysisScreen(state.analysis, callbacks.requestAnalysis, callbacks.back)
+        Destination.ANALYSIS -> AnalysisScreen(
+            state = state.analysis,
+            onRequest = callbacks.requestAnalysis,
+            onToggleAiEnabled = callbacks.setAiAnalysisEnabled,
+            onRevokeAndClear = callbacks.revokeAndClearAnalysis,
+            onBack = callbacks.back,
+        )
         Destination.BACKUP -> BackupScreen(
             state.backupMessageFa, state.busy, callbacks.exportBackup, callbacks.importBackup, callbacks.back,
             state.backupSettingsAvailable, callbacks.applyBackupSettings,

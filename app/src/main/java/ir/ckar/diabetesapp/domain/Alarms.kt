@@ -332,8 +332,7 @@ fun checkAlarms(
             out += CheckAlarm(
                 id = "lateFatProtein:${e.key}",
                 kind = CheckAlarmKind.LATE_FAT_PROTEIN,
-                titleFa = "وقت تست دیررس بعد $mealFa چرب/پرپروتئین است؛ " +
-                    "قند ممکن است دیرتر بالا رفته باشد.",
+                titleFa = "وقت چک دوباره قند بعد غذای چرب است.",
                 action = "glucose:دیررس بعد غذای چرب", dueAtMs = dueMs,
             )
         }
@@ -425,7 +424,7 @@ fun checkAlarms(
             out += CheckAlarm(
                 id = "ketoneRecheck:${lastKetone.key}",
                 kind = CheckAlarmKind.KETONE_RECHECK,
-                titleFa = "چک دوباره کتون: کتون قبلی مثبت بود؛ نتیجه تازه را در اپ بزن تا معلوم شود خطرش گذشته یا نه.",
+                titleFa = "وقت چک دوباره کتون است؛ نتیجه را ثبت کن.",
                 action = "glucose:دیگر", dueAtMs = dueMs,
             )
         }
@@ -475,7 +474,7 @@ fun checkAlarms(
                    is falling and ketone risk is passing; merging
                    it into the 09:00-09:30 fasting window would
                    leave ~6 h unverified. Safety check, kept. */
-                titleFa = "چک دوباره قند: قند ${faNum(lastReading.glucose)} ساعت ${tehranTimeFa(anchorMs)} بالا بود؛ برای مطمئن شدن از پایین آمدنش و خطر کتون، این چک با ناشتای صبح یکی نمی‌شود.",
+                titleFa = "چک دوباره قند (${faNum(lastReading.glucose)} بالا بود) و خطر کتون؛ این چک با ناشتای صبح یکی نمی‌شود.",
                 action = "glucose:دیگر", dueAtMs = dueMs,
             )
         }

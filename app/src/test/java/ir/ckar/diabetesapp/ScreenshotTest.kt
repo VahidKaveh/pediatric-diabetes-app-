@@ -591,4 +591,97 @@ val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             onSave = {}, onBack = {},
         )
     }
+
+    @Test fun phase3HomeContextualTip() = shot("p3-01-home-tip") {
+        DiabetesApp(
+            AppUiState(
+                home = homeState().copy(
+                    dailyTipFa = ir.ckar.diabetesapp.domain.contextualTipFa(
+                        0,
+                        ir.ckar.diabetesapp.domain.DailyTipContext(hadHypoRecently = true),
+                    ),
+                    ketonePrompt = true,
+                    glucoseAdviceFa = "قند بالاست؛ اگر نوار کتون داری چک کن.",
+                    glucoseAdviceSummaryFa = "قند بالاست. کتون را چک کن.",
+                ),
+            ),
+            AppCallbacks(),
+        )
+    }
+
+    @Test fun phase3ResultLearningNote() = shot("p3-02-result-learning") {
+        DoseResultScreen(
+            decision = DoseDecisionUi.Inject(
+                unitsFa = "۳",
+                reasonFa = "محاسبه کامل داخل بخش بیشتر بخوان.",
+                summaryFa = "بعد غذا ۳ واحد بزن.",
+                learningNoteFa = ir.ckar.diabetesapp.domain.formatLearningNoteFa(
+                    ir.ckar.diabetesapp.domain.LearningSuggestion(
+                        id = "coef-up-lunch",
+                        textFa = "",
+                        evidenceFa = "",
+                        confidence = ir.ckar.diabetesapp.domain.Confidence.MEDIUM,
+                        sampleCount = 4,
+                        patternCount = 3,
+                    ),
+                ),
+            ),
+            saving = false,
+            onInjected = { _, _ -> }, onNotInjected = {},
+            onSaveNoInsulin = {}, onAskDone = {}, onRecheck = {},
+        )
+    }
+
+    @Test fun phase3EducationProgress() = shot("p3-03-education") {
+        EducationScreen(
+            state = EducationUiState(
+                readIds = setOf("hypo", "wash-hands"),
+                highlightedLessonId = "ketone-sick",
+            ),
+            onMarkRead = {},
+            onBack = {},
+        )
+    }
+
+    @Test fun phase3HypoLessonLink() = shot("p3-04-hypo-link") {
+        HypoScreen(
+            state = HypoUiState(
+                step = HypoUiState.Step.ENTER_GLUCOSE,
+                instructionFa = "نشانه افت دارد؛ اول قند را بگیر.",
+            ),
+            onSubmitGlucose = {}, onTreatmentGiven = {},
+            onCloseWithoutSaving = {}, onDoneHome = {},
+            onOpenLesson = {},
+        )
+    }
+
+    @Test fun phase3ManagerAnalysisConsent() = shot("p3-05-analysis-consent") {
+        AnalysisScreen(
+            state = AnalysisUiState(
+                aiEnabled = true,
+                aiConsentAtFa = "۷ دی ۱۴۰۵",
+                statusFa = "تحلیل آماده است.",
+                resultFa = "خلاصه نمونه ناشناس ۳۰ روز اخیر: الگوی قند بعد ناهار پایدارتر شده است. فقط برای مشورت با پزشک.",
+            ),
+            onRequest = {},
+            onToggleAiEnabled = {},
+            onRevokeAndClear = {},
+            onBack = {},
+        )
+    }
+
+    @Test fun phase3HomeSyncJargonFree() = shot("p3-06-home-sync-plain") {
+        DiabetesApp(
+            AppUiState(
+                home = homeState().copy(
+                    syncWarningFa = "۱ ثبت هنوز روی سرور ذخیره نشده. از تنظیمات مدیر دوباره تلاش کن.",
+                    titrationTitleFa = "تغییر مقدار انسولین؛ تأیید مدیر",
+                    titrationSummaryFa = "چند نوبت قند دو ساعت بعد غذا بالا بوده؛ مدیر بررسی کند.",
+                    titrationFa = "جزئیات کامل داخل صفحه دستور پزشک است.",
+                    titrationNeedsManager = true,
+                ),
+            ),
+            AppCallbacks(),
+        )
+    }
 }

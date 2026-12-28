@@ -29,6 +29,7 @@ fun HypoScreen(
     onTreatmentGiven: () -> Unit,
     onCloseWithoutSaving: () -> Unit,
     onDoneHome: () -> Unit,
+    onOpenLesson: (String) -> Unit = {},
 ) {
     var glucose by remember(state.step) { mutableStateOf("") }
     var confirmClose by remember { mutableStateOf(false) }
@@ -72,6 +73,9 @@ fun HypoScreen(
                 }
             }
             HypoUiState.Step.RECOVERED -> Unit
+        }
+        SecondaryButton("آموزش سریع افت قند", iconRes = R.drawable.ic_book) {
+            onOpenLesson("hypo")
         }
         if (state.step != HypoUiState.Step.RECOVERED) {
             if (!confirmClose) {

@@ -52,6 +52,7 @@ fun HomeScreen(
     onDismissGlucoseAdvice: () -> Unit = {},
     onDismissDailyTip: () -> Unit = {},
     onKetoneNoStrip: () -> Unit = {},
+    onOpenLesson: (String) -> Unit = {},
 ) {
     Page(
         bottomBar = if (!showMainAction) null else {
@@ -103,11 +104,11 @@ fun HomeScreen(
         }
 
         state.syncWarningFa?.let {
-            InfoCard(it, Tone.WARN, titleFa = "همگام‌سازی",
+            InfoCard(it, Tone.WARN, titleFa = "ذخیره در سرور",
                 alwaysExpanded = true)
         }
         state.injectionWarningFa?.let {
-            InfoCard(it, Tone.DANGER, titleFa = "هشدار فاصلهٔ تزریق",
+            InfoCard(it, Tone.DANGER, titleFa = "فاصله تزریق",
                 alwaysExpanded = true)
         }
         state.titrationFa?.let {
@@ -144,6 +145,9 @@ fun HomeScreen(
                 alwaysExpanded = true)
             if (state.ketonePrompt) {
                 SecondaryButton("نوار ندارم") { onKetoneNoStrip() }
+                SecondaryButton("آموزش قند بالا و کتون", iconRes = R.drawable.ic_book) {
+                    onOpenLesson("ketone-sick")
+                }
             }
             SecondaryButton("خواندم، ببند") { onDismissGlucoseAdvice() }
         }
