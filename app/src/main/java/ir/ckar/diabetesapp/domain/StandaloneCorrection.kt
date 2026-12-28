@@ -1,30 +1,62 @@
 package ir.ckar.diabetesapp.domain
 
-/** Independent correction after a glucose check, doctor formula.
- * Anti-stacking: pending rapid, rapid <180 min ago (NovoRapid action
- * 3–5 h; doctor-ordered two-hour post-meal correction is the
- * separate post-meal path, never this standalone path) blocks a new automatic instruction. Before-meal /
- * fasting highs combine with that meal's insulin, never standalone. */
+import kotlin.math.max
+
+/** Independent correction after a glucose check.
+ *
+ * Scope honesty (J2): the recorded doctor order covers correction
+ * WITH a meal's insulin and at the two-hour check after a main meal.
+ * A standalone correction outside those points is NOT in that text;
+ * the reason text says so and the family/doctor decision is still
+ * required. This function never invents a medical rule: it only
+ * applies the recorded formula, with safety gates.
+ *
+ * Gates: illness/symptoms (now or in the last 12 h) or a large
+ * ketone result (now or in the last 4 h) block the automatic dose
+ * (X1); a pending rapid blocks it; a rapid inside the anti-stacking
+ * window blocks it. The window is at least 180 min and never less
+ * than the manager's duplicateHours setting, so the app and the
+ * server duplicate guard agree (J4). Before-meal/fasting highs
+ * combine with that meal's insulin; bedtime/night highs get their
+ * own message, never the meal message (J3). Remaining insulin from
+ * the previous rapid is shown with the server's quadratic model and
+ * is NOT subtracted; the text says so plainly (X2/J9). */
 fun decideStandaloneCorrection(
     glucose: Double, nowMs: Long, entries: List<LogEntry>,
     dose: DoseSettings, coefficient: Double, labelFa: String,
+    illnessNow: Boolean = false, ketoneNow: String? = null,
 ): PostMealCorrectionDecision {
     fun base(outcome: PostMealCorrectionOutcome, reason: String,
              raw: Double = 0.0, suggested: Double = 0.0,
-             prevUnits: Double? = null, prevAt: Long? = null) =
+             prevUnits: Double? = null, prevAt: Long? = null,
+             short: String = "") =
         PostMealCorrectionDecision(
             outcome = outcome, meal = MealKey.SNACK, glucose = glucose,
             coefficient = coefficient, rawCorrection = raw,
             suggestedUnits = suggested, previousRapidUnits = prevUnits,
             previousRapidAtMs = prevAt, reasonFa = reason,
+            shortFa = short.ifBlank { reason },
         )
     if (!glucose.isFinite() || glucose <= dose.threshold) {
         return base(PostMealCorrectionOutcome.NONE, "")
     }
-    if (labelFa.contains("ناشتا") || labelFa.startsWith("قبل ")) {
+    if (labelFa.contains("ناشتا") ||
+        labelFa.startsWith("قبل ناهار") ||
+        labelFa.startsWith("قبل شام") ||
+        labelFa.startsWith("قبل میان") ||
+        labelFa.startsWith("قبل صبحانه")
+    ) {
         return base(
             PostMealCorrectionOutcome.BLOCKED,
             "قند ${faNum(glucose)} بالاست؛ اصلاحی را جدا نزن، با انسولین همان وعده حساب می‌شود.",
+        )
+    }
+    if (labelFa == "قبل خواب" || labelFa == "۳ بامداد" ||
+        labelFa == "چک شب"
+    ) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            "قند ${faNum(glucose)} در چک خواب/شب بالاست؛ اصلاحی خودکار جدا داده نمی‌شود. طبق برنامه چک شب و هشدار کتون عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
         )
     }
     if (!coefficient.isFinite() || coefficient <= 0 ||
@@ -32,6 +64,19 @@ fun decideStandaloneCorrection(
     ) return base(
         PostMealCorrectionOutcome.BLOCKED,
         "ضریب اصلاحی در تنظیمات درست نیست؛ خودکار نزن و از مدیر/تیم درمان بپرس.",
+    )
+    val illRecent = illnessNow || entries.any { e ->
+        e.trusted && e.deletedAtMs == null &&
+            e.occurredAtMs <= nowMs + 5 * 60000 &&
+            ((e.sickDay || e.symptoms.isNotEmpty() ||
+                e.snackContext.illness) &&
+                e.occurredAtMs >= nowMs - 12 * 3600000 ||
+                e.ketoneResult == "large" &&
+                e.occurredAtMs >= nowMs - 4 * 3600000)
+    } || ketoneNow == "large"
+    if (illRecent) return base(
+        PostMealCorrectionOutcome.BLOCKED,
+        "امروز بیمار/علامت‌دار است یا کتون زیاد بوده؛ اصلاحی خودکار نزن. طبق برنامه روز بیماری و تیم درمان عمل کن و قند و کتون را دوباره چک کن.",
     )
     val pending = entries.firstOrNull {
         it.trusted && it.deletedAtMs == null && it.kind == EntryKind.MEAL &&
@@ -49,39 +94,41 @@ fun decideStandaloneCorrection(
     val prevUnits = lastRapid?.let { it.actualUnits ?: it.finalUnits }
     val prevAt = lastRapid?.occurredAtMs
     val gapMin = prevAt?.let { (nowMs - it) / 60000.0 }
-    if (lastRapid != null && gapMin != null && gapMin < 180) {
+    val minGapMin = max(180.0, dose.duplicateHours * 60.0)
+    if (lastRapid != null && gapMin != null && gapMin < minGapMin) {
+        val what = if (lastRapid.isPostMealCorrection) {
+            "اصلاحی قبلی"
+        } else "آخرین نوورپید"
         return base(
             PostMealCorrectionOutcome.BLOCKED,
-            "آخرین نوورپید ${faNum(prevUnits ?: 0.0)} واحد ساعت " +
+            "$what ${faNum(prevUnits ?: 0.0)} واحد ساعت " +
                 "${tehranTimeFa(prevAt!!)} بوده (${faNum(gapMin)} دقیقه پیش) و هنوز اثر دارد؛ " +
-                "الان نزنید؛ ساعت ${tehranTimeFa(prevAt!! + 180 * 60000L)} دوباره قند بگیرید تا اصلاحی دوباره حساب شود.",
-            prevUnits = prevUnits, prevAt = prevAt,
-        )
-    }
-    if (lastRapid?.isPostMealCorrection == true && gapMin != null && gapMin < 180) {
-        return base(
-            PostMealCorrectionOutcome.BLOCKED,
-            "اصلاحی قبلی ساعت ${tehranTimeFa(prevAt!!)} زده شده؛ الان نزنید، ساعت ${tehranTimeFa(prevAt!! + 180 * 60000L)} دوباره قند بگیرید.",
+                "الان نزنید؛ ساعت ${tehranTimeFa(prevAt!! + (minGapMin * 60000).toLong())} دوباره قند بگیرید تا اصلاحی دوباره حساب شود.",
             prevUnits = prevUnits, prevAt = prevAt,
         )
     }
     val raw = ((glucose - dose.threshold) / dose.correctionDivisor) * coefficient
-    val suggested = roundDoctor(raw, dose.roundingStep, glucose)
+    val suggested = roundDoctor(raw, dose.roundingStep, glucose, dose.threshold)
     val activeFa = if (prevUnits != null && gapMin != null && gapMin < 240) {
-        val remaining = prevUnits * (1 - gapMin / 240.0)
-        " از نوورپید قبلی حدود ${faNum(remaining, 1)} واحد هنوز اثر دارد؛ در نظر گرفته شد و فقط همین یک اصلاحی داده می‌شود."
+        val tau = gapMin / 240.0
+        val remaining = prevUnits * (1 - tau) * (1 - tau)
+        " از نوورپید قبلی حدود ${faNum(remaining, 1)} واحد هنوز اثر دارد؛ این اثر از این اصلاحی کم نشد و اصلاحی جدا حساب شد."
     } else " نوورپید فعالی از قبل نیست."
+    val scopeFa = " این اصلاحی مستقل در متن دستور پزشکِ ثبت‌شده (همراه وعده و دو ساعت بعد وعده) نیست و نیاز به تصمیم خانواده/تیم درمان دارد."
     val formula = "قند ${faNum(glucose)} بالای ${faNum(dose.threshold)} است. " +
         "حساب اصلاحی: (${faNum(glucose)}−${faNum(dose.threshold)})÷" +
         "${faNum(dose.correctionDivisor)}×${faNum(coefficient, 1)} = " +
-        "${faNum(raw, 2)} واحد؛ بعد از گرد کردن ${faNum(suggested)} واحد."
+        "${faNum(raw, 2)} واحد؛ بعد از گرد کردن ${faNum(suggested)} واحد. " +
+        roundingExplanationFa(raw, dose.roundingStep, glucose)
     return if (suggested > 0) base(
-        PostMealCorrectionOutcome.INJECT, formula + activeFa +
+        PostMealCorrectionOutcome.INJECT, formula + activeFa + scopeFa +
             " فقط همین را بزن و «زدم» را ثبت کن؛ دوباره پشت سر هم نزن.",
         raw, suggested, prevUnits, prevAt,
+        short = "قند ${faNum(glucose)} بالاست. اصلاحی ${faNum(suggested)} واحد بزن.",
     ) else base(
         PostMealCorrectionOutcome.NO_INJECT_ROUNDED_ZERO, formula + activeFa +
             " با قلم واحدی صفر می‌شود؛ الان اصلاحی نزن.",
         raw, 0.0, prevUnits, prevAt,
+        short = "الان اصلاحی نزن؛ حسابش صفر واحد شد.",
     )
 }

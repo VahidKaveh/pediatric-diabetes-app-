@@ -65,7 +65,26 @@ data class KetoneDecision(
     val messageFa: String,
     val reason: String,
     val recheckGlucoseMinutes: Int?,
-)
+    /* One short line for the caregiver; detail in messageFa. */
+    val shortFa: String = "",
+) {
+    val needsStrip: Boolean
+        get() = level == KetoneLevel.TEST_NOW || level == KetoneLevel.URGENT
+}
+
+/** «نوار ندارم» must never be a dead end: a practical next step. */
+const val KETONE_NO_STRIP_SHORT_FA =
+    "نوار کتون نداری؛ همین امروز از داروخانه نوار کتون تهیه کن. " +
+        "تا آن وقت قند و حالش را زیر نظر بگیر."
+
+const val KETONE_NO_STRIP_DETAIL_FA =
+    "قدم عملی: همین امروز نوار کتون از داروخانه تهیه کن و وقتی رسید " +
+        "همان لحظه تست کن و نتیجه را در برنامه بزن. تا آن وقت قند را " +
+        "طبق برنامه دوباره بگیر، اگر می‌تواند بنوشد آب جرعه‌جرعه بده " +
+        "و انسولین پایه را قطع نکن. منتظر نوار نمان اگر هر کدام از این " +
+        "علامت‌ها هست: تهوع یا استفراغ، دل‌درد، نفس تند، خواب‌آلودگی " +
+        "غیرعادی یا بی‌حالی — در این صورت همین حالا با پزشک یا " +
+        "اورژانس تماس بگیر."
 
 fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
     /* Corrupt settings fall back to the encoded standard. */
@@ -86,6 +105,7 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
             "این علامت‌ها مهم‌اند. همین حالا کتون را تست کن و منتظر نمان؛ " +
                 "با پزشک یا اورژانس تماس بگیر.$planSuffix",
             "danger_symptoms", null,
+            shortFa = "همین حالا با پزشک یا اورژانس تماس بگیر؛ کتون هم تست شود. نوار داری؟",
         )
     }
     if (KetoneSymptom.MISSED_INSULIN in symptoms) {
@@ -94,6 +114,7 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
             "ممکن است انسولین نرسیده باشد. همین حالا کتون را تست کن و " +
                 "نتیجه‌اش را اینجا بزن.$planSuffix",
             "missed_insulin", null,
+            shortFa = "کتون را تست کن. نوار داری؟",
         )
     }
     if (input.sick || symptoms.isNotEmpty()) {
@@ -102,6 +123,7 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
             "چون بیمار است، کتون را تست کن؛ حتی اگر قند بالا نیست. " +
                 "نتیجه‌اش را اینجا بزن.$planSuffix",
             "illness", null,
+            shortFa = "چون بیمار است کتون را تست کن. نوار داری؟",
         )
     }
 
@@ -128,6 +150,7 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
                         "شد با پزشک تماس بگیر.$planSuffix"
                 },
                 "ketone_positive_still_high", null,
+                shortFa = if (large) "همین حالا با پزشک یا اورژانس تماس بگیر." else "کتون را دوباره تست کن. نوار داری؟",
             )
         }
     }
@@ -169,6 +192,7 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
             "طبق دستور پزشک، همین حالا کتون را تست کن و نتیجه‌اش را " +
                 "اینجا بزن.$planSuffix",
             "doctor_first_high", null,
+            shortFa = "کتون را تست کن. نوار داری؟",
         )
     }
     if (episodeStart != null && minsSinceStart != null) {
@@ -186,6 +210,7 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
                         "نتیجه‌اش را اینجا بزن.$planSuffix"
                 },
                 "not_falling", null,
+            shortFa = "قند پایین نیامده؛ کتون را تست کن. نوار داری؟",
             )
         }
         if (g > 300 && minsSinceStart >= 180) {
@@ -194,6 +219,7 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
                 "قند هنوز بالای ${faNum(300)} است. همین حالا کتون را تست " +
                     "کن و نتیجه‌اش را اینجا بزن.$planSuffix",
                 "over300_3h", null,
+            shortFa = "قند هنوز بالاست؛ کتون را تست کن. نوار داری؟",
             )
         }
         if (minsSinceStart >= persistence) {
@@ -202,6 +228,7 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
                 "قند هنوز بالاست و پایین نیامده. همین حالا کتون را تست " +
                     "کن و نتیجه‌اش را اینجا بزن.$planSuffix",
                 "persistent_high", null,
+            shortFa = "قند هنوز بالاست؛ کتون را تست کن. نوار داری؟",
             )
         }
         return KetoneDecision(

@@ -1,77 +1,192 @@
 package ir.ckar.diabetesapp.platform
 
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationCompat
-import ir.ckar.diabetesapp.MainActivity
+import androidx.core.app.RemoteInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
-/** Fires a scheduled alarm as a high-importance notification. */
+/**
+ * Fires one alarm occurrence and arms its next پیگیری.
+ *
+ * Firing is not completion: the occurrence stays in the registry
+ * with a follow-up trigger until domain reconciliation cancels
+ * it (value entered / basal recorded / insulin confirmed / check
+ * window expired in the domain). A refresh is also enqueued so
+ * the widget and the wanted-set catch up with the due state even
+ * if nobody opens the app.
+ */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         NotificationChannels.ensure(context)
         val id = intent.getStringExtra(AlarmScheduler.EXTRA_ID) ?: return
-        val kind = intent.getStringExtra(AlarmScheduler.EXTRA_KIND) ?: "alarm"
-        val title = intent.getStringExtra(AlarmScheduler.EXTRA_TITLE) ?: "یادآوری"
-        val body = intent.getStringExtra(AlarmScheduler.EXTRA_BODY) ?: ""
-        val destination = intent.getStringExtra(AlarmScheduler.EXTRA_DESTINATION) ?: "HOME"
-
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(AlarmScheduler.EXTRA_DESTINATION, destination)
-            putExtra(AlarmScheduler.EXTRA_ID, id)
-        }
-        val openPending = PendingIntent.getActivity(
-            context, id.hashCode(), openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        val registered = AlarmScheduler.byId(context, id)
+        val alarm = registered ?: ScheduledAlarm(
+            id = id,
+            kind = intent.getStringExtra(AlarmScheduler.EXTRA_KIND)
+                ?: "alarm",
+            triggerAtMillis = System.currentTimeMillis(),
+            titleFa = intent.getStringExtra(AlarmScheduler.EXTRA_TITLE)
+                ?: "یادآوری",
+            bodyFa = intent.getStringExtra(AlarmScheduler.EXTRA_BODY)
+                ?: "",
+            destination = intent.getStringExtra(
+                AlarmScheduler.EXTRA_DESTINATION) ?: "HOME",
+            dueAtMs = intent.getLongExtra(
+                AlarmScheduler.EXTRA_DUE_AT,
+                System.currentTimeMillis()),
+            baseIds = intent.getStringArrayListExtra(
+                AlarmScheduler.EXTRA_BASE_IDS) ?: listOf(id),
+            actionKinds = intent.getStringArrayListExtra(
+                AlarmScheduler.EXTRA_ACTION_KINDS) ?: emptyList(),
+            urgent = intent.getBooleanExtra(
+                AlarmScheduler.EXTRA_URGENT, false),
+            repeatMinutes = intent.getIntExtra(
+                AlarmScheduler.EXTRA_REPEAT, 15),
+            sound = intent.getBooleanExtra(
+                AlarmScheduler.EXTRA_SOUND, true),
+            vibrate = intent.getBooleanExtra(
+                AlarmScheduler.EXTRA_VIBRATE, true),
+            attempt = intent.getIntExtra(
+                AlarmScheduler.EXTRA_ATTEMPT, 0),
         )
+        val now = System.currentTimeMillis()
+        val fired = alarm.copy(attempt = alarm.attempt + 1)
+        AlarmNotifications.post(context, fired)
 
-        val publicVersion = NotificationCompat.Builder(
-            context, NotificationChannels.channelForKind(kind))
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("یادآوری CKAR")
-            .setContentText("برای دیدن، برنامه را باز کن.")
-            .build()
-        val builder = NotificationCompat.Builder(context, NotificationChannels.channelForKind(kind))
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion)
-            .setAutoCancel(true)
-            .setContentIntent(openPending)
-            // Full-screen only where the platform grants it; otherwise
-            // this degrades to a heads-up notification.
-            .setFullScreenIntent(openPending, true)
-        if (kind.startsWith("confirmInsulin")) {
-            // Actions open the confirm screen (warnings + duplicate
-            // guard live there); they never inject-record directly.
-            fun actionPending(label: String, code: Int): PendingIntent {
-                val ai = Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    putExtra(AlarmScheduler.EXTRA_DESTINATION, "CONFIRM_PENDING")
-                    putExtra("confirm_choice", label)
-                }
-                return PendingIntent.getActivity(context, code, ai,
-                    PendingIntent.FLAG_UPDATE_CURRENT or
-                        PendingIntent.FLAG_IMMUTABLE)
-            }
-            builder.addAction(0, "زدم", actionPending("injected", id.hashCode() + 1))
-            builder.addAction(0, "نزدم", actionPending("not_injected", id.hashCode() + 2))
+        val next = nextAlarmFollowUpMs(
+            kind = fired.kind,
+            dueAtMs = fired.dueAtMs,
+            firedAtMs = now,
+            attempt = fired.attempt,
+            repeatMinutes = fired.repeatMinutes,
+        )
+        if (next != null) {
+            AlarmScheduler.schedule(
+                context, fired.copy(triggerAtMillis = next))
+        } else if (fired.kind == "test") {
+            AlarmScheduler.cancel(context, fired.id)
+            // The test notification itself must stay visible.
+            AlarmNotifications.post(context, fired)
+        } else {
+            // Receiver chain exhausted: keep the occurrence known
+            // (trigger in the past) so boot/worker reconciliation
+            // re-derives it from the log instead of forgetting a
+            // check the domain may still want.
+            AlarmScheduler.remember(
+                context, fired.copy(triggerAtMillis = now))
         }
-        val notification = builder.build()
+        PlatformWorkers.enqueueRefreshNow(context)
+        PlatformWorkers.enqueueSync(context)
+    }
+}
 
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.notify(id.hashCode(), notification)
-        // One-shot: drop from the persisted registry.
-        AlarmScheduler.cancel(context, id)
+/**
+ * Notification actions, including answers bridged back from a
+ * paired watch: direct glucose entry (RemoteInput), guarded
+ * insulin confirmation, and swipe-dismiss handling.
+ */
+class AlarmActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getStringExtra(AlarmScheduler.EXTRA_ID)
+            ?: return
+        when (intent.action) {
+            AlarmNotifications.ACTION_DISMISSED -> onDismissed(context, id)
+            AlarmNotifications.ACTION_GLUCOSE_INPUT ->
+                onGlucoseInput(context, intent, id)
+            AlarmNotifications.ACTION_CONFIRM ->
+                onConfirm(context, intent, id)
+        }
+    }
+
+    /**
+     * Swiping the alert away is not completion. If the check is
+     * still wanted, bring the next پیگیری closer (2 minutes)
+     * instead of letting the dismissal delete a necessary check.
+     */
+    private fun onDismissed(context: Context, id: String) {
+        val alarm = AlarmScheduler.byId(context, id) ?: return
+        if (alarm.kind == "test") return
+        val sooner = System.currentTimeMillis() + 2 * 60000L
+        if (alarm.triggerAtMillis > sooner) {
+            AlarmScheduler.schedule(
+                context, alarm.copy(triggerAtMillis = sooner))
+        }
+    }
+
+    private fun onGlucoseInput(
+        context: Context, intent: Intent, id: String,
+    ) {
+        val text = RemoteInput.getResultsFromIntent(intent)
+            ?.getCharSequence(AlarmNotifications.REMOTE_INPUT_GLUCOSE)
+            ?.toString()?.trim().orEmpty()
+        val hypo = intent.getBooleanExtra(
+            AlarmNotifications.EXTRA_HYPO, false)
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val controller = ir.ckar.diabetesapp.integration
+                    .AppFactory.controller(
+                        context.applicationContext,
+                        CoroutineScope(Dispatchers.Default),
+                    )
+                controller.ensureLoaded()
+                val accepted = controller.saveGlucoseFromNotification(
+                    text, hypo)
+                if (accepted) {
+                    // Immediate feedback on phone + watch; the
+                    // follow-up chain itself is cancelled by
+                    // domain reconciliation after the save, and
+                    // re-alerts if the save somehow failed.
+                    AlarmScheduler.dismissNotification(context, id)
+                } else {
+                    AlarmScheduler.byId(context, id)?.let { alarm ->
+                        AlarmNotifications.post(
+                            context, alarm,
+                            errorFa = "عدد قند درست نبود؛ " +
+                                "بین ۲۰ تا ۸۰۰ بنویس یا برنامه را باز کن.",
+                        )
+                    }
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    private fun onConfirm(context: Context, intent: Intent, id: String) {
+        val injected = intent.getStringExtra(
+            AlarmNotifications.EXTRA_CHOICE) == "injected"
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val controller = ir.ckar.diabetesapp.integration
+                    .AppFactory.controller(
+                        context.applicationContext,
+                        CoroutineScope(Dispatchers.Default),
+                    )
+                controller.ensureLoaded()
+                if (controller.confirmFromNotification(injected)) {
+                    AlarmScheduler.dismissNotification(context, id)
+                } else {
+                    // Duplicate-dose / warning guard refused the
+                    // shortcut: keep پیگیری alive and say plainly
+                    // that the app must be opened.
+                    AlarmScheduler.byId(context, id)?.let { alarm ->
+                        AlarmNotifications.post(
+                            context, alarm,
+                            errorFa = "این تأیید را از اعلان نمی‌شود " +
+                                "ثبت کرد؛ برنامه را باز کن و آنجا " +
+                                "«زدم/نزدم» را بزن.",
+                        )
+                    }
+                }
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 
@@ -87,6 +202,7 @@ class BootReceiver : BroadcastReceiver() {
                 NotificationChannels.ensure(context)
                 AlarmScheduler.rescheduleAll(context)
                 PlatformWorkers.enqueuePeriodicChecks(context)
+                PlatformWorkers.enqueueRefreshNow(context)
                 PlatformWorkers.enqueueSync(context)
             }
         }

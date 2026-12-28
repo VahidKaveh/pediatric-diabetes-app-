@@ -167,8 +167,10 @@ fun addEntryArgs(e: StoredEntry): Map<String, Any?> = linkedMapOf(
 )
 
 /** One canonical label for local, server and legacy rows. Explicit
- * Persian variants and machine contexts (camelCase, snake_case,
- * kebab-case) all mean the same check; unknown stays unknown. */
+ * Persian variants mean the same check; unknown stays unknown.
+ * The machine-context table is only for possible legacy/other
+ * clients: no current client writes `context` (verified), so it
+ * must never be relied on for today's data. */
 fun normalizeGlucoseLabel(label: String?, context: String?): String {
     when (label?.trim()) {
         "قبل خواب", "قبل از خواب", "پیش از خواب" -> return "قبل خواب"
@@ -189,6 +191,10 @@ fun normalizeGlucoseLabel(label: String?, context: String?): String {
         "beforesnack" -> "قبل میان‌وعده"
         "beforedinner" -> "قبل شام"
         "night", "nightcheck", "threeam", "3am" -> "۳ بامداد"
+        "afterbreakfast", "afterlunch", "afterdinner",
+        "aftersnack", "aftermeal" -> "دو ساعت بعد غذا"
+        "latefatprotein", "latecheck" -> "دیررس بعد غذای چرب"
+        "other" -> "دیگر"
         else -> ""
     }
 }

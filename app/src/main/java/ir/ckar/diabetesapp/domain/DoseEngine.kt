@@ -55,6 +55,10 @@ data class DoseContext(
     val pendingInsulin: Boolean = false,
     /* Carbs (g) of recent zero-dose carb snacks in the insulin window. */
     val recentZeroDoseCarbG: Double = 0.0,
+    /* Correction card merged into this food: food + correction are
+       rounded ONCE together and snack IOB subtraction must not eat
+       the doctor correction. */
+    val mergedCorrection: Boolean = false,
 )
 
 enum class DoseOutcome { HYPO, NO_SEPARATE, NORMAL, RECHECK, ASK }
@@ -69,7 +73,7 @@ data class DoseResult(
     val correction: Double,
     val fatProteinExtraUnits: Double,
     val raw: Double,
-    val directionUp: Boolean,
+    val roundedUp: Boolean,
     val exactThreshold: Boolean,
     val reasonFa: String,
     val activeInsulin: Double?,
@@ -107,7 +111,7 @@ fun calculateDose(
             outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
             formulaUnits = 0.0, learningSuggestion = null,
             normalFinalUnits = 0.0, foodInsulin = 0.0, correction = 0.0,
-            fatProteinExtraUnits = 0.0, raw = 0.0, directionUp = false,
+            fatProteinExtraUnits = 0.0, raw = 0.0, roundedUp = false,
             exactThreshold = false,
             reasonFa = "وعده یا ضریب غذا مشخص نیست؛ از تیم درمان بپرس.",
             activeInsulin = null, minutesSinceRapid = null,
@@ -139,8 +143,8 @@ fun calculateDose(
     val exactThreshold = glucose == s.threshold
     /* Exactly at the threshold the regimen rounds DOWN with no
        correction; UP applies only when a doctor confirmed it. */
-    val roundedRaw = roundDoctor(raw, step, glucose)
-    val directionUp = roundedRaw > raw + 1e-9
+    val roundedRaw = roundDoctor(raw, step, glucose, s.threshold)
+    val roundedUp = roundedRaw > raw + 1e-9
     val normalFinalUnits = max(0.0, roundedRaw) + fatExtraStep
 
     val warningsFa = mutableListOf<String>()
@@ -195,7 +199,7 @@ fun calculateDose(
             normalFinalUnits = normalFinalUnits,
             foodInsulin = foodInsulin, correction = correction,
             fatProteinExtraUnits = fatExtraStep, raw = raw,
-            directionUp = directionUp, exactThreshold = exactThreshold,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
             reasonFa = "قند زیر حد افت است؛ اول حالت افت قند.",
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = false, ketoneAlert = ketoneAlert,
@@ -211,7 +215,7 @@ fun calculateDose(
             formulaUnits = 0.0, learningSuggestion = null,
             normalFinalUnits = 0.0, foodInsulin = foodInsulin,
             correction = 0.0, fatProteinExtraUnits = 0.0, raw = raw,
-            directionUp = directionUp, exactThreshold = exactThreshold,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
             reasonFa = "قند این حساب تازه نیست و خوراکی واحد دارد؛ اول " +
                 "قند تازه بگیر، بعد تصمیم بگیر.",
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
@@ -228,7 +232,7 @@ fun calculateDose(
             formulaUnits = 0.0, learningSuggestion = null,
             normalFinalUnits = 0.0, foodInsulin = foodInsulin,
             correction = correction, fatProteinExtraUnits = 0.0,
-            raw = raw, directionUp = directionUp,
+            raw = raw, roundedUp = roundedUp,
             exactThreshold = exactThreshold,
             reasonFa = "کربوهیدرات یک خوراکی این وعده معلوم نیست و صفر " +
                 "حساب نمی‌شود؛ برچسبش را ببین یا از تیم درمان بپرس، " +
@@ -268,7 +272,7 @@ fun calculateDose(
             normalFinalUnits = normalFinalUnits,
             foodInsulin = foodInsulin, correction = correction,
             fatProteinExtraUnits = fatExtraStep, raw = raw,
-            directionUp = directionUp, exactThreshold = exactThreshold,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
             reasonFa = if (normalFinalUnits == 0.0) {
                 if (raw > 0) {
                     "حساب خام کمتر از یک واحد شد و با قلم واحدی صفر " +
@@ -297,7 +301,7 @@ fun calculateDose(
                 normalFinalUnits = fatExtraStep,
                 foodInsulin = foodInsulin, correction = correction,
                 fatProteinExtraUnits = fatExtraStep, raw = raw,
-                directionUp = directionUp,
+                roundedUp = roundedUp,
                 exactThreshold = exactThreshold,
                 reasonFa = "برای این خوراکی پرچرب/پرپروتئین انسولین اضافه " +
                     "طبق تنظیم دکتر هست، ولی قند تازه نداریم؛ اول قند " +
@@ -314,7 +318,7 @@ fun calculateDose(
             normalFinalUnits = 0.0, foodInsulin = foodInsulin,
             correction = correction,
             fatProteinExtraUnits = fatExtraStep, raw = raw,
-            directionUp = directionUp, exactThreshold = exactThreshold,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
             reasonFa = if (glucose >= s.ketoneThreshold) {
                 "خوراکی بدون واحد است، ولی قند قبلی بالا بوده است؛ قند " +
                     "تازه بگیر تا اصلاحی و کتون روشن شود."
@@ -328,11 +332,34 @@ fun calculateDose(
         )
     }
 
+    if (ctx.mergedCorrection && meal == MealKey.SNACK) {
+        val duplicateWarning = normalFinalUnits > 0 &&
+            minutesSinceRapid != null && minutesSinceRapid >= 0 &&
+            minutesSinceRapid < s.duplicateHours * 60
+        return DoseResult(
+            outcome = if (normalFinalUnits == 0.0) {
+                DoseOutcome.NO_SEPARATE
+            } else DoseOutcome.NORMAL,
+            suggestedUnits = normalFinalUnits,
+            formulaUnits = normalFinalUnits, learningSuggestion = null,
+            normalFinalUnits = normalFinalUnits,
+            foodInsulin = foodInsulin, correction = correction,
+            fatProteinExtraUnits = fatExtraStep, raw = raw,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
+            reasonFa = "غذا و اصلاحی با هم حساب شد؛ اصلاحی جدا نزن، " +
+                "فقط همین یک تزریق.",
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = duplicateWarning,
+            ketoneAlert = ketoneAlert, warningsFa = warningsFa,
+            iobTrust = 1.0,
+        )
+    }
+
     val advice = snackAdvice(
         SnackAdviceInput(
             glucose = glucose, foodUnits = foodUnits, rawDose = raw,
             normalFinalUnits = normalFinalUnits - fatExtraStep,
-            roundingStep = step, directionUp = directionUp,
+            roundingStep = step, glucoseForRounding = glucose,
             hasUnknownCarbs = ctx.hasUnknownCarbs,
             hypoThreshold = s.hypoThreshold,
             correctionThreshold = s.threshold,
@@ -372,7 +399,7 @@ fun calculateDose(
         normalFinalUnits = normalFinalUnits,
         foodInsulin = foodInsulin, correction = correction,
         fatProteinExtraUnits = fatExtraStep, raw = raw,
-        directionUp = directionUp, exactThreshold = exactThreshold,
+        roundedUp = roundedUp, exactThreshold = exactThreshold,
         reasonFa = advice.reasonFa,
         activeInsulin = advice.activeInsulin,
         minutesSinceRapid = advice.minutesSinceRapid,

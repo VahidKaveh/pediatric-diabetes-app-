@@ -34,6 +34,10 @@ data class NextStepInput(
     val hypoThreshold: Double = DoctorDefaults.HYPO_THRESHOLD,
     val hypoRetestEnabled: Boolean = true,
     val ketoneThreshold: Double = DoctorDefaults.KETONE_THRESHOLD,
+    /* Same sleep boundary inputs as checkAlarms (X8). */
+    val fastingTime: String = DoctorDefaults.FASTING_WINDOW_START,
+    val fastingEnabled: Boolean = true,
+    val nightAlarmEnabled: Boolean = true,
 )
 
 enum class DueKind { BASAL, NIGHT, TWO_HOUR, BEDTIME }
@@ -48,7 +52,7 @@ data class NextStepDecision(
 
 /** Tehran windows in which a meal start card may show. */
 private val MEAL_WINDOWS = listOf(
-    Triple(MealKey.BREAKFAST, 6 * 60 + 30, 10 * 60 + 30),
+    Triple(MealKey.BREAKFAST, 9 * 60, 10 * 60 + 30),
     Triple(MealKey.LUNCH, 12 * 60, 15 * 60),
     Triple(MealKey.SNACK, 16 * 60, 18 * 60 + 30),
     Triple(MealKey.DINNER, 18 * 60 + 30, 23 * 60),
@@ -81,17 +85,24 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     val bedtimeBlocked = bedtimeAnchor != null &&
         bedtimeMergeBlocked(bedtimeAnchor, entries)
     val nightBoundaryMs = if (bedtimeAnchor != null &&
-        input.nightCheckEnabled
+        input.nightCheckEnabled && input.nightAlarmEnabled
     ) {
         nextSlotAfterMs(
             bedtimeAnchor.occurredAtMs,
             timeToMinutes(input.nightCheckTime) ?: 3 * 60,
         )
     } else null
-    /* Without a night check the merge still ends the duplicate
-       wake-up; a high reading keeps its own recheck alarm, which
-       the caller passes in nextAlarms. */
-    val sleepBoundaryMs = nightBoundaryMs ?: Long.MAX_VALUE
+    /* Identical boundary to checkAlarms: the earlier of the night
+       check and the morning fasting slot (anchor + 8 h when fasting
+       is disabled). Without an anchor nothing merges. */
+    val sleepBoundaryMs = if (bedtimeAnchor == null) Long.MAX_VALUE
+    else minOf(
+        nightBoundaryMs ?: Long.MAX_VALUE,
+        if (input.fastingEnabled) nextSlotAfterMs(
+            bedtimeAnchor.occurredAtMs,
+            timeToMinutes(input.fastingTime) ?: 9 * 60,
+        ) else bedtimeAnchor.occurredAtMs + 8 * 3600000,
+    )
 
     val readings = entries
         .filter {
@@ -130,7 +141,7 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
             dayOf(it) == today &&
             it.occurredAtMs <= nowMs + 5 * 60000 &&
             ((it.label == "قبل خواب" && minutesOf(it) >= bedtimeMin - 120) ||
-                minutesOf(it) >= bedtimeMin - 30)
+                (it.label.isEmpty() && minutesOf(it) >= bedtimeMin - 30))
     } || (bedtimeAnchor?.label == "قبل خواب" &&
         nowMs - bedtimeAnchor.occurredAtMs <= 12 * 3600000)
     val bedtimeDue = input.remindBedtime && nowMin >= bedtimeMin &&
@@ -181,12 +192,15 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     val candidates = input.nextAlarms.ifEmpty {
         listOfNotNull(input.nextAlarm)
     }.filter { it.atMs > nowMs }.sortedBy { it.atMs }
-    val next = candidates.firstOrNull { alarm ->
+    /* The caller's upcomingAlarms list already applied the bedtime
+       merge with full entry identity; filtering it again by id
+       prefix hid real earlier alarms (snack after bedtime, a later
+       high reading). Only the legacy single-alarm path is filtered. */
+    val next = if (input.nextAlarms.isNotEmpty()) {
+        candidates.firstOrNull()
+    } else candidates.firstOrNull { alarm ->
         if (bedtimeAnchor == null || bedtimeBlocked) return@firstOrNull true
         val ids = alarm.id.split("+")
-        /* Skip alarms the bedtime reading already covers, even if a
-           caller handed us a list computed before it was recorded.
-           Urgent alarms (hypo/ketone/confirm) are never skipped. */
         if (alarm.urgent) return@firstOrNull true
         val mergedTwoHour = ids.any { it.startsWith("twoHour:") } &&
             alarm.atMs > bedtimeAnchor.occurredAtMs &&
@@ -194,7 +208,8 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
             !((bedtimeAnchor.glucose ?: Double.MAX_VALUE) <
                 input.hypoThreshold && !input.hypoRetestEnabled)
         val mergedHigh = ids.any { it.startsWith("highRecheck:") } &&
-            nightBoundaryMs != null && alarm.atMs <= nightBoundaryMs &&
+            nightBoundaryMs != null &&
+            nightBoundaryMs - alarm.atMs in 0..90 * 60000 &&
             (bedtimeAnchor.glucose ?: 0.0) >= input.ketoneThreshold
         val satisfiedBedtime = ids.contains("bedtime") &&
             alarm.atMs - bedtimeAnchor.occurredAtMs in

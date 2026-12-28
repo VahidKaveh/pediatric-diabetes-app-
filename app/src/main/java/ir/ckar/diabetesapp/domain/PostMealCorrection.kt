@@ -1,13 +1,11 @@
 package ir.ckar.diabetesapp.domain
 
-import kotlin.math.abs
-
 /* Doctor order (2026-12-27, clarified by the family the same day):
  * at the two-hour check after breakfast/lunch/dinner, glucose above
  * 150 gets a fresh rapid correction:
  *   (glucose - 150) / 100 * current coefficient
- * rounded by the doctor rule; exactly 0.5 uses the labelled family
- * rule in roundDoctor. The meal dose itself is expected to still be
+ * rounded to the nearest pen step (fraction <half down, >half up;
+ * exactly half is the family rule in roundDoctor). The meal dose itself is expected to still be
  * active and is shown, not used to cancel the doctor's correction.
  * A second correction for the same meal, another rapid after the
  * meal, or an unconfirmed rapid blocks a new automatic instruction. */
@@ -28,6 +26,8 @@ data class PostMealCorrectionDecision(
     val previousRapidUnits: Double? = null,
     val previousRapidAtMs: Long? = null,
     val reasonFa: String = "",
+    /* One short line for the caregiver; calculation in reasonFa. */
+    val shortFa: String = "",
 )
 
 fun decidePostMealCorrection(
@@ -69,6 +69,7 @@ fun decidePostMealCorrection(
         raw: Double = 0.0,
         suggested: Double = 0.0,
         reason: String,
+        short: String = "",
     ) = PostMealCorrectionDecision(
         outcome = outcome,
         meal = meal.meal,
@@ -81,6 +82,7 @@ fun decidePostMealCorrection(
         previousRapidUnits = previousUnits,
         previousRapidAtMs = previousAt,
         reasonFa = reason,
+        shortFa = short.ifBlank { reason },
     )
     if (!coeff.isFinite() || coeff <= 0 || !dose.threshold.isFinite() ||
         dose.threshold <= 0 || !dose.correctionDivisor.isFinite() ||
@@ -140,19 +142,13 @@ fun decidePostMealCorrection(
     }
 
     val raw = ((glucose - dose.threshold) / dose.correctionDivisor) * coeff
-    val suggested = roundDoctor(raw, dose.roundingStep, glucose)
+    val suggested = roundDoctor(raw, dose.roundingStep, glucose, dose.threshold)
     val previousFa = if (previousUnits != null && previousAt != null) {
         " انسولین ${meal.meal!!.fa} ${faNum(previousUnits)} واحد ساعت ${tehranTimeFa(previousAt)} بوده؛ این اصلاحی جدا طبق دستور پزشک است."
     } else {
         " برای ${meal.meal!!.fa} انسولین سریع ثبت نشده؛ این اصلاحی طبق دستور پزشک است."
     }
-    val scaled = raw / dose.roundingStep
-    val exactHalf = abs((scaled - kotlin.math.floor(scaled + 1e-9)) - 0.5) <= 1e-9
-    val roundingFa = if (exactHalf) {
-        " کسر دقیقاً ۰٫۵ شد؛ گرد کردن با قانون خانواده است، نه دستور پزشک: قند بالای ۱۸۰ بالا، ۱۸۰ و پایین‌تر پایین."
-    } else {
-        " گرد کردن طبق دستور پزشک است: کسر زیر ۰٫۵ پایین و بالای ۰٫۵ بالا."
-    }
+    val roundingFa = " " + roundingExplanationFa(raw, dose.roundingStep, glucose)
     val formulaFa = "قند دو ساعت بعد ${meal.meal!!.fa} (${faNum(elapsedMinutes)} دقیقه بعد از وعده) ${faNum(glucose)} و بالای ${faNum(dose.threshold)} است. " +
         "حساب اصلاحی: (${faNum(glucose)}−${faNum(dose.threshold)})÷${faNum(dose.correctionDivisor)}×${faNum(coeff, 1)} = ${faNum(raw, 2)} واحد؛ " +
         "بعد از گرد کردن ${faNum(suggested)} واحد."
@@ -163,6 +159,7 @@ fun decidePostMealCorrection(
             suggested = suggested,
             reason = formulaFa + previousFa + roundingFa +
                 " فقط همین یک اصلاحی را بزن و «زدم» را ثبت کن؛ دوباره پشت سر هم نزن.",
+            short = "قند ${faNum(glucose)} بالاست. اصلاحی ${faNum(suggested)} واحد بزن.",
         )
     } else {
         base(
@@ -171,6 +168,7 @@ fun decidePostMealCorrection(
             suggested = 0.0,
             reason = formulaFa + previousFa + roundingFa +
                 " با قلم واحدی صفر می‌شود؛ الان اصلاحی نزن.",
+            short = "الان اصلاحی نزن؛ حسابش صفر واحد شد.",
         )
     }
 }

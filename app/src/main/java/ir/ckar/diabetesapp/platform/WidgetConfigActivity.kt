@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +56,7 @@ class WidgetConfigActivity : ComponentActivity() {
         val initial = NextStepWidget.configOf(this, widgetId)
         setContent {
             DiabetesTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
                 WidgetConfigContent(
                     initial = initial,
                     onSave = { config ->
@@ -68,6 +70,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         finish()
                     },
                 )
+                }
             }
         }
     }

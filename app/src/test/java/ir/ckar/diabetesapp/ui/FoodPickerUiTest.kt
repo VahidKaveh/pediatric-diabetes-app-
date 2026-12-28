@@ -3,6 +3,7 @@ package ir.ckar.diabetesapp.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -10,6 +11,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import ir.ckar.diabetesapp.domain.FoodBank
+import ir.ckar.diabetesapp.domain.illnessFoodWarning
 import ir.ckar.diabetesapp.ui.screens.MealFoodScreen
 import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 import org.junit.Assert.assertEquals
@@ -117,6 +120,60 @@ class FoodPickerUiTest {
         }
         composeRule.onNodeWithText("در این دسته هنوز خوراکی نیست.")
             .assertExists()
+    }
+
+    @Test fun illnessWarningShowsInSelectedFoodCard() {
+        val soda = FoodBank.ITEMS.first { it.id == "soda" }
+        val warning = illnessFoodWarning(soda, 1.0, illness = true)!!
+        composeRule.setContent {
+            DiabetesTheme {
+                screen(
+                    MealUiState(
+                        meal = MealKind.LUNCH,
+                        illness = true,
+                        canContinue = true,
+                        foods = listOf(
+                            FoodUiItem(
+                                "soda", "نوشابه معمولی", "نصف لیوان",
+                                "۱ واحد غذا", quantity = 1.0,
+                                illnessWarningFa = warning.messageFa,
+                            ),
+                        ),
+                    ),
+                )()
+            }
+        }
+        composeRule.onNodeWithText("هشدار غذای بیماری")
+            .performScrollTo().assertExists()
+        composeRule.onNodeWithText("ممنوع نیست", substring = true)
+            .assertExists()
+        composeRule.onNodeWithText("دوغ ساده", substring = true)
+            .assertExists()
+        // Warning only: continuing is never blocked.
+        composeRule.onNodeWithText("ادامه").assertIsEnabled()
+    }
+
+    @Test fun noIllnessWarningWithoutIllnessTick() {
+        composeRule.setContent {
+            DiabetesTheme {
+                screen(
+                    MealUiState(
+                        meal = MealKind.LUNCH,
+                        illness = false,
+                        canContinue = true,
+                        foods = listOf(
+                            FoodUiItem(
+                                "soda", "نوشابه معمولی", "نصف لیوان",
+                                "۱ واحد غذا", quantity = 1.0,
+                            ),
+                        ),
+                    ),
+                )()
+            }
+        }
+        composeRule.onNodeWithText("نوشابه معمولی").assertExists()
+        composeRule.onNodeWithText("هشدار غذای بیماری")
+            .assertDoesNotExist()
     }
 
     @Test fun largeFontStillShowsPageAndButton() {

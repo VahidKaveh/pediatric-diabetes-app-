@@ -45,6 +45,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".platform.AlarmActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".platform.BootReceiver"
             android:exported="true">
             <intent-filter>

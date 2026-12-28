@@ -24,10 +24,15 @@ CP="app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug
   ir.ckar.diabetesapp.integration.IntegrationTest \
   ir.ckar.diabetesapp.ui.CardTextTest \
   ir.ckar.diabetesapp.platform.WidgetStateTest \
+  ir.ckar.diabetesapp.platform.AlarmFollowUpTest \
+  ir.ckar.diabetesapp.domain.AlarmOccurrenceTest \
   ir.ckar.diabetesapp.domain.FoodSourceLayerTest \
   ir.ckar.diabetesapp.domain.FoodSearchPagingTest \
   ir.ckar.diabetesapp.domain.Test7RegressionTest \
   ir.ckar.diabetesapp.domain.Test9BedtimeMergeTest \
   ir.ckar.diabetesapp.domain.DailyTipTest \
-  ir.ckar.diabetesapp.domain.TodayAndCorrectionTest
+  ir.ckar.diabetesapp.domain.IllnessFoodTest \
+  ir.ckar.diabetesapp.domain.TodayAndCorrectionTest \
+  ir.ckar.diabetesapp.domain.Test12ReviewTest \
+  ir.ckar.diabetesapp.domain.Test13ReviewTest
 "$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" ir.ckar.diabetesapp.domain.DomainGoldenTestsKt

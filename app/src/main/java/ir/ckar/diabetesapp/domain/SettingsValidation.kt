@@ -338,9 +338,9 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
         s.suppliesStripExpiryDate)
 
     if (d.exactThresholdUp && !d.exactThresholdDoctorConfirmed) {
-        err("exactThresholdBehavior", "گرد کردن در قند دقیقاً روی مرز",
-            "گرد کردن رو به بالا در قند دقیقاً روی مرز فقط با تأیید پزشک " +
-                "ذخیره می‌شود؛ تا آن وقت رفتار دستور فعلی رو به پایین است.")
+        err("exactThresholdBehavior", "اصلاحی در قند دقیقاً روی مرز",
+            "اصلاحی در قند دقیقاً روی مرز فقط با تأیید پزشک ذخیره " +
+                "می‌شود؛ دستور فعلی اصلاحی را فقط بالای مرز می‌دهد.")
     }
     if (s.learning.applyToDose && !s.learning.enabled) {
         err("learningApplyToDose", "اعمال یادگیری روی دوز",

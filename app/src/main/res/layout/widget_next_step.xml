@@ -48,7 +48,7 @@
             android:textColor="@color/widget_on_accent"
             android:textSize="16sp"
             android:textStyle="bold"
-            android:maxLines="1"
+            android:maxLines="2"
             android:ellipsize="end" />
         <TextView
             android:id="@+id/widget_detail"
@@ -58,7 +58,7 @@
             android:text="برنامه را باز کن تا قدم بعدی را ببینی."
             android:textColor="@color/widget_on_accent"
             android:textSize="12sp"
-            android:maxLines="1"
+            android:maxLines="2"
             android:ellipsize="end" />
     </LinearLayout>
 

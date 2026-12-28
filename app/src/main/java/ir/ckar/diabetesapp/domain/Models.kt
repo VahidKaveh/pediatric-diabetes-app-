@@ -154,4 +154,10 @@ object DoctorDefaults {
     const val BEDTIME_TIME = "22:00"
     const val TWO_HOUR_MINUTES = 120
     const val NIGHT_CHECK_TIME = "03:00"
+    /* Family wake/fasting window: fasting check
+       belongs to 09:00-09:30; nothing wakes him before it and the
+       alarm itself waits until the window ends. */
+    const val FASTING_WINDOW_START = "09:00"
+    const val FASTING_WINDOW_END = "09:30"
+    const val FASTING_WINDOW_MINUTES = 30
 }

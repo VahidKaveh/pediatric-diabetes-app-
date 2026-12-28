@@ -91,7 +91,8 @@ composeRule.onRoot().captureRoboImage(File(out, "$name.png"))
             }
         }
         composeRule.onNodeWithText("همگام شد.").assertExists()
-        assert(composeRule.onAllNodesWithText("دیدم").fetchSemanticsNodes().size >= 2)
+        org.junit.Assert.assertTrue(composeRule.onAllNodesWithText("خواندم").fetchSemanticsNodes().size >= 1)
+        org.junit.Assert.assertTrue(composeRule.onAllNodesWithText("دیدم").fetchSemanticsNodes().size >= 1)
         composeRule.onRoot().captureRoboImage(File(out, "01b-home-snackbar.png"))
     }
 
@@ -110,7 +111,7 @@ composeRule.onRoot().captureRoboImage(File(out, "$name.png"))
                 )
             }
         }
-        composeRule.onNodeWithText("قندهای امروز (2)").performClick()
+        composeRule.onNodeWithText("قندهای امروز (۲)").performClick()
         composeRule.onRoot().captureRoboImage(File(out, "01c-today-glucose.png"))
     }
 
@@ -248,10 +249,24 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
             AppUiState(
                 destination = Destination.LOG,
                 logEntries = listOf(
-                    LogEntryUi("1", "میان‌وعده — ۱ واحد", "بیسکویت کرم‌دار", "۶ دی — ۱۲:۳۵", editable = true),
-                    LogEntryUi("2", "قند ۱۱۶", "قبل میان‌وعده", "۶ دی — ۱۲:۳۰", editable = true),
+                    LogEntryUi("1", "میان‌وعده — ۱ واحد", "بیسکویت کرم‌دار", "۷ دی ۱۴۰۵ — ساعت ۱۲:۳۵", editable = true),
+                    LogEntryUi("2", "قند ۱۱۶", "قبل میان‌وعده", "۷ دی ۱۴۰۵ — ساعت ۱۲:۳۰", editable = true),
                 ),
             ), AppCallbacks(),
+        )
+    }
+
+    @Test fun education() = shot("15b-education") {
+        DiabetesApp(
+            AppUiState(destination = Destination.EDUCATION),
+            AppCallbacks(),
+        )
+    }
+
+    @Test fun widgetGuide() = shot("15c-widget-guide") {
+        DiabetesApp(
+            AppUiState(destination = Destination.WIDGET_GUIDE),
+            AppCallbacks(),
         )
     }
 
@@ -342,6 +357,59 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
         }
         // Dialog lives in its own window: capture the activity.
         composeRule.onNode(isDialog()).captureRoboImage(File(out, "28-jalali-picker.png"))
+    }
+
+    @Test fun correction316MergeWithFood() = shot("32-correction-316-merge") {
+        DoseResultScreen(
+            DoseDecisionUi.Inject(
+                "۲",
+                "قند دو ساعت بعد صبحانه ۳۱۶ و بالای ۱۵۰ است. حساب اصلاحی: " +
+                    "(۳۱۶−۱۵۰)÷۱۰۰×۱٫۵ = ۲٫۴۹ واحد؛ بعد از گرد کردن ۲ واحد. " +
+                    "گرد کردن به نزدیک‌ترین واحد است: کسر کمتر از نیم به پایین و " +
+                    "بیشتر از نیم به بالا (دستور پزشک). فقط همین یک اصلاحی را " +
+                    "بزن و «زدم» را ثبت کن؛ دوباره پشت سر هم نزن.",
+                summaryFa = "قند ۳۱۶ بالاست. اصلاحی ۲ واحد بزن.",
+                canMergeWithFood = true,
+            ),
+            false, { _, _ -> }, {}, {}, {}, {},
+        )
+    }
+
+    @Test fun ketoneNoStrip() {
+        out.mkdirs()
+        composeRule.setContent {
+            DiabetesTheme {
+                GlucoseScreen(
+                    GlucoseUiState(showKetone = true),
+                    { _, _, _ -> }, {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("نوار ندارم").performClick()
+        composeRule.onNodeWithText("نوار نداری؛ این کار را بکن")
+            .assertExists()
+        composeRule.onRoot().captureRoboImage(
+            File(out, "33-ketone-no-strip.png"))
+    }
+
+    @Test fun homeCoefficientWatch() = shot("34-home-coefficient-watch") {
+        DiabetesApp(
+            AppUiState(home = homeState().copy(
+                titrationFa = "قند دو ساعت بعد غذا ۲ نوبت پشت سر هم بالای " +
+                    "۱۵۰ بوده (۲۷۹، ۳۱۶). شمارش از تغییر ضریب شروع شده و " +
+                    "وعده‌های ضریب قبلی شمرده نشده‌اند. تب و بیماری خودش قند " +
+                    "را بالا می‌برد و وقتی تب قطع شود خطر افت بالا می‌رود؛ " +
+                    "برنامه هیچ تغییری را خودکار نمی‌دهد.",
+                titrationSummaryFa = "دو نوبت پشت سر هم بالا بوده؛ اگر این " +
+                    "وعده هم دو ساعت بعد بالای ۱۵۰ ماند، از وعده بعد ضریب ۱٫۷ می‌شود.",
+                titrationTitleFa = "ضریب غذا؛ زیر نظر",
+                glucoseAdviceFa = ir.ckar.diabetesapp.domain
+                    .KETONE_NO_STRIP_DETAIL_FA,
+                glucoseAdviceSummaryFa = "کتون را تست کن. نوار داری؟",
+                ketonePrompt = true,
+            )),
+            AppCallbacks(),
+        )
     }
 
     @Test fun widgetConfig() = shot("29-widget-config") {

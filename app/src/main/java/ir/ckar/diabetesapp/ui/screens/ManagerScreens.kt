@@ -39,9 +39,11 @@ import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 fun MoreScreen(onNavigate: (Destination) -> Unit) {
     Page {
         ScreenTitle("بیشتر")
-        BigButton("گزارش پزشک", iconRes = R.drawable.ic_report) { onNavigate(Destination.REPORT) }
+        BigButton("آموزش ساده", iconRes = R.drawable.ic_book) { onNavigate(Destination.EDUCATION) }
+        SecondaryButton("گزارش پزشک", iconRes = R.drawable.ic_report) { onNavigate(Destination.REPORT) }
         SecondaryButton("تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
         SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY) }
+        SecondaryButton("ویجت و ساعت هوشمند", iconRes = R.drawable.ic_info) { onNavigate(Destination.WIDGET_GUIDE) }
         SecondaryButton("تنظیمات مدیر", iconRes = R.drawable.ic_settings) { onNavigate(Destination.MANAGER_PIN) }
     }
 }
@@ -61,6 +63,58 @@ fun EmergencyScreen(state: EmergencyUiState, onCall: (String) -> Unit, onBack: (
             InfoCard("شماره‌ها را مدیر در تنظیمات مدیر، بخش کارت اضطراری، وارد می‌کند.", Tone.PLAIN)
         }
         state.doctorOrderFa?.let { InfoCard(it, Tone.PLAIN, titleFa = "دستور فعلی پزشک") }
+    }
+}
+
+/** Simple education, most important first. Short cards only. */
+@Composable
+fun EducationScreen(onBack: () -> Unit) {
+    Page(
+        bottomBar = {
+            SecondaryButton("برگرد", iconRes = R.drawable.ic_back) { onBack() }
+        },
+    ) {
+        ScreenTitle("آموزش ساده", "مهم‌ترین‌ها اول آمده‌اند. هر کارت کوتاه است.")
+        ir.ckar.diabetesapp.domain.EDUCATION_LESSONS_FA.forEach { lesson ->
+            InfoCard(lesson.bodyFa, Tone.PLAIN, titleFa = lesson.titleFa,
+                alwaysExpanded = true)
+        }
+    }
+}
+
+/** How to put the widget on the home screen and get alarms on a
+ * paired watch. The watch has no separate app: it mirrors this
+ * phone's notifications when the watch app allows this app. */
+@Composable
+fun WidgetGuideScreen(onBack: () -> Unit) {
+    Page(
+        bottomBar = {
+            SecondaryButton("برگرد", iconRes = R.drawable.ic_back) { onBack() }
+        },
+    ) {
+        ScreenTitle("ویجت و ساعت هوشمند", "قدم‌ها را به ترتیب برو.")
+        InfoCard(
+            "۱. روی صفحه اصلی گوشی، جای خالی را نگه دار.\n" +
+                "۲. «ویجت‌ها» را بزن.\n" +
+                "۳. در فهرست، برنامه دیابت را پیدا کن و ویجت «قدم بعدی» را نگه دار و روی صفحه بگذار.\n" +
+                "۴. اگر اندازه یا رنگ خواست، انتخاب کن و تأیید بزن.",
+            Tone.PLAIN, titleFa = "ویجت روی صفحه اصلی گوشی",
+            alwaysExpanded = true,
+        )
+        InfoCard(
+            "ساعت برنامه جدا ندارد؛ اعلان‌های همین گوشی را نشان می‌دهد.\n" +
+                "۱. برنامه ساعت روی گوشی را باز کن.\n" +
+                "۲. بخش اعلان‌ها را باز کن.\n" +
+                "۳. برنامه دیابت را روشن کن تا آلارم‌ها روی ساعت هم بیایند.\n" +
+                "۴. در تنظیمات گوشی هم اجازه اعلان برنامه دیابت باید روشن باشد.",
+            Tone.PLAIN, titleFa = "آلارم روی ساعت هوشمند",
+            alwaysExpanded = true,
+        )
+        InfoCard(
+            "اگر ویجت در فهرست نبود، اول برنامه را یک بار باز کن و بعد دوباره فهرست ویجت‌ها را نگاه کن.",
+            Tone.WARN, titleFa = "اگر پیدا نشد",
+            alwaysExpanded = true,
+        )
     }
 }
 
@@ -221,6 +275,14 @@ fun AlarmsPermissionsScreen(
             InfoCard("آلارم تمام‌صفحه فعال نیست؛ آلارم فقط به صورت اعلان می‌آید و ممکن است دیده نشود.", Tone.WARN)
             SecondaryButton("فعال کردن آلارم تمام‌صفحه", iconRes = R.drawable.ic_alarm) { onOpenFullScreenSettings() }
         }
+        InfoCard(
+            "آلارم خودش از روی دفتر تنظیم می‌شود و تا وقتی عدد قند ثبت نشود، " +
+                "پایه زده نشود یا انسولین تأیید نشود، پیگیری‌اش تکرار می‌شود. " +
+                "روی ساعت هوشمند جفت‌شده با همین گوشی هم می‌آید؛ اگر نیامد، " +
+                "در برنامه ساعت روی گوشی اجازه اعلان CKAR را بده. " +
+                "عدد قند را می‌شود از خود اعلان یا ساعت هم ثبت کرد.",
+            Tone.PLAIN,
+        )
         state.testAlarmFa?.let { InfoCard(it, Tone.PLAIN) }
         SecondaryButton("تست آلارم یک دقیقه دیگر", iconRes = R.drawable.ic_alarm) { onTestAlarm() }
     }

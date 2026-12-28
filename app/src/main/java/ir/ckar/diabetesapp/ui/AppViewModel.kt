@@ -92,6 +92,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             openFullScreenSettings = openFullScreenSettings,
             dismissGlucoseAdvice = c::dismissGlucoseAdvice,
             dismissDailyTip = c::dismissDailyTip,
+            mergeCorrectionWithFood = c::mergeCorrectionWithFood,
+            ketoneNoStrip = c::ketoneNoStrip,
         )
     }
 }

@@ -49,10 +49,16 @@ class TodayAndCorrectionTest {
                 LogEntry.POST_MEAL_CORRECTION_PURPOSE),
             dose, 1.5, "قبل خواب")
         assertEquals(PostMealCorrectionOutcome.BLOCKED, inject.outcome)
-        val ok = decideStandaloneCorrection(
+        val night = decideStandaloneCorrection(
             279.0, t("2027-01-11T03:00"), entries, dose, 1.5, "۳ بامداد")
+        assertEquals(PostMealCorrectionOutcome.BLOCKED, night.outcome)
+        val ok = decideStandaloneCorrection(
+            279.0, t("2027-01-11T15:00"), entries, dose, 1.5, "")
         assertEquals(PostMealCorrectionOutcome.INJECT, ok.outcome)
         assertEquals(2.0, ok.suggestedUnits, 0.001)
+        assertTrue(ok.reasonFa.contains("کم نشد") ||
+            ok.reasonFa.contains("فعالی از قبل نیست"))
+        assertTrue(ok.reasonFa.contains("دستور پزشک"))
         val fasting = decideStandaloneCorrection(
             249.0, t("2027-01-11T09:00"), entries, dose, 1.5,
             "ناشتا / قبل صبحانه")

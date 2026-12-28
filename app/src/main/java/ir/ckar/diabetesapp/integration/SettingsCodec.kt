@@ -157,20 +157,26 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
             m.num("ketonePersistenceMinutes")?.toInt()
                 ?: DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
         ketoneTestOnFirstHigh = m.bool("ketoneTestOnFirstHigh") == true,
-        nightCheckEnabled = if (titM == null) true else m.bool("nightCheckEnabled") ?: true,
+        nightCheckEnabled = m.bool("nightCheckEnabled") ?: true,
         nightCheckTime = m.str("nightCheckTime")
             ?: DoctorDefaults.NIGHT_CHECK_TIME,
-        remindNight = if (titM == null) true else m.bool("remindNight") ?: true,
+        remindNight = m.bool("remindNight") ?: true,
         alarms = AlarmSettings(
             sound = alarmsM?.bool("sound") ?: true,
             vibrate = alarmsM?.bool("vibrate") ?: true,
             repeatMinutes = alarmsM?.num("repeatMinutes")?.toInt() ?: 15,
-            fasting = slot("fasting", defAlarms.fasting),
+            fasting = slot("fasting", defAlarms.fasting).let {
+                /* Old 07:30 default migrates to the 09:00-09:30
+                   wake window (family order 2026-12-28). */
+                if (it.time == "07:30") {
+                    it.copy(time = DoctorDefaults.FASTING_WINDOW_START)
+                } else it
+            },
             beforeLunch = slot("beforeLunch", defAlarms.beforeLunch),
             beforeSnack = slot("beforeSnack", defAlarms.beforeSnack),
             beforeDinner = slot("beforeDinner", defAlarms.beforeDinner),
             bedtime = slot("bedtime", defAlarms.bedtime),
-            night = if (titM == null) defAlarms.night else slot("night", defAlarms.night),
+            night = slot("night", defAlarms.night),
             basalEnabled = alarmsM?.bool("basalEnabled")
                 ?: alarmsM?.obj("basal")?.bool("enabled") ?: true,
             twoHourAfterMealEnabled =

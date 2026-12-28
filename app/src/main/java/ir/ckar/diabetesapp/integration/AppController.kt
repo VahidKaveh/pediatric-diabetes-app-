@@ -49,6 +49,7 @@ import ir.ckar.diabetesapp.domain.rangeStats
 import ir.ckar.diabetesapp.domain.FOOD_PAGE_SIZE
 import ir.ckar.diabetesapp.domain.browseFoods
 import ir.ckar.diabetesapp.domain.foodUsageStats
+import ir.ckar.diabetesapp.domain.illnessFoodWarning
 import ir.ckar.diabetesapp.domain.nextShowCount
 import ir.ckar.diabetesapp.domain.paginateFoods
 import ir.ckar.diabetesapp.domain.searchFoods
@@ -60,6 +61,11 @@ import ir.ckar.diabetesapp.domain.tehranDayKey
 import ir.ckar.diabetesapp.domain.tehranTimeFa
 import ir.ckar.diabetesapp.domain.TitrationKind
 import ir.ckar.diabetesapp.domain.titrationProposals
+import ir.ckar.diabetesapp.domain.coefficientWatch
+import ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_DETAIL_FA
+import ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_SHORT_FA
+import ir.ckar.diabetesapp.domain.roundingExplanationFa
+import ir.ckar.diabetesapp.domain.dueAlarms
 import ir.ckar.diabetesapp.domain.upcomingAlarms
 import ir.ckar.diabetesapp.domain.validateSettings
 import ir.ckar.diabetesapp.sync.ActionOutcome
@@ -141,13 +147,22 @@ class AppController(
     private var pendingTitrationKey: String? = null
     private var managerUnlockedAtMs: Long = 0
     private var glucoseAdviceFa: String? = null
+    private var glucoseAdviceSummaryFa: String? = null
+    private var ketonePrompt = false
     private var glucoseAdviceAtMs: Long = 0
+    /* Correction merged into the next food (test13): the separate
+       correction card is closed and food+correction round once. */
+    private var mergedCorrectionGlucose: Double? = null
+    private var mergedCorrectionRaw: Double = 0.0
     private var migrationImportAfterUnlock = false
     private var backupSettingsCandidate: Map<String, Any?>? = null
     private var pinFailures = 0
     private var pinLockUntilMs: Long = 0
     private var reportDays = 14
     private var dailyTipDismissedDay: String? = null
+    private var tipIndex: Int = 0
+    private var tipNextAtMs: Long = 0L
+    private var tipSessionFresh: Boolean = true
     private var seenTransientNoticeKey: String? = null
 
     // Meal draft
@@ -172,6 +187,8 @@ class AppController(
     private var hypoReadings: List<Pair<Double, Long>> = emptyList()
     private var hypoStartedAtMs: Long? = null
     private var hypoTreated = false
+    /** Retest due anchored to when treatment was given. */
+    private var hypoRetestDueMs: Long? = null
 
     private fun logEntries(): List<LogEntry> = entries.map { it.toLogEntry() }
     private fun now() = clockMs()
@@ -271,9 +288,22 @@ class AppController(
         queuePending = counts.first; queueFailed = counts.second
         restoreHypoSession()
         dailyTipDismissedDay = prefs.blob(DAILY_TIP_KEY)
+        tipIndex = prefs.blob(TIP_INDEX_KEY)?.toIntOrNull() ?: 0
+        tipNextAtMs = prefs.blob(TIP_NEXT_AT_KEY)?.toLongOrNull() ?: 0L
         seenTransientNoticeKey = prefs.blob(TRANSIENT_NOTICE_KEY)
         loaded = true
         refreshAll()
+    }
+
+    /**
+     * Notification/watch actions and workers may reach the
+     * controller before any Activity loaded it. Acting on empty
+     * entries/default settings would mislabel the entry and
+     * cancel real alarms, so every external entry point loads
+     * first.
+     */
+    suspend fun ensureLoaded() {
+        if (!loaded) reload()
     }
 
     private suspend fun restoreHypoSession() {
@@ -283,6 +313,9 @@ class AppController(
             (it as? Number)?.toLong()
         }
         hypoTreated = obj["treated"] == true
+        hypoRetestDueMs = obj["retestDueMs"]?.let {
+            (it as? Number)?.toLong()
+        }
         hypoReadings = obj.list("readings")?.mapNotNull { item ->
             val m = item.asObject() ?: return@mapNotNull null
             val g = (m["glucose"] as? Number)?.toDouble()
@@ -300,6 +333,7 @@ class AppController(
         prefs.putBlob(HYPO_KEY, Json.stringify(mapOf(
             "startedAtMs" to hypoStartedAtMs,
             "treated" to hypoTreated,
+            "retestDueMs" to hypoRetestDueMs,
             "readings" to hypoReadings.map {
                 mapOf("glucose" to it.first, "atMs" to it.second, "at" to isoOf(it.second))
             },
@@ -307,6 +341,113 @@ class AppController(
     }
 
     /* ---------- state production ---------- */
+
+
+    /**
+     * Domain alarms → platform occurrences. Identity is the
+     * leading check + its due time, so the same check keeps one
+     * پیگیری chain across refreshes, a completed check's
+     * occurrence disappears (cancelling chain + notification),
+     * and tomorrow's slot is a different occurrence from today's
+     * overdue one. Due-now and upcoming views of the same check
+     * merge into one occurrence with the union of actions.
+     */
+    private fun platformAlarms(
+        upcoming: List<ir.ckar.diabetesapp.domain.TimedAlarm>,
+        due: List<ir.ckar.diabetesapp.domain.DueAlarm>,
+    ): List<PlatformAlarm> {
+        data class Candidate(
+            val baseIds: List<String>, val kind: String,
+            val atMs: Long, val titleFa: String, val urgent: Boolean,
+        )
+        val candidates = due.map {
+            Candidate(it.id.split("+"), it.kind, it.atMs, it.titleFa,
+                it.urgent)
+        } + upcoming.map {
+            Candidate(it.id.split("+"), it.kind, it.atMs, it.titleFa,
+                it.urgent)
+        }
+        fun actionKindsOf(baseIds: List<String>): List<String> {
+            val out = linkedSetOf<String>()
+            for (base in baseIds) {
+                when {
+                    base == "basal" -> out += "basal"
+                    base.startsWith("confirm-") -> out += "confirmInsulin"
+                    base.startsWith("hypoRetest") -> out += "hypoRetest"
+                    base.startsWith("ketoneRecheck") -> {
+                        out += "ketoneRecheck"; out += "glucose"
+                    }
+                    else -> out += "glucose"
+                }
+            }
+            return out.toList()
+        }
+        return candidates
+            .groupBy { it.baseIds.first() + "@" + it.atMs }
+            .map { (occurrenceId, group) ->
+                val baseIds = group.flatMap { it.baseIds }.distinct()
+                val actionKinds = actionKindsOf(baseIds)
+                val kind = when {
+                    "hypoRetest" in actionKinds -> "hypoRetest"
+                    "confirmInsulin" in actionKinds -> "confirmInsulin"
+                    "ketoneRecheck" in actionKinds -> "ketoneRecheck"
+                    actionKinds == listOf("basal") -> "basal"
+                    else -> group.first().kind.ifBlank { "check" }
+                }
+                val title = group.maxByOrNull { it.titleFa.length }
+                    ?.titleFa ?: "یادآوری"
+                val body = buildString {
+                    if ("hypoRetest" in actionKinds) {
+                        append("قند را دوباره بگیر و عددش را ثبت کن.")
+                    }
+                    if ("confirmInsulin" in actionKinds) {
+                        if (isNotEmpty()) append(' ')
+                        append("بگو انسولین را زدی یا نزدی تا دفتر کامل شود.")
+                    }
+                    if ("glucose" in actionKinds) {
+                        if (isNotEmpty()) append(' ')
+                        append("قند را بگیر و عددش را همین‌جا یا در برنامه ثبت کن.")
+                    }
+                    if ("basal" in actionKinds) {
+                        if (isNotEmpty()) append(' ')
+                        append(
+                            if (settings.dose.basalUnits > 0) {
+                                "انسولین پایه ${faNum(settings.dose.basalUnits)} " +
+                                    "واحد ساعت ${faDigits(settings.dose.basalTime)} " +
+                                    "طبق دستور پزشک؛ بعد از تزریق در برنامه ثبتش کن."
+                            } else {
+                                "دستور انسولین پایه هنوز در تنظیمات وارد نشده؛ " +
+                                    "مدیر خانواده آن را از روی دستور پزشک وارد کند."
+                            })
+                    }
+                }
+                PlatformAlarm(
+                    id = occurrenceId,
+                    kind = kind,
+                    atMs = group.first().atMs,
+                    titleFa = title,
+                    bodyFa = body.ifBlank { title },
+                    destination = when {
+                        "hypoRetest" in actionKinds -> "HYPO"
+                        "confirmInsulin" in actionKinds ->
+                            "CONFIRM_PENDING"
+                        "glucose" in actionKinds -> "GLUCOSE"
+                        "basal" in actionKinds -> "BASAL"
+                        else -> "HOME"
+                    },
+                    baseIds = baseIds,
+                    actionKinds = actionKinds,
+                    urgent = group.any { it.urgent } ||
+                        kind in setOf(
+                            "hypoRetest", "confirmInsulin",
+                            "ketoneRecheck"),
+                    repeatMinutes = settings.alarms.repeatMinutes,
+                    sound = settings.alarms.sound,
+                    vibrate = settings.alarms.vibrate,
+                )
+            }
+            .sortedBy { it.atMs }
+    }
 
     fun refreshAll() {
         val nowMs = now()
@@ -321,25 +462,21 @@ class AppController(
             nightCheckEnabled = settings.nightCheckEnabled,
             ketoneThreshold = settings.dose.ketoneThreshold,
             ketonePersistenceMinutes = settings.ketonePersistenceMinutes,
+            hypoRetestDueMs = hypoRetestDueMs,
         )
-        platform.scheduleAlarms(alarms.map { a ->
-            PlatformAlarm(
-                id = a.id,
-                kind = when {
-                    a.id.contains("hypo", true) -> "hypoRetest"
-                    a.id.contains("basal", true) -> "basal"
-                    a.id.contains("confirm", true) -> "confirmInsulin"
-                    else -> "check"
-                },
-                atMs = a.atMs, titleFa = a.titleFa, bodyFa = a.titleFa,
-                destination = when {
-                    a.id.contains("hypo", true) -> "HYPO"
-                    a.id.contains("basal", true) -> "BASAL"
-                    a.id.contains("confirm", true) -> "CONFIRM_PENDING"
-                    else -> "GLUCOSE"
-                },
-            )
-        })
+        val due = dueAlarms(
+            nowMs, settings.alarms, settings.dose.basalTime,
+            settings.twoHourMinutes, logs,
+            fatProtein = settings.dose.fatProtein,
+            hypoStartedAtMs = hypoStartedAtMs,
+            hypoMinutes = settings.hypoMinutes,
+            hypoThreshold = settings.dose.hypoThreshold,
+            nightCheckEnabled = settings.nightCheckEnabled,
+            ketoneThreshold = settings.dose.ketoneThreshold,
+            ketonePersistenceMinutes = settings.ketonePersistenceMinutes,
+            hypoRetestDueMs = hypoRetestDueMs,
+        )
+        platform.scheduleAlarms(platformAlarms(alarms, due))
         val decision = decideNextStep(NextStepInput(
             nowMs = nowMs, entries = logs,
             basalTime = settings.dose.basalTime,
@@ -353,6 +490,9 @@ class AppController(
             hypoThreshold = settings.dose.hypoThreshold,
             hypoRetestEnabled = settings.alarms.hypoRetestEnabled,
             ketoneThreshold = settings.dose.ketoneThreshold,
+            fastingTime = settings.alarms.fasting.time,
+            fastingEnabled = settings.alarms.fasting.enabled,
+            nightAlarmEnabled = settings.alarms.night.enabled,
         ))
         val nextUi: NextStepUi = when {
             decision.due.isNotEmpty() -> {
@@ -422,20 +562,25 @@ class AppController(
             logs, settings.dose, settings.fixedCoefficient,
             settings.doctorTitration, nowMs,
         )
+        val coeffWatch = coefficientWatch(
+            logs, settings.dose, settings.fixedCoefficient,
+            settings.doctorTitration, nowMs,
+        )
         if (glucoseAdviceFa != null &&
             nowMs - glucoseAdviceAtMs > 6 * 3600_000L
-        ) glucoseAdviceFa = null
+        ) { glucoseAdviceFa = null; glucoseAdviceSummaryFa = null; ketonePrompt = false }
         val bedtimeMinutes = timeToMinutes(settings.dose.bedtimeTime) ?: 1320
         if (staleBedtimePromptSatisfied(
                 logs, nowMs, bedtimeMinutes, glucoseAdviceFa,
             )
-        ) glucoseAdviceFa = null
+        ) { glucoseAdviceFa = null; glucoseAdviceSummaryFa = null; ketonePrompt = false }
         if (staleBedtimePromptSatisfied(
                 logs, nowMs, bedtimeMinutes, _state.value.noticeFa,
             )
         ) update { it.copy(noticeFa = null) }
-        if (glucoseAdviceSuperseded(logs, glucoseAdviceAtMs)) {
-            glucoseAdviceFa = null
+        if (glucoseAdviceSuperseded(logs, glucoseAdviceAtMs, nowMs)) {
+            glucoseAdviceFa = null; glucoseAdviceSummaryFa = null
+            ketonePrompt = false
         }
         val basalReturnFa = run {
             val applied = settings.doctorTitration.appliedKeys
@@ -443,9 +588,14 @@ class AppController(
             val segs = applied?.split(":") ?: emptyList()
             val appliedDay = segs.getOrNull(2)
             val parts = segs.lastOrNull()?.split("->")
+            /* New keys encode from->to; legacy keys
+               (basal-down:<uuid>:<day>) derive the return target as
+               current basal + one step. */
             val from = parts?.getOrNull(0)?.toDoubleOrNull()
-            // Only the NEXT day: same-day showing would undo the
-            // doctor's reduction immediately.
+                ?: if (applied != null) {
+                    settings.dose.basalUnits +
+                        settings.doctorTitration.basalStepUnits
+                } else null
             if (from != null && settings.dose.basalUnits < from &&
                 appliedDay != null && appliedDay < tehranDayKey(nowMs)
             ) {
@@ -463,6 +613,7 @@ class AppController(
                         0 until (settings.dose.duplicateHours * 3600_000).toLong()
             }
         } ?: false
+        val summary = todaySummary(logs, nowMs)
         val home = HomeUiState(
             dateFa = formatJalaliFa(nowMs),
             nextStep = if (loaded) nextUi else NextStepUi.Loading,
@@ -476,32 +627,35 @@ class AppController(
             },
             pendingConfirmFa = pending?.let { pendingDetail(it) },
             hypoInProgress = hypoStartedAtMs != null,
-            dailyTipFa = dailyTipFa(today, dailyTipDismissedDay),
-            titrationFa = proposals.firstOrNull()?.reasonFa,
+            dailyTipFa = if (ir.ckar.diabetesapp.domain.tipVisible(
+                    tipNextAtMs, System.currentTimeMillis(), tipSessionFresh,
+                )
+            ) ir.ckar.diabetesapp.domain.tipAtIndex(tipIndex) else null,
+            titrationFa = proposals.firstOrNull()?.reasonFa
+                ?: coeffWatch?.detailFa,
+            titrationSummaryFa = proposals.firstOrNull()?.shortFa
+                ?.takeIf { it.isNotBlank() } ?: coeffWatch?.shortFa,
+            titrationNeedsManager = proposals.isNotEmpty(),
             titrationTitleFa = when (proposals.firstOrNull()?.kind) {
                 TitrationKind.BASAL_DOWN -> "قانون کاهش پایه پزشک"
                 TitrationKind.BASAL_UP -> "قانون افزایش پایه پزشک"
-                TitrationKind.COEFFICIENT_UP -> "قانون افزایش ضریب پزشک"
-                null -> "قانون پلکانی پزشک"
+                TitrationKind.COEFFICIENT_UP -> "افزایش ضریب؛ تأیید خانواده"
+                null -> if (coeffWatch != null) "ضریب غذا؛ زیر نظر"
+                    else "قانون پلکانی پزشک"
             },
             basalReturnFa = basalReturnFa,
             glucoseAdviceFa = glucoseAdviceFa,
+            glucoseAdviceSummaryFa = glucoseAdviceSummaryFa,
+            ketonePrompt = ketonePrompt,
+            syncWarningFa = syncWarn,
+            injectionWarningFa = summary.injectionWarningFa,
         )
-        val currentNotice = _state.value.noticeFa
-        if (syncWarn == null && currentNotice != null &&
-            currentNotice == seenTransientNoticeKey
-        ) {
-            // The condition resolved (e.g. sync succeeded): the
-            // transient notice must not outlive it.
+        /* J1: sync state is a persistent home card, never a
+           one-shot snackbar. Clear any legacy seen-key so an old
+           latch can never mute a future warning. */
+        if (seenTransientNoticeKey != null) {
             seenTransientNoticeKey = null
             scope.launch { prefs.putBlob(TRANSIENT_NOTICE_KEY, null) }
-            update { it.copy(noticeFa = null) }
-        } else if (syncWarn != null && syncWarn != seenTransientNoticeKey &&
-            (currentNotice == null || currentNotice == seenTransientNoticeKey)
-        ) {
-            seenTransientNoticeKey = syncWarn
-            scope.launch { prefs.putBlob(TRANSIENT_NOTICE_KEY, syncWarn) }
-            update { it.copy(noticeFa = syncWarn) }
         }
         val lastSyncMs = syncConfig.lastSyncAtMs
         platform.updateWidget(
@@ -539,7 +693,8 @@ class AppController(
                     else -> Destination.HOME.name
                 },
                 nextStepMeal = (nextUi as? NextStepUi.MealStart)?.meal?.name,
-                urgent = hypoStartedAtMs != null || pending != null,
+                urgent = hypoStartedAtMs != null || pending != null ||
+                    due.isNotEmpty(),
                 lastGlucoseFa = last?.let {
                     "${faNum(it.value)} — ساعت ${tehranTimeFa(it.measuredAtMs)}"
                 },
@@ -585,7 +740,7 @@ class AppController(
                         .ifBlank { faDigits(trimNum(settings.dose.basalUnits)) },
                     basalTimeFa = st.doctorOrder.basalTimeFa
                         .ifBlank { faDigits(settings.dose.basalTime) },
-                    ruleFa = "هدف ${faNum(settings.doctorTitration.targetLow)} تا ${faNum(settings.doctorTitration.targetHigh)}؛ ضریب غذا و اصلاحی ${faNum(settings.fixedCoefficient, 1)}؛ اصلاحی فقط بالای ${faNum(settings.dose.threshold)} با فرمول (قند−۱۵۰)÷۱۰۰×ضریب، همراه انسولین همان غذا و بعد غذا؛ اگر قند دو ساعت بعد صبحانه/ناهار/شام بالای ${faNum(settings.dose.threshold)} بود، اصلاحی با همان فرمول دوباره با انسولین سریع تزریق شود، ولی برای همان وعده فقط یک بار و نه پشت سر هم. پایه ${faNum(settings.dose.basalUnits)} واحد ساعت ${faDigits(settings.dose.basalTime)}. ناشتای بالای ${faNum(settings.doctorTitration.targetHigh)} دو روز پشت سر هم: پایه +۱؛ ناشتای زیر ${faNum(settings.doctorTitration.targetLow)}: همان روز پایه −۱؛ قند دو ساعت بعد غذا بالای ${faNum(settings.doctorTitration.targetHigh)} دو بار پشت سر هم: ضریب پلکانی ${settings.doctorTitration.coefficientSteps.joinToString(" ← ") { faNum(it, 1) }}. گرد کردن دوز: کسر زیر ۰٫۵ پایین، بالای ۰٫۵ بالا؛ کسر دقیقاً ۰٫۵ را پزشک مشخص نکرده و قانون خانواده است (تأییدنشده توسط پزشک): قند بالای ۱۸۰ بالا، ۱۸۰ و پایین‌تر پایین. اگر قند پایین رفت، یک چیز شیرین داده شود. توالی چک: ناشتا، قبل غذا، دو ساعت بعد غذا، قبل خواب و ساعت ۰۳:۰۰. غذا محدود نمی‌شود؛ غذای عادی خورده شود و کربوهیدراتش حساب و انسولینش تزریق شود.",
+                    ruleFa = "هدف ${faNum(settings.doctorTitration.targetLow)} تا ${faNum(settings.doctorTitration.targetHigh)}؛ ضریب غذا و اصلاحی ${faNum(settings.fixedCoefficient, 1)}؛ اصلاحی فقط بالای ${faNum(settings.dose.threshold)} با فرمول (قند−۱۵۰)÷۱۰۰×ضریب، همراه انسولین همان غذا و بعد غذا؛ اگر قند دو ساعت بعد صبحانه/ناهار/شام بالای ${faNum(settings.dose.threshold)} بود، اصلاحی با همان فرمول دوباره با انسولین سریع تزریق شود، ولی برای همان وعده فقط یک بار و نه پشت سر هم. پایه ${faNum(settings.dose.basalUnits)} واحد ساعت ${faDigits(settings.dose.basalTime)}. ناشتای بالای ${faNum(settings.doctorTitration.targetHigh)} دو روز پشت سر هم: پایه +۱؛ ناشتای زیر ${faNum(settings.doctorTitration.targetLow)}: همان روز پایه −۱؛ قند دو ساعت بعد غذا بالای ${faNum(settings.doctorTitration.targetHigh)} دو نوبت پشت سر هم: برنامه هشدار می‌دهد و اگر وعده بعد هم بالای مرز ماند، افزایش ضریب پلکانی ${settings.doctorTitration.coefficientSteps.joinToString(" ← ") { faNum(it, 1) }} را برای تأیید خانواده پیشنهاد می‌کند؛ شمارش از تغییر ضریب است و وعده‌های ضریب قبلی شمرده نمی‌شوند و هیچ تغییری خودکار نیست. گرد کردن دوز به نزدیک‌ترین واحد است: کسر کمتر از نیم به پایین و بیشتر از نیم به بالا (دستور پزشک)؛ کسر دقیقاً نیم طبق قاعده خانواده است (نه پزشک): قند بالای ۱۸۰ به بالا و وگرنه به پایین. اصلاحی مستقل بیرون از وعده و چک دو ساعت بعد در متن دستور پزشک نیست و نیاز به تصمیم خانواده/تیم درمان دارد. اگر قند پایین رفت، یک چیز شیرین داده شود. توالی چک: ناشتا، قبل غذا، دو ساعت بعد غذا، قبل خواب و ساعت ۰۳:۰۰. غذا محدود نمی‌شود؛ غذای عادی خورده شود و کربوهیدراتش حساب و انسولینش تزریق شود.",
                     proposals = proposals.map {
                         TitrationProposalUi(it.key, it.reasonFa, when (it.kind) {
                             TitrationKind.BASAL_DOWN -> "کاهش پایه همان روز"
@@ -614,10 +769,10 @@ class AppController(
                 pendingDetailFa = pending?.let { pendingDetail(it) }
                     ?: st.pendingDetailFa,
                 hypo = hypoUiState(st.hypo),
-                todayInjectionsFa = todaySummary(logs, nowMs).injectionLinesFa,
-                injectionWarningFa = todaySummary(logs, nowMs).injectionWarningFa,
+                todayInjectionsFa = summary.injectionLinesFa,
+                injectionWarningFa = summary.injectionWarningFa,
                 glucose = st.glucose.copy(
-                    todayGlucoseFa = todaySummary(logs, nowMs).glucoseLinesFa,
+                    todayGlucoseFa = summary.glucoseLinesFa,
                     // Simple caregiver screen: symptom/ketone chips only
                     // when the last reading was high or illness is on.
                     showSymptoms = (last?.value ?: 0.0) >= settings.dose.ketoneThreshold ||
@@ -672,15 +827,37 @@ class AppController(
         }
         refreshAll()
     }
-    fun setGlucoseAdvice(text: String?) {
+    fun setGlucoseAdvice(
+        text: String?, summaryFa: String? = null,
+        ketoneStripPrompt: Boolean = false,
+    ) {
         glucoseAdviceFa = text?.takeIf { it.isNotBlank() }
+        glucoseAdviceSummaryFa = summaryFa?.takeIf { it.isNotBlank() }
+        ketonePrompt = ketoneStripPrompt && glucoseAdviceFa != null
         glucoseAdviceAtMs = now()
     }
-    fun dismissGlucoseAdvice() { glucoseAdviceFa = null; refreshAll() }
+    fun dismissGlucoseAdvice() {
+        glucoseAdviceFa = null; glucoseAdviceSummaryFa = null
+        ketonePrompt = false; refreshAll()
+    }
+    /** «نوار ندارم»: practical step instead of a dead-end card. */
+    fun ketoneNoStrip() {
+        setGlucoseAdvice(
+            KETONE_NO_STRIP_DETAIL_FA,
+            summaryFa = KETONE_NO_STRIP_SHORT_FA,
+        )
+        refreshAll()
+    }
     fun dismissDailyTip() {
-        val day = tehranDayKey(now())
-        dailyTipDismissedDay = day
-        scope.launch { prefs.putBlob(DAILY_TIP_KEY, day) }
+        // «خواندم»: card goes away now; the next tip in importance
+        // order shows after 10 minutes or on the next app entry.
+        tipIndex += 1
+        tipNextAtMs = System.currentTimeMillis() + ir.ckar.diabetesapp.domain.TIP_NEXT_DELAY_MS
+        tipSessionFresh = false
+        scope.launch {
+            prefs.putBlob(TIP_INDEX_KEY, tipIndex.toString())
+            prefs.putBlob(TIP_NEXT_AT_KEY, tipNextAtMs.toString())
+        }
         refreshAll()
     }
     fun setWarningsAck(ack: Boolean) {
@@ -697,9 +874,14 @@ class AppController(
         val log = e.toLogEntry()
         val units = log.finalUnits ?: log.actualUnits
         return buildString {
-            append(if (log.isPostMealCorrection) {
-                "اصلاحی دو ساعت بعد ${log.meal?.fa ?: "غذا"}"
-            } else log.meal?.fa ?: "غذا")
+            append(when {
+                log.dosePurpose ==
+                    ir.ckar.diabetesapp.domain.LogEntry
+                        .STANDALONE_CORRECTION_PURPOSE -> "اصلاحی مستقل"
+                log.isPostMealCorrection ->
+                    "اصلاحی دو ساعت بعد ${log.meal?.fa ?: "غذا"}"
+                else -> log.meal?.fa ?: "غذا"
+            })
             append(" ساعت ${tehranTimeFa(e.occurredAtMs)} ثبت شده")
             if (units != null) append(" و قرار بود ${faNum(units)} واحد بزنی")
             append(". زدی یا نزدی؟")
@@ -727,9 +909,15 @@ class AppController(
                 val title = when (e.kind) {
                     "glucose" -> "قند ${log.glucose?.let { faNum(it) } ?: ""}" +
                         if (log.label.isNotBlank()) " — ${log.label}" else ""
-                    "meal" -> (if (log.isPostMealCorrection) {
-                        "اصلاحی دو ساعت بعد ${log.meal?.fa ?: "غذا"}"
-                    } else log.meal?.fa ?: "غذا") +
+                    "meal" -> (when {
+                        log.dosePurpose ==
+                            ir.ckar.diabetesapp.domain.LogEntry
+                                .STANDALONE_CORRECTION_PURPOSE ->
+                            "اصلاحی مستقل"
+                        log.isPostMealCorrection ->
+                            "اصلاحی دو ساعت بعد ${log.meal?.fa ?: "غذا"}"
+                        else -> log.meal?.fa ?: "غذا"
+                    }) +
                         (log.finalUnits?.let { " — ${faNum(it)} واحد" } ?: "")
                     "basal" -> "انسولین پایه ${faNum(log.basalUnits ?: 0.0)} واحد"
                     "hypo" -> "افت قند" +
@@ -769,9 +957,9 @@ class AppController(
                 ).joinToString(" — ").takeIf { it.isNotBlank() }
                 LogEntryUi(
                     id = e.clientMutationId ?: "local-${e.localId}",
-                    titleFa = title, detailFa = detail,
-                    timeFa = "${formatJalaliFa(e.occurredAtMs, false)} — ${tehranTimeFa(e.occurredAtMs)}",
-                    statusFa = status,
+                    titleFa = faDigits(title), detailFa = faDigits(detail),
+                    timeFa = "${formatJalaliFa(e.occurredAtMs)} — ساعت ${tehranTimeFa(e.occurredAtMs)}",
+                    statusFa = status?.let { faDigits(it) },
                     editable = e.deletedAtIso == null,
                 )
             }
@@ -872,7 +1060,7 @@ class AppController(
         }
         if (unknown) {
             val eatenUnknown = parseDecimalInput(normalizeDigits(eatenText))
-                ?.takeIf { it > 0 && it <= 10000 } ?: 1.0
+                ?.takeIf { it > 0 && it <= 100 } ?: 1.0
             val key = idGen()
             val item = FoodItem(
                 id = "unknown:$key", nameFa = cleanName,
@@ -979,6 +1167,9 @@ class AppController(
                     unknownCarbs = food.id in unknownFoodIds,
                     quantity = quantities[food.id] ?: 0.0,
                     gramsPerReference = food.referenceGrams,
+                    illnessWarningFa = illnessFoodWarning(
+                        food, quantities[food.id] ?: 0.0, mealIllness,
+                    )?.messageFa,
                 )
             },
             selectedSummaryFa = if (sel.isEmpty()) null else
@@ -1069,7 +1260,9 @@ class AppController(
                 Destination.ALARMS_PERMISSIONS, Destination.PAIRING,
                 Destination.ANALYSIS, Destination.BACKUP,
             ) && managerPin != null -> navigate(Destination.MANAGER_MENU)
-            st.destination == Destination.REPORT ->
+            st.destination == Destination.REPORT ||
+                st.destination == Destination.EDUCATION ||
+                st.destination == Destination.WIDGET_GUIDE ->
                 navigate(Destination.MORE)
             else -> navigate(Destination.HOME)
         }
@@ -1169,7 +1362,10 @@ class AppController(
     }
 
     /* ---------- glucose / ketone ---------- */
-    fun saveGlucose(text: String, symptomsFa: List<String>, ketoneText: String?) {
+    fun saveGlucose(
+        text: String, symptomsFa: List<String>, ketoneText: String?,
+        fromNotification: Boolean = false,
+    ): Boolean {
         val glucose = parseGlucose(text)
         if (glucose == null) {
             update {
@@ -1177,7 +1373,7 @@ class AppController(
                     errorFa = "عدد قند را درست بنویس؛ بین ۲۰ تا ۸۰۰.",
                 ))
             }
-            return
+            return false
         }
         launchBusy {
             val nowMs = now()
@@ -1211,8 +1407,11 @@ class AppController(
             else decideStandaloneCorrection(
                 glucose, nowMs, logEntries(), settings.dose,
                 settings.dose.correctionCoefficient
+                    ?: settings.dose.coefficients[MealKey.SNACK]
                     ?: settings.fixedCoefficient,
                 glucoseLabel(nowMs),
+                illnessNow = symptoms.isNotEmpty(),
+                ketoneNow = ketone?.wire,
             )
             val payload = linkedMapOf<String, Any?>(
                 "glucose" to glucose,
@@ -1269,6 +1468,21 @@ class AppController(
                     "قند پایین است؛ از صفحه افت قند درمان و تست دوباره را شروع کن."
                 } else null,
             )).joinToString(" ")
+            val adviceSummary = listOfNotNull(
+                correctionDecision.shortFa.takeIf {
+                    correctionDecision.outcome ==
+                        PostMealCorrectionOutcome.BLOCKED ||
+                        correctionDecision.outcome ==
+                        PostMealCorrectionOutcome.NO_INJECT_ROUNDED_ZERO
+                },
+                decision.shortFa.takeIf {
+                    decision.level != KetoneLevel.NONE &&
+                        decision.shortFa.isNotBlank()
+                },
+                if (glucose < settings.dose.hypoThreshold) {
+                    "قند پایین است؛ درمان افت را شروع کن."
+                } else null,
+            ).joinToString(" ").takeIf { it.isNotBlank() }
 
             if (correctionDecision.outcome ==
                 PostMealCorrectionOutcome.INJECT
@@ -1386,11 +1600,20 @@ class AppController(
                 pendingPayload = correctionPayload
                 pendingMealAtMs = nowMs
                 if (warnings.isEmpty()) ensurePendingSaved()
+                mergedCorrectionGlucose = glucose
+                mergedCorrectionRaw = correctionDecision.rawCorrection
                 val decisionUi = DoseDecisionUi.Inject(
                     faNum(correctionDecision.suggestedUnits),
                     correctionDecision.reasonFa,
                     warnings,
-                    duplicateWarning = false,
+                    duplicateWarning =
+                        correctionDecision.previousRapidAtMs?.let {
+                            nowMs - it <
+                                (settings.dose.duplicateHours * 3600000)
+                                    .toLong()
+                        } ?: false,
+                    summaryFa = correctionDecision.shortFa,
+                    canMergeWithFood = true,
                 )
                 update {
                     it.copy(
@@ -1408,6 +1631,19 @@ class AppController(
                         noticeFa = null,
                     )
                 }
+                if (fromNotification) {
+                    /* Nobody is watching a screen: the correction
+                       instruction must alert like an alarm, or the
+                       entered value would look like "done". */
+                    platform.notifyAdvice(
+                        "اصلاحی طبق دستور پزشک",
+                        "قند ${faNum(glucose)} ثبت شد. اصلاحی " +
+                            "${faNum(correctionDecision.suggestedUnits)} " +
+                            "واحد طبق دستور پزشک است؛ برنامه را باز کن، " +
+                            "تزریق کن و بعد تأییدش کن.",
+                        Destination.RESULT.name,
+                    )
+                }
                 return@launchBusy
             }
 
@@ -1416,7 +1652,7 @@ class AppController(
             ) {
                 hypoStartedAtMs = nowMs
                 hypoReadings = listOf(glucose to nowMs)
-                hypoTreated = false
+                hypoTreated = false; hypoRetestDueMs = null
                 persistHypoSession()
             }
             update {
@@ -1428,12 +1664,91 @@ class AppController(
                     noticeFa = "قند ${faNum(glucose)} ثبت شد.",
                 )
             }
-            if (advice.isNotBlank()) setGlucoseAdvice(advice)
+            if (advice.isNotBlank()) setGlucoseAdvice(
+                advice, summaryFa = adviceSummary,
+                ketoneStripPrompt = decision.needsStrip && ketone == null,
+            )
             else if (glucose >= settings.dose.hypoThreshold &&
                 glucose <= settings.dose.threshold
-            ) glucoseAdviceFa = null
+            ) {
+                glucoseAdviceFa = null; glucoseAdviceSummaryFa = null
+                ketonePrompt = false
+            }
             refreshAll()
+            if (fromNotification &&
+                glucose < settings.dose.hypoThreshold
+            ) {
+                platform.notifyAdvice(
+                    "قند پایین است",
+                    "قند ${faNum(glucose)} ثبت شد و پایین است؛ " +
+                        "درمان افت را همین حالا شروع کن و برنامه را باز کن.",
+                    Destination.HYPO.name,
+                )
+            } else if (fromNotification && advice.isNotBlank()) {
+                platform.notifyAdvice(
+                    "قدم بعدی قند", advice, Destination.HOME.name)
+            }
         }
+        return true
+    }
+
+    /**
+     * Direct glucose entry from the alarm notification / watch.
+     * Same validation and follow-up decisions as the in-app
+     * screen. A double answer (watch + phone, double tap) with
+     * the same value inside 3 minutes is one reading, not two.
+     */
+    fun saveGlucoseFromNotification(text: String, hypo: Boolean): Boolean {
+        val glucose = parseGlucose(text) ?: return false
+        val nowMs = now()
+        val duplicate = logEntries().any { e ->
+            e.trusted && e.deletedAtMs == null && !e.isContextOnly &&
+                e.glucose == glucose &&
+                nowMs - e.occurredAtMs in 0..3 * 60000L
+        }
+        if (duplicate) {
+            refreshAll()
+            return true
+        }
+        return if (hypo) hypoGlucose(text, fromNotification = true)
+        else saveGlucose(
+            text, emptyList(), null, fromNotification = true)
+    }
+
+    /**
+     * «زدم/نزدم» from the notification/watch. Refused (false)
+     * when the pending dose carries warnings or a duplicate-dose
+     * risk: those must be seen on the confirm screen, never
+     * recorded blindly from the shade.
+     */
+    fun confirmFromNotification(injected: Boolean): Boolean {
+        /* No 6-hour UI window here: the پیگیری outlives it, and
+           the answer must still land on the same pending entry. */
+        val pending = entries.firstOrNull {
+            it.kind == "meal" && it.status == "pending" &&
+                it.deletedAtIso == null && it.toLogEntry().trusted
+        } ?: return false
+        val warnings = pending.payload.list("warningsFa")
+            ?.mapNotNull { it as? String } ?: emptyList()
+        val acked = pending.payload.list("warningsAcknowledged")
+            ?.mapNotNull { it as? String } ?: emptyList()
+        if (warnings.isNotEmpty() && !acked.containsAll(warnings)) {
+            return false
+        }
+        val logs = logEntries()
+        val plog = pending.toLogEntry()
+        val duplicate = logs.any {
+            it.kind == EntryKind.MEAL && it.status == "injected" &&
+                it.trusted && it.key != plog.key &&
+                pending.occurredAtMs - it.occurredAtMs in
+                    0 until (settings.dose.duplicateHours * 3600_000)
+                        .toLong()
+        }
+        if (duplicate) return false
+        pendingMealEntryId = pending.clientMutationId
+            ?: "local-${pending.localId}"
+        if (injected) injected() else notInjected()
+        return true
     }
 
     private fun glucoseLabel(nowMs: Long): String {
@@ -1441,10 +1756,20 @@ class AppController(
         val bedtime = ir.ckar.diabetesapp.domain.timeToMinutes(
             settings.dose.bedtimeTime,
         ) ?: 1320
+        val night = ir.ckar.diabetesapp.domain.timeToMinutes(
+            settings.nightCheckTime,
+        ) ?: 180
         val clockLabel = when {
-            mins >= bedtime - 60 -> "قبل خواب"
-            // Night readings (e.g. 03:00) are not fasting.
+            /* Evening bedtime only: a 00:30 bedtime setting must not
+               label every daytime reading «قبل خواب». */
+            bedtime in 18 * 60..23 * 60 + 59 && mins >= bedtime - 60 ->
+                "قبل خواب"
+            kotlin.math.abs(mins - night) <= 90 && mins < 6 * 60 ->
+                "۳ بامداد"
             mins in 300 until 630 -> "ناشتا / قبل صبحانه"
+            mins in 690 until 810 -> "قبل ناهار"
+            mins in 930 until 1050 -> "قبل میان‌وعده"
+            mins in 1080 until 1230 -> "قبل شام"
             else -> ""
         }
         return ir.ckar.diabetesapp.domain.smartGlucoseLabel(
@@ -1489,6 +1814,7 @@ class AppController(
             return
         }
         mealKind = kind
+        mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
         quantities.clear(); unknownFoodIds.clear(); foodQuery = ""; foodCategory = null
         foodShowCount = FOOD_PAGE_SIZE
         mealIllness = false; mealActivity = false; warningsAck = false
@@ -1621,7 +1947,7 @@ class AppController(
             }.map {
                 RapidDose(it.actualUnits ?: it.finalUnits ?: 0.0, it.occurredAtMs)
             }.sortedByDescending { it.atMs }.take(10)
-                .filter { it.units > 0 && it.units <= 30 }
+                .filter { it.units > 0 && it.units <= 50 }
             val recentZeroDoseCarbG = logs.filter {
                 it.kind == EntryKind.MEAL && it.trusted &&
                     it.deletedAtMs == null &&
@@ -1661,6 +1987,8 @@ class AppController(
                             ?: settings.fixedCoefficient,
                     ),
                     pendingInsulin = pendingEntry() != null,
+                    mergedCorrection = mergedCorrectionGlucose != null &&
+                        mealKind == MealKind.SNACK,
                     trend = if (contextOnly) null else
                         ir.ckar.diabetesapp.domain.glucoseTrend(logs, glucose, nowMs),
                     nextMealUnlogged = ir.ckar.diabetesapp.domain
@@ -1752,22 +2080,45 @@ class AppController(
                     "settings" to fatProteinSettingsMap(settings.dose.fatProtein),
                 ),
             )
+            val merged = mergedCorrectionGlucose != null &&
+                mealKind == MealKind.SNACK
+            val detailFa = result.reasonFa +
+                " حساب: غذای ${faNum(totals.units, 1)} واحد × ضریب " +
+                "${faNum(settings.dose.coefficients[mealKeyOf(mealKind)] ?: settings.fixedCoefficient, 1)}" +
+                " = ${faNum(result.foodInsulin, 2)} واحد غذا" +
+                (if (result.correction > 0) {
+                    " + اصلاحی ${faNum(result.correction, 2)} واحد برای قند ${faNum(glucose)}"
+                } else "") +
+                "؛ جمع خام ${faNum(result.raw, 2)} واحد و بعد از گرد کردن " +
+                "${faNum(result.suggestedUnits)} واحد. " +
+                roundingExplanationFa(result.raw, settings.dose.roundingStep, glucose) +
+                (if (merged) {
+                    " اصلاحی کارت قبلی جدا تزریق نشد و همین‌جا با غذا یکجا حساب شد."
+                } else "")
+            if (merged) {
+                mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+            }
             val decisionUi = when (result.outcome) {
                 DoseOutcome.NORMAL -> if (result.suggestedUnits > 0) {
                     DoseDecisionUi.Inject(
-                        faNum(result.suggestedUnits), result.reasonFa,
+                        faNum(result.suggestedUnits), detailFa,
                         result.warningsFa, result.duplicateWarning,
+                        summaryFa = result.reasonFa,
                     )
                 } else {
-                    DoseDecisionUi.NoInject(result.reasonFa, result.warningsFa, result.duplicateWarning)
+                    DoseDecisionUi.NoInject(detailFa, result.warningsFa,
+                        result.duplicateWarning, summaryFa = result.reasonFa)
                 }
                 DoseOutcome.NO_SEPARATE ->
-                    DoseDecisionUi.NoInject(result.reasonFa, result.warningsFa, result.duplicateWarning)
+                    DoseDecisionUi.NoInject(detailFa, result.warningsFa,
+                        result.duplicateWarning, summaryFa = result.reasonFa)
                 DoseOutcome.HYPO, DoseOutcome.RECHECK ->
-                    DoseDecisionUi.RecheckGlucose(result.reasonFa)
+                    DoseDecisionUi.RecheckGlucose(detailFa,
+                        summaryFa = result.reasonFa)
                 DoseOutcome.ASK -> DoseDecisionUi.Ask(
-                    result.reasonFa,
+                    detailFa,
                     settings.askContactName.ifBlank { "مدیر" },
+                    summaryFa = result.reasonFa,
                 )
             }
             // Persist the meal as pending only when insulin is to be
@@ -1803,6 +2154,76 @@ class AppController(
     fun injected(actualText: String = "", duplicateReason: String = "") =
         confirmPending(true, actualText, duplicateReason)
     fun notInjected() = confirmPending(injected = false)
+
+    /**
+     * «غذا می‌خواهد بخورد» on a correction card: close the separate
+     * correction (never inject it on its own) and open food choice;
+     * decideMeal then rounds food+correction once together. Any
+     * ketone warning on the card is kept as home advice, not lost.
+     */
+    fun mergeCorrectionWithFood() {
+        launchBusy {
+            val glucose = mergedCorrectionGlucose ?: run {
+                update { it.copy(destination = Destination.HOME) }
+                refreshAll(); return@launchBusy
+            }
+            val target = entries.firstOrNull {
+                (it.clientMutationId ?: "local-${it.localId}") ==
+                    (decisionEntryId ?: pendingMealEntryId)
+            }
+            if (target != null && target.status == "pending") {
+                val payload = LinkedHashMap(target.payload)
+                payload["actualUnits"] = null
+                payload["dosePurpose"] = null
+                payload["mergedIntoNextMeal"] = true
+                payload["note"] = "اصلاحی جدا تزریق نشد؛ با غذای بعدی یکجا حساب شد."
+                val updated = target.copy(
+                    status = "not_injected", payload = payload,
+                )
+                saveEntryAndQueue(
+                    updated, action = "updateEntry",
+                    args = updateEntryArgs(updated),
+                )
+            }
+            if (decisionWarnings.isNotEmpty()) {
+                setGlucoseAdvice(
+                    decisionWarnings.joinToString(" "),
+                    summaryFa = "کتون را تست کن. نوار داری؟".takeIf {
+                        decisionWarnings.any {
+                            it.contains("کتون") && it.contains("تست")
+                        }
+                    },
+                    ketoneStripPrompt = decisionWarnings.any {
+                        it.contains("کتون") && it.contains("تست")
+                    },
+                )
+            }
+            decisionEntryId = null; pendingMealEntryId = null
+            pendingPayload = null
+            decisionWarnings = emptyList(); warningsAck = false
+            mealKind = MealKind.SNACK
+            quantities.clear(); unknownFoodIds.clear()
+            foodQuery = ""; foodCategory = null
+            foodShowCount = FOOD_PAGE_SIZE
+            mealIllness = false; mealActivity = false
+            mergedCorrectionGlucose = glucose
+            update {
+                it.copy(
+                    destination = Destination.MEAL,
+                    mealStep = MealStep.FOOD,
+                    noticeFa = "اصلاحی را جدا نزن؛ غذا را انتخاب کن، با هم حساب می‌شود.",
+                )
+            }
+            refreshAll()
+            update {
+                it.copy(
+                    destination = Destination.MEAL,
+                    mealStep = MealStep.FOOD,
+                    noticeFa = "اصلاحی را جدا نزن؛ غذا را انتخاب کن، با هم حساب می‌شود.",
+                )
+            }
+        }
+    }
     private suspend fun ensurePendingSaved() {
         if (decisionEntryId != null) return
         val payload = LinkedHashMap(pendingPayload ?: return)
@@ -1868,9 +2289,13 @@ class AppController(
                     payload["duplicateReason"] = duplicateReason.trim()
                 }
                 val existingAck = payload["warningsAcknowledged"]
+                val shownWarnings = decisionWarnings.ifEmpty {
+                    (payload["warningsFa"] as? List<*>)
+                        ?.mapNotNull { it as? String } ?: emptyList()
+                }
                 payload["warningsAcknowledged"] = when {
-                    warningsAck && decisionWarnings.isNotEmpty() ->
-                        decisionWarnings
+                    warningsAck && shownWarnings.isNotEmpty() ->
+                        shownWarnings
                     existingAck is List<*> -> existingAck
                     else -> emptyList<String>()
                 }
@@ -1953,12 +2378,14 @@ class AppController(
             val foodFa = sel.joinToString("، ") {
                 "${it.food.nameFa} × ${faNum(it.factor, 1)}"
             }
+            val lastFa = last?.let {
+                " آخرین قند ثبت‌شده ${faNum(it.value)} ساعت ${tehranTimeFa(it.measuredAtMs)} بود و قند تازه‌ای ثبت نشد."
+            } ?: " قند تازه‌ای ثبت نشد."
             saveEntryAndQueue(newStoredEntry(
-                "glucose", "done", now(),
+                "note", "done", now(),
                 mapOf(
-                    "glucose" to last?.value,
                     "label" to glucoseLabel(now()),
-                    "note" to "وعده با کربوهیدرات نامشخص، بدون دستور انسولین ثبت شد: $foodFa. دوز را مدیر/تیم درمان مشخص کند.",
+                    "note" to "وعده با کربوهیدرات نامشخص، بدون دستور انسولین ثبت شد: $foodFa. دوز را مدیر/تیم درمان مشخص کند.$lastFa",
                     "unknownCarbsMeal" to true,
                 ), idGen(),
             ))
@@ -1966,13 +2393,15 @@ class AppController(
             pendingPayload = null; decisionEntryId = null
             decisionWarnings = emptyList(); warningsAck = false
             update { it.copy(destination = Destination.HOME,
-                noticeFa = "خوراکی و قند بدون انسولین ثبت شد؛ دوز را از مدیر/تیم درمان بپرس.") }
+                noticeFa = "خوراکی بدون انسولین ثبت شد؛ قند تازه ثبت نشد. دوز را از مدیر/تیم درمان بپرس.") }
             refreshAll()
         }
     }
 
     /* ---------- hypo ---------- */
-    fun hypoGlucose(text: String) {
+    fun hypoGlucose(
+        text: String, fromNotification: Boolean = false,
+    ): Boolean {
         val glucose = parseGlucose(text)
         if (glucose == null) {
             update {
@@ -1980,7 +2409,7 @@ class AppController(
                     errorFa = "عدد قند را درست بنویس؛ بین ۲۰ تا ۸۰۰.",
                 ))
             }
-            return
+            return false
         }
         launchBusy {
             val nowMs = now()
@@ -2003,7 +2432,7 @@ class AppController(
             if (hypoStartedAtMs == null) {
                 hypoStartedAtMs = nowMs
                 hypoReadings = listOf(glucose to nowMs)
-                hypoTreated = false
+                hypoTreated = false; hypoRetestDueMs = null
             } else {
                 hypoReadings = hypoReadings + (glucose to nowMs)
             }
@@ -2018,34 +2447,40 @@ class AppController(
                         "glucose" to glucose,
                     ), idGen(),
                 ))
-                platform.cancelAlarm("hypo-retest")
             } else if (glucose < settings.dose.hypoThreshold) {
                 hypoTreated = false
             }
             persistHypoSession()
             refreshAll()
+            if (fromNotification &&
+                glucose < settings.dose.hypoThreshold
+            ) {
+                platform.notifyAdvice(
+                    "هنوز پایین است",
+                    "قند ${faNum(glucose)} هنوز پایین است؛ درمان افت " +
+                        "را ادامه بده و برنامه را باز کن.",
+                    Destination.HYPO.name,
+                )
+            }
         }
+        return true
     }
     fun hypoTreatmentGiven() {
         launchBusy {
             hypoTreated = true
+            /* One domain-owned retest occurrence anchored to the
+               treatment time — no second ad-hoc alarm that could
+               double-alert or survive the session. */
+            hypoRetestDueMs = now() + settings.hypoMinutes * 60000L
             persistHypoSession()
-            platform.scheduleAlarms(listOf(PlatformAlarm(
-                id = "hypo-retest", kind = "hypoRetest",
-                atMs = now() + settings.hypoMinutes * 60000L,
-                titleFa = "تست دوباره افت قند",
-                bodyFa = "وقت تست دوباره قند بعد از درمان افت است.",
-                destination = "HYPO",
-            )))
             refreshAll()
         }
     }
     fun hypoCloseWithoutSaving() {
         launchBusy {
             hypoStartedAtMs = null; hypoReadings = emptyList()
-            hypoTreated = false
+            hypoTreated = false; hypoRetestDueMs = null
             persistHypoSession()
-            platform.cancelAlarm("hypo-retest")
             update { it.copy(destination = Destination.HOME) }
             refreshAll()
         }
@@ -2053,7 +2488,7 @@ class AppController(
     fun hypoDoneHome() {
         launchBusy {
             hypoStartedAtMs = null; hypoReadings = emptyList()
-            hypoTreated = false
+            hypoTreated = false; hypoRetestDueMs = null
             persistHypoSession()
             update { it.copy(destination = Destination.HOME) }
             refreshAll()
@@ -2324,7 +2759,16 @@ class AppController(
                 fixedCoefficient = coeff,
                 dose = settings.dose.copy(
                     coefficients = MealKey.entries.associateWith { coeff },
-                    correctionCoefficient = coeff,
+                    correctionCoefficient = when {
+                        pendingTitrationKey?.startsWith("coeff-up:") == true ->
+                            coeff
+                        settings.dose.correctionCoefficient == null -> coeff
+                        kotlin.math.abs(
+                            (settings.dose.correctionCoefficient ?: coeff) -
+                                settings.fixedCoefficient,
+                        ) < 1e-9 -> coeff
+                        else -> settings.dose.correctionCoefficient
+                    },
                     threshold = thresh, basalUnits = basal,
                     basalTime = time,
                 ),
@@ -3084,6 +3528,8 @@ class AppController(
     companion object {
         private const val HYPO_KEY = "hypo-session-json"
         private const val DAILY_TIP_KEY = "daily-tip-dismissed-day"
+        private const val TIP_INDEX_KEY = "daily-tip-index"
+        private const val TIP_NEXT_AT_KEY = "daily-tip-next-at-ms"
         private const val TRANSIENT_NOTICE_KEY = "transient-notice-seen"
     }
 }

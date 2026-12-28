@@ -26,6 +26,7 @@ import ir.ckar.diabetesapp.platform.WidgetSnapshot
 import ir.ckar.diabetesapp.platform.NotificationChannels
 import ir.ckar.diabetesapp.platform.PlatformWorkers
 import ir.ckar.diabetesapp.platform.ScheduledAlarm
+import ir.ckar.diabetesapp.platform.reconcileAlarms
 import ir.ckar.diabetesapp.sync.ActionOutcome
 import ir.ckar.diabetesapp.sync.EnqueueResult
 import ir.ckar.diabetesapp.sync.Json
@@ -317,22 +318,28 @@ class AndroidPlatform(
     private val secure: SecureStore,
 ) : PlatformPort {
     override fun scheduleAlarms(alarms: List<PlatformAlarm>) {
-        val now = System.currentTimeMillis()
-        val wanted = alarms.filter { it.atMs > now }
-            .associateBy { it.id }
-        // Cancel domain alarms that no longer exist (edit/delete moved
-        // them); keep test/confirm alarms managed elsewhere.
-        AlarmScheduler.scheduled(context)
-            .filter { it.id !in wanted && it.kind != "test" && !it.id.endsWith(":late") &&
-                it.id != "hypo-retest" }
-            .forEach { AlarmScheduler.cancel(context, it.id) }
-        wanted.values.forEach { a ->
-            AlarmScheduler.schedule(context, ScheduledAlarm(
+        /* Reconcile, never blindly replace: an occurrence that
+           already fired keeps its پیگیری trigger/attempt, an
+           overdue occurrence fires immediately, and an occurrence
+           the domain no longer wants (value entered, basal done,
+           insulin confirmed, entry edited/deleted) is cancelled
+           together with its notification. See AlarmFollowUp.kt. */
+        val wanted = alarms.map { a ->
+            ScheduledAlarm(
                 id = a.id, kind = a.kind, triggerAtMillis = a.atMs,
                 titleFa = a.titleFa, bodyFa = a.bodyFa,
-                destination = a.destination,
-            ))
+                destination = a.destination, dueAtMs = a.atMs,
+                baseIds = a.baseIds, actionKinds = a.actionKinds,
+                urgent = a.urgent, repeatMinutes = a.repeatMinutes,
+                sound = a.sound, vibrate = a.vibrate,
+            )
         }
+        val plan = reconcileAlarms(
+            wanted, AlarmScheduler.scheduled(context),
+            System.currentTimeMillis(),
+        )
+        plan.cancelIds.forEach { AlarmScheduler.cancel(context, it) }
+        plan.schedule.forEach { AlarmScheduler.schedule(context, it) }
     }
 
     override fun cancelAlarm(id: String) = AlarmScheduler.cancel(context, id)
@@ -363,6 +370,11 @@ class AndroidPlatform(
         context.getSystemService(NotificationManager::class.java)
             ?.notify(titleFa.hashCode(), notification)
     }
+
+    override fun notifyAdvice(
+        titleFa: String, bodyFa: String, destination: String,
+    ) = ir.ckar.diabetesapp.platform.AlarmNotifications.postAdvice(
+        context, titleFa, bodyFa, destination)
 
     override fun legacyWebViewPresent(): Boolean =
         WebViewLegacyProbe.probe(

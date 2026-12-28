@@ -25,7 +25,139 @@ data class TitrationProposal(
     val fromValue: Double,
     val toValue: Double,
     val reasonFa: String,
+    val shortFa: String = "",
 )
+
+/**
+ * Coefficient step watch (test13): post-meal highs are counted per
+ * MEAL from the current coefficient only — a meal dosed with the
+ * previous coefficient never counts, and calendar days do not
+ * matter. Two consecutive highs = a plain warning (the next meal
+ * decides); three = a proposal the family/manager must confirm.
+ * Nothing ever changes automatically, and when basal changed the
+ * same day while fever/illness is present the proposal is held:
+ * fever itself raises glucose and the dose need can fall when the
+ * fever ends, so stacking two changes would risk a hypo.
+ */
+data class CoefficientWatch(
+    val streak: Int,
+    val fromCoefficient: Double,
+    val toCoefficient: Double,
+    val shortFa: String,
+    val detailFa: String,
+    val heldForFeverAndBasal: Boolean,
+    val readingKeys: List<String>,
+) {
+    val proposalReady: Boolean
+        get() = streak >= 3 && !heldForFeverAndBasal
+}
+
+fun coefficientWatch(
+    entries: List<LogEntry>,
+    dose: DoseSettings,
+    fixedCoefficient: Double,
+    rule: DoctorTitrationSettings,
+    nowMs: Long = entries.maxOfOrNull { it.occurredAtMs } ?: 0L,
+): CoefficientWatch? {
+    if (!rule.enabled) return null
+    val next = rule.coefficientSteps
+        .firstOrNull { it > fixedCoefficient + 1e-9 } ?: return null
+    val meals = entries.filter {
+        it.trusted && it.deletedAtMs == null &&
+            it.kind == EntryKind.MEAL && !it.isPostMealCorrection &&
+            it.meal in setOf(MealKey.BREAKFAST, MealKey.LUNCH, MealKey.DINNER)
+    }
+    fun mealCoefficientOf(reading: LogEntry): Double? = meals
+        .filter {
+            it.occurredAtMs <= reading.occurredAtMs &&
+                reading.occurredAtMs - it.occurredAtMs in
+                45L * 60000..210L * 60000
+        }.maxByOrNull { it.occurredAtMs }?.coefficient
+    // One reading per meal (rechecks within 90 min replace, not add;
+    // distinct meals' two-hour checks can be under 3 h apart);
+    // only the latest evidence may raise a card, the streak itself
+    // is counted by meals, not by calendar days.
+    val postAll = readings(entries, setOf("دو ساعت بعد غذا"))
+        .filter { it.occurredAtMs <= nowMs }
+        .filter {
+            val c = mealCoefficientOf(it)
+            c == null || kotlin.math.abs(c - fixedCoefficient) < 1e-9
+        }
+    val post = mutableListOf<LogEntry>()
+    for (r in postAll) {
+        if (post.isEmpty() ||
+            r.occurredAtMs - post.last().occurredAtMs >= 90L * 60000
+        ) post += r else post[post.lastIndex] = r
+    }
+    val latest = post.lastOrNull() ?: return null
+    if (nowMs - latest.occurredAtMs > 7L * 24 * 3600 * 1000) return null
+    val streakReadings = post.asReversed()
+        .takeWhile { it.glucose!! > rule.targetHigh }.asReversed()
+    val streak = streakReadings.size
+    if (streak < 2) return null
+
+    val feverOrIllness = entries.any { e ->
+        e.trusted && e.deletedAtMs == null &&
+            e.occurredAtMs <= nowMs &&
+            nowMs - e.occurredAtMs <= 24L * 3600 * 1000 &&
+            (e.sickDay || e.snackContext.illness ||
+                e.snackContext.fever || e.symptoms.isNotEmpty())
+    }
+    val today = dayOf(nowMs)
+    val basalDone = entries.filter {
+        it.trusted && it.deletedAtMs == null &&
+            it.kind == EntryKind.BASAL && it.status == "done" &&
+            it.basalUnits != null && it.occurredAtMs <= nowMs
+    }.sortedBy { it.occurredAtMs }
+    val basalToday = basalDone.lastOrNull { dayOf(it.occurredAtMs) == today }
+    val basalBefore = basalDone.lastOrNull { dayOf(it.occurredAtMs) < today }
+    val basalChangedToday =
+        (basalToday != null && basalBefore != null &&
+            kotlin.math.abs(basalToday.basalUnits!! - basalBefore.basalUnits!!) > 1e-9) ||
+        (basalToday != null &&
+            kotlin.math.abs(basalToday.basalUnits!! - dose.basalUnits) > 1e-9) ||
+        rule.appliedKeys.any {
+            (it.startsWith("basal-up:") || it.startsWith("basal-down:")) &&
+                it.contains(today.toString())
+        }
+    val held = feverOrIllness && basalChangedToday
+    val valuesFa = streakReadings.joinToString("، ") { faNum(it.glucose!!) }
+    val heldFa = if (held) {
+        " امروز انسولین پایه (لانتوس) هم عوض شده و تب/بیماری هست؛ " +
+            "فعلاً ضریب خودکار عوض نمی‌شود تا اثر هر دو با هم قاطی نشود."
+    } else ""
+    val shortFa = when {
+        streak == 2 ->
+            "دو نوبت پشت سر هم بالا بوده؛ اگر این وعده هم دو ساعت بعد " +
+                "بالای ${faNum(rule.targetHigh)} ماند، از وعده بعد ضریب " +
+                "${faNum(next, 1)} می‌شود.$heldFa"
+        held ->
+            "${faNum(streak)} نوبت پشت سر هم بالا بوده، ولی فعلاً ضریب " +
+                "عوض نمی‌شود.$heldFa"
+        else ->
+            "${faNum(streak)} نوبت پشت سر هم بالا بوده. ضریب از " +
+                "${faNum(fixedCoefficient, 1)} به ${faNum(next, 1)} شود؟ " +
+                "خانواده باید تأیید کند."
+    }
+    val detailFa = "قند دو ساعت بعد غذا ${faNum(streak)} نوبت پشت سر هم " +
+        "بالای ${faNum(rule.targetHigh)} بوده ($valuesFa). شمارش از تغییر " +
+        "ضریب شروع شده و وعده‌های ضریب قبلی شمرده نشده‌اند؛ روزهای " +
+        "تقویمی ملاک نیست، خود وعده‌ها ملاک‌اند. پلکان ضریب: " +
+        rule.coefficientSteps.joinToString(" ← ") { faNum(it, 1) } +
+        ". تب و بیماری خودش قند را بالا می‌برد و وقتی تب قطع شود نیاز " +
+        "به انسولین می‌تواند کم شود و خطر افت بالا برود؛ برای همین " +
+        "برنامه هیچ تغییری را خودکار و بی‌توضیح نمی‌دهد و افزایش ضریب " +
+        "فقط با تأیید خانواده/مدیر از وعده بعد اعمال می‌شود." + heldFa
+    return CoefficientWatch(
+        streak = streak,
+        fromCoefficient = fixedCoefficient,
+        toCoefficient = next,
+        shortFa = shortFa,
+        detailFa = detailFa,
+        heldForFeverAndBasal = held,
+        readingKeys = streakReadings.map { it.key },
+    )
+}
 
 private val TEHRAN: ZoneId = ZoneId.of("Asia/Tehran")
 private fun dayOf(ms: Long) =
@@ -48,15 +180,15 @@ fun titrationProposals(
     if (!rule.enabled) return emptyList()
     val out = mutableListOf<TitrationProposal>()
     val fasting = readings(entries, setOf("ناشتا / قبل صبحانه", "ناشتا", "قبل صبحانه"))
+        .filter { it.occurredAtMs <= nowMs && nowMs - it.occurredAtMs <= 3L * 24 * 3600 * 1000 }
         .groupBy { dayOf(it.occurredAtMs) }.values.map { it.last() }
         .sortedBy { it.occurredAtMs }
-        .filter { it.occurredAtMs <= nowMs && nowMs - it.occurredAtMs <= 3L * 24 * 3600 * 1000 }
     val latestFasting = fasting.lastOrNull()
     if (latestFasting != null && dayOf(latestFasting.occurredAtMs) == dayOf(nowMs) &&
         latestFasting.glucose!! < rule.targetLow &&
         dose.basalUnits > rule.basalStepUnits
     ) {
-        val key = "basal-down:${latestFasting.key}:${dayOf(latestFasting.occurredAtMs)}"
+        val key = "basal-down:${latestFasting.key}:${dayOf(latestFasting.occurredAtMs)}:${dose.basalUnits}->${dose.basalUnits - rule.basalStepUnits}"
         if (key !in rule.appliedKeys) out += TitrationProposal(
             TitrationKind.BASAL_DOWN, key, dose.basalUnits,
             dose.basalUnits - rule.basalStepUnits,
@@ -76,29 +208,17 @@ fun titrationProposals(
             )
         }
     }
-    // Two separate meals, recent evidence only: readings minutes
-    // apart are one meal, months-old pairs are stale.
-    val postAll = readings(entries, setOf("دو ساعت بعد غذا"))
-        .filter { it.occurredAtMs <= nowMs && nowMs - it.occurredAtMs <= 7L * 24 * 3600 * 1000 }
-    val post = mutableListOf<LogEntry>()
-    for (r in postAll) {
-        if (post.isEmpty() ||
-            r.occurredAtMs - post.last().occurredAtMs >= 3L * 3600 * 1000
-        ) post += r else post[post.lastIndex] = r
-    }
-    if (post.size >= 2) {
-        val prev = post[post.size - 2]
-        val last = post.last()
-        val next = rule.coefficientSteps.firstOrNull { it > fixedCoefficient + 1e-9 }
-        if (next != null && prev.glucose!! > rule.targetHigh &&
-            last.glucose!! > rule.targetHigh
-        ) {
-            val key = "coeff-up:${prev.key}:${last.key}"
-            if (key !in rule.appliedKeys) out += TitrationProposal(
-                TitrationKind.COEFFICIENT_UP, key, fixedCoefficient, next,
-                "قند دو ساعت بعد غذا دو بار پشت سر هم بالای ${faNum(rule.targetHigh)} بوده (${faNum(prev.glucose)} و ${faNum(last.glucose)})؛ طبق دستور پزشک ضریب غذا و اصلاحی از ${faNum(fixedCoefficient, 1)} به ${faNum(next, 1)} برسد.",
-            )
-        }
+    // Coefficient: two consecutive post-meal highs only warn
+    // (coefficientWatch); the third makes a confirmable proposal.
+    val watch = coefficientWatch(entries, dose, fixedCoefficient, rule, nowMs)
+    if (watch != null && watch.proposalReady) {
+        val key = "coeff-up:" + watch.readingKeys.takeLast(3)
+            .joinToString(":")
+        if (key !in rule.appliedKeys) out += TitrationProposal(
+            TitrationKind.COEFFICIENT_UP, key,
+            watch.fromCoefficient, watch.toCoefficient,
+            watch.detailFa, shortFa = watch.shortFa,
+        )
     }
     return out
 }

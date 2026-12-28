@@ -58,7 +58,7 @@ data class SnackAdviceInput(
     val rawDose: Double,
     val normalFinalUnits: Double,
     val roundingStep: Double,
-    val directionUp: Boolean,
+    val glucoseForRounding: Double = glucose,
     val hasUnknownCarbs: Boolean,
     val hypoThreshold: Double,
     /* Doctor correction threshold: dose-reducing exemptions never
@@ -102,43 +102,65 @@ data class SnackAdvice(
 )
 
 /**
- * Clinician rounding order 2026-12-27: fraction below 0.5 rounds
- * down, above 0.5 rounds up. Exactly 0.5 was NOT specified by the
- * clinician; family rule (not a clinician order): glucose >180
- * rounds up, glucose <=180 (including exactly 180) rounds down.
+ * Nearest-step rounding (doctor rule, corrected 2026-12-28 after a
+ * real 316 reading: raw correction 2.49 must become 2, not 3):
+ * fraction below half a step rounds DOWN, above half rounds UP.
+ * Exactly half a step is the FAMILY rule, not the doctor's:
+ * glucose above 180 rounds up, otherwise down. All four dose
+ * points (meal, snack, post-meal and standalone correction) use
+ * this one function.
  */
-fun roundDoctor(raw: Double, step: Double, glucose: Double): Double {
+const val FAMILY_HALF_ROUND_GLUCOSE = 180.0
+
+fun roundDoctor(
+    raw: Double, step: Double, glucose: Double,
+    @Suppress("UNUSED_PARAMETER")
+    threshold: Double = DoctorDefaults.CORRECTION_THRESHOLD,
+): Double {
     if (!raw.isFinite() || raw <= 0) return 0.0
     if (!step.isFinite() || step <= 0) return raw
     val scaled = raw / step
-    val base = floor(scaled + 1e-9)
-    val frac = scaled - base
+    val whole = floor(scaled + 1e-9)
+    val fraction = scaled - whole
     val up = when {
-        frac > 0.5 + 1e-9 -> true
-        frac < 0.5 - 1e-9 -> false
-        else -> glucose > 180.0
+        fraction > 0.5 + 1e-9 -> true
+        fraction < 0.5 - 1e-9 -> false
+        else -> glucose > FAMILY_HALF_ROUND_GLUCOSE
     }
-    return max(0.0, (if (up) base + 1 else base) * step)
+    return max(0.0, (if (up) whole + 1 else whole) * step)
 }
 
-fun roundLike(raw: Double, step: Double, directionUp: Boolean): Double {
-    if (!raw.isFinite() || raw <= 0) return 0.0
-    if (!step.isFinite() || step <= 0) return raw
-    return max(
-        0.0,
-        if (directionUp) ceil(raw / step - 1e-9) * step
-        else floor(raw / step + 1e-9) * step,
-    )
+/** True when [raw] sits exactly on half a pen step. */
+fun isExactHalfStep(raw: Double, step: Double): Boolean {
+    if (!raw.isFinite() || !step.isFinite() || step <= 0) return false
+    val fraction = raw / step - floor(raw / step + 1e-9)
+    return kotlin.math.abs(fraction - 0.5) <= 1e-9
 }
 
-/** Next-meal estimate on the Tehran clock: breakfast ~07:30, lunch
+/** Plain rounding explanation for the «بیشتر بخوان» detail. */
+fun roundingExplanationFa(
+    raw: Double, step: Double, glucose: Double,
+): String = if (isExactHalfStep(raw, step)) {
+    if (glucose > FAMILY_HALF_ROUND_GLUCOSE) {
+        "کسر دقیقاً نیم واحد است؛ طبق قاعده خانواده (نه دستور پزشک) " +
+            "چون قند بالای ${faNum(FAMILY_HALF_ROUND_GLUCOSE)} است، به بالا گرد شد."
+    } else {
+        "کسر دقیقاً نیم واحد است؛ طبق قاعده خانواده (نه دستور پزشک) " +
+            "چون قند ${faNum(FAMILY_HALF_ROUND_GLUCOSE)} یا پایین‌تر است، به پایین گرد شد."
+    }
+} else {
+    "گرد کردن به نزدیک‌ترین واحد است: کسر کمتر از نیم به پایین و " +
+        "بیشتر از نیم به بالا (دستور پزشک)."
+}
+
+/** Next-meal estimate on the Tehran clock: breakfast ~09:15 (wake window 09:00-09:30), lunch
  *  ~13:00, dinner ~19:30. Bedtime is NOT a meal: no insulin is given
  *  at bedtime to cover a snack, so an evening snack after dinner must
  *  never be exempted by the bedtime check being near (the 2-Oreo
  *  defect). */
 fun nextMealWithin2h(entryMs: Long): Boolean {
     val nowMin = tehranMinutesOfDay(entryMs)
-    val meals = listOf(7 * 60 + 30, 13 * 60, 19 * 60 + 30)
+    val meals = listOf(9 * 60 + 15, 13 * 60, 19 * 60 + 30)
     return meals.any { m -> m - nowMin in 1..120 }
 }
 
@@ -147,7 +169,7 @@ fun nextMealWithin2h(entryMs: Long): Boolean {
 fun nextMealUnlogged(entries: List<LogEntry>, entryMs: Long): Boolean {
     val nowMin = tehranMinutesOfDay(entryMs)
     val meals = listOf(
-        MealKey.BREAKFAST to 7 * 60 + 30,
+        MealKey.BREAKFAST to 9 * 60 + 15,
         MealKey.LUNCH to 13 * 60,
         MealKey.DINNER to 19 * 60 + 30,
     )
@@ -456,7 +478,7 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             input.normalFinalUnits,
             roundDoctor(
                 input.rawDose - activeForDose + biasUnits,
-                input.roundingStep, input.glucose,
+                input.roundingStep, input.glucoseForRounding,
             ),
         )
     } else {

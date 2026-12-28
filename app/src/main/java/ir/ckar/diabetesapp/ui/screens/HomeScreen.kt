@@ -43,6 +43,7 @@ fun HomeScreen(
     onBedtimeSoon: () -> Unit = {},
     onDismissGlucoseAdvice: () -> Unit = {},
     onDismissDailyTip: () -> Unit = {},
+    onKetoneNoStrip: () -> Unit = {},
 ) {
     Page(
         bottomBar = if (!showMainAction) null else {
@@ -92,23 +93,32 @@ fun HomeScreen(
             else -> NextStepCard(state.nextStep)
         }
 
+        state.syncWarningFa?.let {
+            InfoCard(it, Tone.WARN, titleFa = "همگام‌سازی",
+                alwaysExpanded = true)
+        }
+        state.injectionWarningFa?.let {
+            InfoCard(it, Tone.DANGER, titleFa = "هشدار فاصلهٔ تزریق",
+                alwaysExpanded = true)
+        }
         state.titrationFa?.let {
             InfoCard(it, Tone.WARN, titleFa = state.titrationTitleFa,
-                summaryFa = "شرایط تغییر دوز طبق دستور پزشک پیش آمده؛ مدیر باید تأیید کند.")
-            SecondaryButton("بررسی و تأیید مدیر", iconRes = R.drawable.ic_settings) {
-                onNavigate(Destination.DOCTOR_ORDER)
+                summaryFa = state.titrationSummaryFa)
+            if (state.titrationNeedsManager) {
+                SecondaryButton("بررسی و تأیید مدیر", iconRes = R.drawable.ic_settings) {
+                    onNavigate(Destination.DOCTOR_ORDER)
+                }
             }
         }
         state.alarmWarningFa?.let {
             InfoCard(it, Tone.WARN, titleFa = "آلارم‌ها", summaryFa = "یک اجازه آلارم کامل نیست؛ روی «بیشتر بخوان» بزن.")
         }
         if (!state.hypoInProgress && state.pendingConfirmFa == null &&
-            state.titrationFa == null && state.alarmWarningFa == null &&
             state.basalReturnFa == null && state.glucoseAdviceFa == null
         ) {
             state.dailyTipFa?.let {
                 InfoCard(it, Tone.PLAIN, titleFa = "نکته امروز", alwaysExpanded = true)
-                SecondaryButton("دیدم") { onDismissDailyTip() }
+                SecondaryButton("خواندم") { onDismissDailyTip() }
             }
         }
         state.basalReturnFa?.let {
@@ -119,7 +129,11 @@ fun HomeScreen(
             }
         }
         state.glucoseAdviceFa?.let {
-            InfoCard(it, Tone.WARN, titleFa = "توجه قند", alwaysExpanded = true)
+            InfoCard(it, Tone.WARN, titleFa = "توجه قند",
+                summaryFa = state.glucoseAdviceSummaryFa)
+            if (state.ketonePrompt) {
+                SecondaryButton("نوار ندارم") { onKetoneNoStrip() }
+            }
             SecondaryButton("خواندم، ببند") { onDismissGlucoseAdvice() }
         }
 

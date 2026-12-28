@@ -44,6 +44,7 @@ fun GlucoseScreen(
 ) {
     var glucose by remember { mutableStateOf("") }
     var ketone by remember { mutableStateOf<String?>(null) }
+    var noStrip by remember { mutableStateOf(false) }
     var selectedSymptoms by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     Page(
@@ -72,6 +73,9 @@ fun GlucoseScreen(
             labelFa = "عدد قند",
             helperFa = "عدد دستگاه قند را همان‌طور که هست بنویس.",
             errorFa = state.errorFa,
+            // Widget/alarm entry lands here: keyboard ready,
+            // one tap from the home screen to typing the value.
+            autoFocus = true,
         )
 
         if (state.showSymptoms && state.symptomOptionsFa.isNotEmpty()) {
@@ -91,7 +95,20 @@ fun GlucoseScreen(
         }
 
         if (state.showKetone) {
-            InfoCard("اگر کتون را چک کردی، همان نتیجه روی نوار را انتخاب کن؛ عدد ننویس.", Tone.WARN, titleFa = "کتون")
+            InfoCard(
+                "اگر کتون را چک کردی، همان نتیجه روی نوار را انتخاب کن؛ عدد ننویس. " +
+                    ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_DETAIL_FA,
+                Tone.WARN, titleFa = "کتون — نوار داری؟",
+                summaryFa = "نوار داری؟ اگر چک کردی نتیجه روی نوار را انتخاب کن.",
+            )
+            SecondaryButton("نوار ندارم") { noStrip = true }
+            if (noStrip) {
+                InfoCard(
+                    ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_DETAIL_FA,
+                    Tone.DANGER, titleFa = "نوار نداری؛ این کار را بکن",
+                    summaryFa = ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_SHORT_FA,
+                )
+            }
             Text("نتیجه کتون (اختیاری)")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(

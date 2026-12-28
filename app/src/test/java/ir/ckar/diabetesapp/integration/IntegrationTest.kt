@@ -155,6 +155,10 @@ class IntegrationTest {
         }
         override fun enqueueSyncWork() {}
         override fun notifySync(titleFa: String, bodyFa: String) {}
+        val advices = mutableListOf<Triple<String, String, String>>()
+        override fun notifyAdvice(
+            titleFa: String, bodyFa: String, destination: String,
+        ) { advices += Triple(titleFa, bodyFa, destination) }
         override fun legacyWebViewPresent() = legacy
         override fun legacyTokenPresent() = legacyToken
     }
@@ -474,6 +478,64 @@ class IntegrationTest {
         assertTrue(c2.state.value.decision is DoseDecisionUi.Ask)
     }
 
+    @Test fun correction316MergesIntoNextFood() = runBlocking {
+        // Real scenario shape: breakfast 2h ago (coeff 1.5), glucose
+        // 316 -> correction card 2 units (raw 2.49, nearest), then
+        // «غذا می‌خواهد بخورد» closes the separate card and the food
+        // dose rounds food+correction once: 2 food units x1.5 + 2.49
+        // = 5.49 -> 5, one injection only.
+        val store = FakeStore()
+        store.rows += StoredEntry(
+            localId = 1, clientMutationId = "seed-breakfast",
+            kind = "meal", status = "injected",
+            occurredAtIso = "2026-01-01T00:00:00Z",
+            occurredAtMs = clock - 2 * 3600_000L,
+            payload = mapOf(
+                "meal" to "breakfast", "glucose" to 249.0,
+                "foodUnits" to 4.0, "coefficient" to 1.5,
+                "finalUnits" to 6.0, "actualUnits" to 6.0,
+                "items" to listOf(mapOf<String, Any?>(
+                    "name" to "نان", "foodId" to "barley-bread",
+                    "factor" to 1.0,
+                )),
+            ),
+        )
+        val c = controller(store = store)
+        c.start(); settle()
+        c.saveGlucose("316", emptyList(), null); settle()
+        val card = c.state.value.decision
+        assertTrue(card is DoseDecisionUi.Inject)
+        card as DoseDecisionUi.Inject
+        assertEquals("۲", card.unitsFa)
+        assertTrue(card.canMergeWithFood)
+        assertTrue(card.summaryFa!!.contains("۲ واحد"))
+        // Acknowledge the ketone warning so the pending correction
+        // row exists; merging must then close that exact row.
+        c.setWarningsAck(true); settle()
+        assertTrue(store.rows.any { it.status == "pending" })
+        c.mergeCorrectionWithFood(); settle()
+        assertEquals(Destination.MEAL, c.state.value.destination)
+        val correctionRow = store.rows.first {
+            it.payload["mergedIntoNextMeal"] == true
+        }
+        assertEquals("not_injected", correctionRow.status)
+        assertTrue(store.rows.none {
+            it.status == "pending" &&
+                it.payload["dosePurpose"] != null
+        })
+        c.searchFood("اوریو")
+        c.changeQuantity(c.state.value.meal.foods.first().id, 2.0)
+        c.mealContinue()
+        c.continueWithoutGlucose(); settle()
+        val merged = c.state.value.decision
+        assertTrue(merged is DoseDecisionUi.Inject)
+        assertEquals("۵", (merged as DoseDecisionUi.Inject).unitsFa)
+        assertTrue(merged.summaryFa!!.contains("جدا نزن"))
+        c.setWarningsAck(true); settle()
+        assertEquals(5.0, store.rows.last().payload["finalUnits"])
+        assertEquals("pending", store.rows.last().status)
+    }
+
     @Test fun ketoneSymptomsRecorded() = runBlocking {
         val store = FakeStore()
         val c = controller(store = store)
@@ -660,4 +722,76 @@ class IntegrationTest {
         assertEquals(
             "barley-bread", c.state.value.meal.foods.first().id)
     }
+    /* ---------- alarm notification / watch actions ---------- */
+
+    @Test fun notificationGlucoseEntryAndDuplicateGuard() = runBlocking {
+        val store = FakeStore()
+        val platform = FakePlatform()
+        val c = controller(store = store, platform = platform)
+        c.start(); settle()
+        // Invalid value from the shade/watch records nothing.
+        assertEquals(false, c.saveGlucoseFromNotification("abc", false))
+        assertEquals(false, c.saveGlucoseFromNotification("10", false))
+        assertTrue(store.rows.none { it.kind == "glucose" })
+        // Persian digits accepted, same as in-app entry.
+        assertEquals(true, c.saveGlucoseFromNotification("۱۴۵", false))
+        settle()
+        assertEquals(
+            1, store.rows.count { it.kind == "glucose" })
+        // Watch + phone both answering is one reading, not two.
+        assertEquals(true, c.saveGlucoseFromNotification("145", false))
+        settle()
+        assertEquals(
+            1, store.rows.count { it.kind == "glucose" })
+        // A normal value needs no follow-up advice alert.
+        assertTrue(platform.advices.isEmpty())
+        // A low value from the watch must alert back: entering it
+        // is not "done", treatment is the next step.
+        assertEquals(true, c.saveGlucoseFromNotification("55", false))
+        settle()
+        assertTrue(platform.advices.any { it.third == "HYPO" })
+    }
+
+    @Test fun notificationConfirmRefusesUnacknowledgedWarnings() =
+        runBlocking {
+            val store = FakeStore()
+            store.rows += StoredEntry(
+                localId = 1, clientMutationId = "pend-1",
+                kind = "meal", status = "pending",
+                occurredAtIso = "2026-01-01T00:00:00Z",
+                occurredAtMs = clock - 20 * 60000L,
+                payload = mapOf(
+                    "meal" to "lunch", "glucose" to 180.0,
+                    "foodUnits" to 5.0, "finalUnits" to 6.0,
+                    "warningsFa" to listOf("هشدار نمونه"),
+                ),
+            )
+            val c = controller(store = store)
+            c.start(); settle()
+            // Warning not seen/acknowledged: shade shortcut refused,
+            // pending entry untouched for the confirm screen.
+            assertEquals(false, c.confirmFromNotification(true))
+            settle()
+            assertEquals("pending", store.rows.first().status)
+        }
+
+    @Test fun notificationConfirmRecordsWhenClean() = runBlocking {
+        val store = FakeStore()
+        store.rows += StoredEntry(
+            localId = 1, clientMutationId = "pend-2",
+            kind = "meal", status = "pending",
+            occurredAtIso = "2026-01-01T00:00:00Z",
+            occurredAtMs = clock - 20 * 60000L,
+            payload = mapOf(
+                "meal" to "lunch", "glucose" to 180.0,
+                "foodUnits" to 5.0, "finalUnits" to 6.0,
+            ),
+        )
+        val c = controller(store = store)
+        c.start(); settle()
+        assertEquals(true, c.confirmFromNotification(true))
+        settle()
+        assertEquals("injected", store.rows.first().status)
+    }
+
 }

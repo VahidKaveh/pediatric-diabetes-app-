@@ -28,6 +28,10 @@ class NextStepWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { render(context, manager, it) }
+        /* The 30-minute system tick must not just repaint a stale
+           snapshot: recompute the next step from the log (a check
+           may have fallen due, or been entered on another phone). */
+        PlatformWorkers.enqueueRefreshNow(context)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -173,12 +177,20 @@ class NextStepWidget : AppWidgetProvider() {
             )
             views.setTextViewText(R.id.widget_title, snapshot.nextStepTitleFa)
             views.setTextViewText(R.id.widget_detail, snapshot.nextStepDetailFa)
-            if (snapshot.urgent) {
-                views.setInt(
-                    R.id.widget_next, "setBackgroundResource",
-                    R.drawable.widget_warn_bg,
-                )
-            }
+            views.setInt(
+                R.id.widget_next, "setBackgroundResource",
+                if (snapshot.urgent) R.drawable.widget_warn_bg
+                else R.drawable.widget_next_bg,
+            )
+            views.setContentDescription(
+                R.id.widget_next,
+                "قدم بعدی: ${snapshot.nextStepTitleFa}. " +
+                    snapshot.nextStepDetailFa,
+            )
+            views.setContentDescription(
+                R.id.widget_btn_glucose, "ثبت قند")
+            views.setContentDescription(
+                R.id.widget_btn_meal, "ثبت غذا")
             views.setOnClickPendingIntent(
                 R.id.widget_next,
                 pending(

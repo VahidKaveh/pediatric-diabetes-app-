@@ -23,7 +23,7 @@ data class AlarmSettings(
     val sound: Boolean = true,
     val vibrate: Boolean = true,
     val repeatMinutes: Int = 15,
-    val fasting: AlarmSlot = AlarmSlot(true, "07:30"),
+    val fasting: AlarmSlot = AlarmSlot(true, DoctorDefaults.FASTING_WINDOW_START),
     val beforeLunch: AlarmSlot = AlarmSlot(true, "12:30"),
     val beforeSnack: AlarmSlot = AlarmSlot(true, "16:30"),
     val beforeDinner: AlarmSlot = AlarmSlot(true, "19:00"),
@@ -43,6 +43,11 @@ data class DueAlarm(
     val id: String,
     val titleFa: String,
     val action: String,
+    /** When this occurrence fell due (stable identity anchor). */
+    val atMs: Long = 0,
+    val urgent: Boolean = false,
+    /** Platform kind: basal/twoHour/hypoRetest/bedtime/... */
+    val kind: String = "",
 )
 
 data class CheckAlarm(
@@ -59,7 +64,19 @@ data class TimedAlarm(
     val atMs: Long,
     val urgent: Boolean = false,
     val repeatDaily: Boolean = false,
+    /** Platform kind of the leading check in a merged group. */
+    val kind: String = "",
 )
+
+/** Platform wire kind for a check alarm. */
+fun checkKindWire(kind: CheckAlarmKind): String = when (kind) {
+    CheckAlarmKind.TWO_HOUR -> "twoHour"
+    CheckAlarmKind.HYPO_RETEST -> "hypoRetest"
+    CheckAlarmKind.LATE_FAT_PROTEIN -> "lateFatProtein"
+    CheckAlarmKind.SICK_RECHECK -> "sickRecheck"
+    CheckAlarmKind.KETONE_RECHECK -> "ketoneRecheck"
+    CheckAlarmKind.HIGH_RECHECK -> "highRecheck"
+}
 
 private data class AlarmReading(
     val atMs: Long, val key: String,
@@ -90,15 +107,27 @@ fun bedtimeAnchorEntry(
     entries: List<LogEntry>, nowMs: Long, bedtimeMinutes: Int,
 ): LogEntry? = entries
     .filter { e ->
-        e.trusted && e.deletedAtMs == null &&
-            e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
-            e.glucose != null && e.glucose.isFinite() &&
-            e.occurredAtMs <= nowMs + 5 * 60000 &&
-            e.occurredAtMs >= nowMs - 14 * 3600000 &&
-            (e.label == "قبل خواب" ||
-                (bedtimeMinutes in 18 * 60..23 * 60 + 59 &&
-                    tehranMinutesOfDay(e.occurredAtMs) >=
-                    bedtimeMinutes - 30))
+        if (!e.trusted || e.deletedAtMs != null ||
+            e.kind != EntryKind.GLUCOSE || e.isContextOnly ||
+            e.glucose == null || !e.glucose.isFinite() ||
+            e.occurredAtMs > nowMs + 5 * 60000 ||
+            e.occurredAtMs < nowMs - 14 * 3600000
+        ) return@filter false
+        val mins = tehranMinutesOfDay(e.occurredAtMs)
+        val eveningBedtime = bedtimeMinutes in 18 * 60..23 * 60 + 59
+        when {
+            /* Labelled bedtime counts only in a night window: a
+               daytime row mislabelled «قبل خواب» (or a 00:30
+               bedtime setting) must not swallow daytime checks. */
+            e.label == "قبل خواب" ->
+                mins >= 20 * 60 || mins < 6 * 60 ||
+                    (eveningBedtime && mins >= bedtimeMinutes - 120)
+            /* Unlabelled evening reading only; a labelled
+               before-dinner / two-hour reading is never the anchor. */
+            e.label.isEmpty() -> eveningBedtime &&
+                mins >= bedtimeMinutes - 30
+            else -> false
+        }
     }
     .maxByOrNull { it.occurredAtMs }
 
@@ -111,7 +140,7 @@ fun staleBedtimePromptSatisfied(
     adviceFa: String?,
 ): Boolean {
     val advice = adviceFa ?: return false
-    val stalePrompt = advice.contains("قبل خواب قند را بگیر") ||
+    val stalePrompt = advice.contains("قبل خواب قند را بگیر و ثبت کن") ||
         advice.contains("قند را اندازه بگیر و بعد بخواب") ||
         advice.contains("قبل خواب قند را اندازه بگیر")
     return stalePrompt &&
@@ -121,11 +150,12 @@ fun staleBedtimePromptSatisfied(
 /** Any glucose advice is superseded by a newer trusted reading:
  * a card written for an older value must never survive sync. */
 fun glucoseAdviceSuperseded(
-    entries: List<LogEntry>, adviceAtMs: Long,
+    entries: List<LogEntry>, adviceAtMs: Long, nowMs: Long = Long.MAX_VALUE,
 ): Boolean = adviceAtMs > 0 && entries.any { e ->
     e.trusted && e.deletedAtMs == null && e.kind == EntryKind.GLUCOSE &&
         !e.isContextOnly && e.glucose != null && e.glucose.isFinite() &&
-        e.occurredAtMs > adviceAtMs
+        e.occurredAtMs > adviceAtMs &&
+        (nowMs == Long.MAX_VALUE || e.occurredAtMs <= nowMs + 5 * 60000)
 }
 
 /** Illness, symptoms or a large ketone result: keep every check. */
@@ -163,6 +193,10 @@ fun twoHourMergedIntoBedtime(
     if (anchor == null || blocked) return false
     if (mealMs > anchor.occurredAtMs) return false
     if (dueMs <= anchor.occurredAtMs || dueMs > boundaryMs) return false
+    /* Food eaten minutes before the bedtime reading: that reading
+       says nothing about the two-hour value, so the check stays.
+       Only a reading at least 45 minutes after the meal covers it. */
+    if (anchor.occurredAtMs - mealMs < 45 * 60000) return false
     /* A low bedtime reading with the hypo retest disabled keeps the
        two-hour check as its safety net. */
     if ((anchor.glucose ?: Double.MAX_VALUE) < hypoThreshold &&
@@ -185,6 +219,8 @@ fun checkAlarms(
     ketonePersistenceMinutes: Int =
         DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
     nightCheckEnabled: Boolean = true,
+    /** Retest due anchored to treatment time when known. */
+    hypoRetestDueMs: Long? = null,
 ): List<CheckAlarm> {
     /* Deleted / unverified / queue-failed rows drive nothing: a
        deleted meal must not create its two-hour alarm (header
@@ -209,7 +245,7 @@ fun checkAlarms(
         nightMs ?: Long.MAX_VALUE,
         if (alarms.fasting.enabled) nextSlotAfterMs(
             bedtimeAnchor.occurredAtMs,
-            timeToMinutes(alarms.fasting.time) ?: 7 * 60 + 30,
+            timeToMinutes(alarms.fasting.time) ?: 9 * 60,
         ) else bedtimeAnchor.occurredAtMs + 8 * 3600000,
     )
     val out = mutableListOf<CheckAlarm>()
@@ -307,7 +343,8 @@ fun checkAlarms(
         /* An unresolved low stays due in-app for 3 h. */
         var sessionAlarmActive = false
         if (hypoStartedAtMs != null) {
-            val dueMs = hypoStartedAtMs + hypoMinutes * 60000L
+            val dueMs = hypoRetestDueMs
+                ?: (hypoStartedAtMs + hypoMinutes * 60000L)
             sessionAlarmActive =
                 hypoStartedAtMs <= nowMs + 5 * 60000 &&
                     hypoStartedAtMs >= nowMs - 180 * 60000 &&
@@ -388,7 +425,7 @@ fun checkAlarms(
             out += CheckAlarm(
                 id = "ketoneRecheck:${lastKetone.key}",
                 kind = CheckAlarmKind.KETONE_RECHECK,
-                titleFa = "وقت تست دوباره کتون است؛ نتیجه‌اش را در اپ بزن.",
+                titleFa = "چک دوباره کتون: کتون قبلی مثبت بود؛ نتیجه تازه را در اپ بزن تا معلوم شود خطرش گذشته یا نه.",
                 action = "glucose:دیگر", dueAtMs = dueMs,
             )
         }
@@ -405,7 +442,18 @@ fun checkAlarms(
         lastReading.entry.ketoneResult.isNullOrEmpty() &&
         !ketoneAfterHigh && !lastReading.entry.sickDay
     ) {
-        val dueMs = lastReading.atMs + ketonePersistenceMinutes * 60000L
+        /* Anchor to the FIRST high reading of this episode: the
+           correction row minutes later repeats the same value and
+           must not push the recheck (03:00 high + 03:09 correction
+           rechecks 05:00, not 05:09). */
+        var anchorMs = lastReading.atMs
+        for (r in readings.sortedByDescending { it.atMs }) {
+            if (r.atMs >= anchorMs) continue
+            if (r.glucose >= ketoneThreshold &&
+                anchorMs - r.atMs <= 60 * 60000
+            ) anchorMs = r.atMs else break
+        }
+        val dueMs = anchorMs + ketonePersistenceMinutes * 60000L
         /* A high BEDTIME reading rechecks at the doctor's night
            check instead of waking the family twice — only when the
            night check is enabled and nothing blocks the merge
@@ -415,12 +463,19 @@ fun checkAlarms(
         val mergedIntoNight = bedtimeAnchor != null && !bedtimeBlocked &&
             lastReading.key == bedtimeAnchor.key &&
             lastReading.atMs == bedtimeAnchor.occurredAtMs &&
-            nightMs != null && dueMs <= nightMs
+            nightMs != null && dueMs <= nightMs &&
+            nightMs - dueMs <= 90 * 60000
         if (!mergedIntoNight && dueMs >= nowMs - 12 * 3600000) {
             out += CheckAlarm(
                 id = "highRecheck:${lastReading.key}",
                 kind = CheckAlarmKind.HIGH_RECHECK,
-                titleFa = "وقت چک دوباره قند است.",
+                /* Plain reason on the card/alarm: a high value at
+                   the night check (e.g. 317 at 03:00, correction
+                   given) must be rechecked in ~2 h to confirm it
+                   is falling and ketone risk is passing; merging
+                   it into the 09:00-09:30 fasting window would
+                   leave ~6 h unverified. Safety check, kept. */
+                titleFa = "چک دوباره قند: قند ${faNum(lastReading.glucose)} ساعت ${tehranTimeFa(anchorMs)} بالا بود؛ برای مطمئن شدن از پایین آمدنش و خطر کتون، این چک با ناشتای صبح یکی نمی‌شود.",
                 action = "glucose:دیگر", dueAtMs = dueMs,
             )
         }
@@ -436,6 +491,7 @@ fun checkAlarms(
                 it.id, it.titleFa, it.dueAtMs,
                 urgent = it.kind == CheckAlarmKind.HYPO_RETEST ||
                     it.kind == CheckAlarmKind.KETONE_RECHECK,
+                kind = checkKindWire(it.kind),
             )
         },
     )
@@ -457,7 +513,7 @@ fun upcomingDailyAlarms(
         return if (at > nowMs) at else at + 86400000
     }
     val slots = listOf(
-        Triple("fasting", alarms.fasting, "وقت تست قند ناشتاست."),
+        Triple("fasting", alarms.fasting, "بازه قند ناشتا و بیداری است؛ قند ناشتا را بگیر."),
         Triple("beforeLunch", alarms.beforeLunch,
             "وقت تست قند قبل ناهار است."),
         Triple("beforeSnack", alarms.beforeSnack,
@@ -473,13 +529,24 @@ fun upcomingDailyAlarms(
             slot.enabled && (id != "night" || nightCheckEnabled)
         }
         .map { (id, slot, titleFa) ->
-            TimedAlarm(id, titleFa, nextAt(slot.time), repeatDaily = true)
+            /* Fasting is a wake WINDOW (09:00-09:30 by default):
+               the alarm waits until the window ends so sleep is
+               not cut at its first minute. */
+            val at = if (id == "fasting") {
+                val start = nextAt(slot.time)
+                val end = start + DoctorDefaults.FASTING_WINDOW_MINUTES * 60000L
+                if (end > nowMs) end else end + 86400000
+            } else nextAt(slot.time)
+            TimedAlarm(
+                id, titleFa, at,
+                repeatDaily = true, kind = id,
+            )
         }
         .toMutableList()
     if (alarms.basalEnabled) {
         out += TimedAlarm(
             "basal", "وقت انسولین پایه است.", nextAt(basalTime),
-            repeatDaily = true,
+            repeatDaily = true, kind = "basal",
         )
     }
     return out.sortedBy { it.atMs }
@@ -527,6 +594,7 @@ fun upcomingAlarms(
     ketoneThreshold: Double = DoctorDefaults.KETONE_THRESHOLD,
     ketonePersistenceMinutes: Int =
         DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
+    hypoRetestDueMs: Long? = null,
 ): List<TimedAlarm> {
     /* A bedtime/night slot already satisfied tonight (early bedtime
        reading, early night check) moves to tomorrow instead of
@@ -558,15 +626,21 @@ fun upcomingAlarms(
         }
         if (satisfied) slot.copy(atMs = slot.atMs + 86400000) else slot
     }
+    /* Overdue checks stay in the list with their original due
+       time: dropping them here deleted a necessary check the
+       moment its minute passed without the app open. The
+       platform fires overdue occurrences immediately and keeps
+       پیگیری until the domain stops wanting them. */
     val checks = checkAlarms(
         nowMs, alarms, twoHourMinutes, entries, hypoMinutes,
         hypoThreshold, fatProtein, hypoStartedAtMs, ketoneThreshold,
-        ketonePersistenceMinutes, nightCheckEnabled,
-    ).filter { it.dueAtMs > nowMs }.map {
+        ketonePersistenceMinutes, nightCheckEnabled, hypoRetestDueMs,
+    ).map {
         TimedAlarm(
             it.id, it.titleFa, it.dueAtMs,
             urgent = it.kind == CheckAlarmKind.HYPO_RETEST ||
                 it.kind == CheckAlarmKind.KETONE_RECHECK,
+            kind = checkKindWire(it.kind),
         )
     }
     // Pending insulin confirmation: remind 15 min after the pending
@@ -578,8 +652,10 @@ fun upcomingAlarms(
         TimedAlarm(
             "confirm-${e.clientMutationId ?: e.id}",
             "انسولین را زدی؟ تأییدش کن.",
-            maxOf(e.occurredAtMs + 15 * 60000L, nowMs + 60000L),
-            urgent = true,
+            /* Fixed due time: maxOf(now+1min) postponed the
+               alarm on every refresh and reset its identity. */
+            e.occurredAtMs + 15 * 60000L,
+            urgent = true, kind = "confirmInsulin",
         )
     }
     return mergeNearbyAlarms(daily + checks + listOfNotNull(confirm))
@@ -601,6 +677,7 @@ fun dueAlarms(
     ketoneThreshold: Double = DoctorDefaults.KETONE_THRESHOLD,
     ketonePersistenceMinutes: Int =
         DoctorDefaults.KETONE_PERSISTENCE_MINUTES,
+    hypoRetestDueMs: Long? = null,
 ): List<DueAlarm> {
     /* Same contract as checkAlarms: deleted/unverified rows neither
        clear a due slot/basal nor count as the last reading. */
@@ -609,14 +686,16 @@ fun dueAlarms(
     data class Pending(
         val id: String, val titleFa: String, val action: String,
         val atMs: Long, val urgent: Boolean = false,
+        val kind: String = "",
     )
     val due = mutableListOf<Pending>()
     fun push(
         id: String, titleFa: String, action: String,
         atMs: Long = nowMs, urgent: Boolean = false,
+        kind: String = "",
     ) {
         if ((snoozedUntilMs[id] ?: 0) > nowMs) return
-        due += Pending(id, titleFa, action, atMs, urgent)
+        due += Pending(id, titleFa, action, atMs, urgent, kind)
     }
     fun slotAt(minutes: Int): Long {
         val at = tehranSlotMs(nowMs, minutes)
@@ -639,7 +718,7 @@ fun dueAlarms(
     }
 
     val slots = listOf(
-        arrayOf("fasting", "وقت تست قند ناشتاست.", "glucose:ناشتا / قبل صبحانه"),
+        arrayOf("fasting", "بازه قند ناشتا و بیداری تمام شد؛ قند ناشتا را بگیر.", "glucose:ناشتا / قبل صبحانه"),
         arrayOf("beforeLunch", "وقت تست قند قبل ناهار است.", "glucose:قبل ناهار"),
         arrayOf("beforeSnack", "وقت تست قند قبل میان‌وعده است.", "glucose:قبل میان‌وعده"),
         arrayOf("beforeDinner", "وقت تست قند قبل شام است.", "glucose:قبل شام"),
@@ -658,7 +737,13 @@ fun dueAlarms(
         if (id == "night" && !nightCheckEnabled) continue
         val t = timeToMinutes(slot.time) ?: continue
         val elapsed = (nowMin - t + 1440) % 1440
-        val inWindow = elapsed < if (id == "night") 180 else 240
+        val inWindow = when (id) {
+            "night" -> elapsed < 180
+            /* Fasting due only after the wake window ends. */
+            "fasting" -> elapsed in
+                DoctorDefaults.FASTING_WINDOW_MINUTES until 240
+            else -> elapsed < 240
+        }
         /* An early labelled bedtime reading (up to 2 h before the
            slot) already satisfies tonight's bedtime slot. */
         val earlyBedtimeDone = id == "bedtime" && entries.any { e ->
@@ -670,7 +755,7 @@ fun dueAlarms(
         if (inWindow && !earlyBedtimeDone &&
             !glucoseAfter(t, if (id == "night") 60 else 30)
         ) {
-            push(id, title, action, slotAt(t))
+            push(id, title, action, slotAt(t), kind = id)
         }
     }
 
@@ -690,7 +775,8 @@ fun dueAlarms(
         }
     ) {
         push(
-            "basal", "انسولین پایه هنوز ثبت نشده است.", "home", basalSlotMs,
+            "basal", "انسولین پایه هنوز ثبت نشده است.", "home",
+            basalSlotMs, kind = "basal",
         )
     }
 
@@ -713,25 +799,28 @@ fun dueAlarms(
         .filter { it <= nowMs + 5 * 60000 }
         .maxOrNull() ?: 0L
     val staleBaseMs = if (lastReadingMs > 0) lastReadingMs else lastEntryMs
-    if (staleBaseMs > 0 && nowMin >= 7 * 60 && nowMin <= 22 * 60 + 30 &&
+    if (staleBaseMs > 0 && nowMin >= 9 * 60 + 30 && nowMin <= 22 * 60 + 30 &&
         nowMs - staleBaseMs > staleMs
     ) {
         push(
             "staleGlucose",
             "از آخرین تست قند بیشتر از ۵ ساعت گذشته است؛ همین حالا قند را بگیر.",
             "glucose:دیگر", staleBaseMs + staleMs,
+            kind = "staleGlucose",
         )
     }
 
     for (alarm in checkAlarms(
         nowMs, alarms, twoHourMinutes, entries, hypoMinutes,
         hypoThreshold, fatProtein, hypoStartedAtMs, ketoneThreshold,
-        ketonePersistenceMinutes, nightCheckEnabled,
+        ketonePersistenceMinutes, nightCheckEnabled, hypoRetestDueMs,
     )) {
         if (alarm.dueAtMs <= nowMs) {
             push(
                 alarm.id, alarm.titleFa, alarm.action, alarm.dueAtMs,
-                alarm.kind == CheckAlarmKind.HYPO_RETEST,
+                alarm.kind == CheckAlarmKind.HYPO_RETEST ||
+                    alarm.kind == CheckAlarmKind.KETONE_RECHECK,
+                kind = checkKindWire(alarm.kind),
             )
         }
     }
@@ -745,17 +834,28 @@ fun dueAlarms(
         a.id.split("+").all { (snoozedUntilMs[it] ?: 0) <= nowMs } &&
             (snoozedUntilMs[a.id] ?: 0) <= nowMs
     }
-    val actionById = glucoseDue.associate { it.id to it.action }
+    val actionById = glucoseDue.flatMap {
+        listOf(it.id to it.action, it.id.split("+").first() to it.action)
+    }.toMap()
+    val kindById = glucoseDue.flatMap {
+        listOf(it.id to it.kind, it.id.split("+").first() to it.kind)
+    }.toMap()
     val mergedPending = merged.map {
         Pending(
             it.id, it.titleFa,
             actionById[it.id.split("+").first()] ?: "glucose:دیگر",
             it.atMs, it.urgent,
+            kind = kindById[it.id.split("+").first()] ?: "check",
         )
     }
     return (rest + mergedPending)
         .sortedBy { it.atMs }
-        .map { DueAlarm(it.id, it.titleFa, it.action) }
+        .map {
+            DueAlarm(
+                it.id, it.titleFa, it.action,
+                atMs = it.atMs, urgent = it.urgent, kind = it.kind,
+            )
+        }
 }
 
 /** Native repeat horizon per check kind (minutes). */

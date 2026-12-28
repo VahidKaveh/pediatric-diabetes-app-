@@ -13,14 +13,29 @@ fun todaySummary(entries: List<LogEntry>, nowMs: Long): TodaySummary {
         it.trusted && it.deletedAtMs == null &&
             tehranDayKey(it.occurredAtMs) == today
     }.sortedBy { it.occurredAtMs }
-    val glucose = rows.filter {
+    /* One fingerstick, one line: the same value within 20 minutes
+       on a glucose row and a meal/correction row is one reading;
+       the glucose row's own label wins. */
+    val glucoseRows = mutableListOf<LogEntry>()
+    for (e in rows.filter {
         it.glucose != null && !it.isContextOnly &&
             (it.kind == EntryKind.GLUCOSE || it.kind == EntryKind.MEAL)
-    }.distinctBy { "${it.occurredAtMs}:${it.glucose}" }
-        .map {
-            "ساعت ${tehranTimeFa(it.occurredAtMs)} — قند ${faNum(it.glucose!!)}" +
-                if (it.label.isNotBlank()) " (${it.label})" else ""
+    }) {
+        val dupIdx = glucoseRows.indexOfFirst { prev ->
+            prev.glucose == e.glucose &&
+                kotlin.math.abs(e.occurredAtMs - prev.occurredAtMs) <=
+                20 * 60000 &&
+                (prev.kind == EntryKind.MEAL || e.kind == EntryKind.MEAL)
         }
+        if (dupIdx < 0) glucoseRows += e
+        else if (glucoseRows[dupIdx].kind == EntryKind.MEAL &&
+            e.kind == EntryKind.GLUCOSE
+        ) glucoseRows[dupIdx] = e
+    }
+    val glucose = glucoseRows.map {
+        "ساعت ${tehranTimeFa(it.occurredAtMs)} — قند ${faNum(it.glucose!!)}" +
+            if (it.label.isNotBlank()) " (${it.label})" else ""
+    }
     val foods = rows.filter {
         it.kind == EntryKind.MEAL && !it.isPostMealCorrection &&
             it.status in listOf("injected", "no_insulin", "not_injected", "pending")
@@ -43,13 +58,28 @@ fun todaySummary(entries: List<LogEntry>, nowMs: Long): TodaySummary {
             it.occurredAtMs to "ساعت ${tehranTimeFa(it.occurredAtMs)} — لانتوس " +
                 "${faNum(it.basalUnits ?: 0.0)} واحد"
         }).sortedBy { it.first }.map { it.second }
+    /* Rolling window, not calendar day: 23:30 + 00:30 is still two
+       rapids an hour apart. The doctor-ordered two-hour correction
+       (90-150 min after its meal) is exempt; other close pairs warn. */
+    val rolling = entries.filter {
+        it.trusted && it.deletedAtMs == null &&
+            it.kind == EntryKind.MEAL && it.status == "injected" &&
+            ((it.actualUnits ?: it.finalUnits ?: 0.0) > 0) &&
+            it.occurredAtMs <= nowMs + 5 * 60000 &&
+            it.occurredAtMs >= nowMs - 24 * 3600000
+    }.sortedBy { it.occurredAtMs }
     var warning: String? = null
-    for (i in 1 until rapid.size) {
-        val gap = (rapid[i].occurredAtMs - rapid[i - 1].occurredAtMs) / 60000
-        if (gap in 0 until 120) {
+    for (i in 1 until rolling.size) {
+        val prev = rolling[i - 1]
+        val cur = rolling[i]
+        if (tehranDayKey(cur.occurredAtMs) != today) continue
+        val gap = (cur.occurredAtMs - prev.occurredAtMs) / 60000
+        val orderedCorrection = cur.isPostMealCorrection &&
+            !prev.isPostMealCorrection && gap in 90..150
+        if (gap in 0 until 120 && !orderedCorrection) {
             warning = "هشدار: دو نوورپید با فاصله ${faNum(gap.toDouble())} دقیقه زده شده " +
-                "(ساعت ${tehranTimeFa(rapid[i - 1].occurredAtMs)} و " +
-                "${tehranTimeFa(rapid[i].occurredAtMs)}). انسولین قبلی هنوز اثر دارد؛ " +
+                "(ساعت ${tehranTimeFa(prev.occurredAtMs)} و " +
+                "${tehranTimeFa(cur.occurredAtMs)}). انسولین قبلی هنوز اثر دارد؛ " +
                 "بدون دستور روشن دوباره نزن."
             break
         }

@@ -340,7 +340,9 @@ object GetStatePager {
      * explicit ok=false and it carries the entries list.
      */
     fun isStatePage(page: Map<String, Any?>): Boolean =
-        page["ok"] != false && page.list("entries") != null
+        page["ok"] != false && page.list("entries") != null &&
+            page["access"] != "denied" &&
+            page["settingsCorrupt"] != true
 
     const val PAGE_SIZE = 1000
     /** Hard stop so a misbehaving server cannot loop the pull forever. */

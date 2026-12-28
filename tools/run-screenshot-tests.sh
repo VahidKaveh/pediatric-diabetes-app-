@@ -10,7 +10,8 @@ if [ ! -x "$TOOLCHAIN_DIR/jdk/bin/java" ]; then
   exec ./gradlew --no-daemon :app:testDebugUnitTest \
     --tests "ir.ckar.diabetesapp.ScreenshotTest" \
     --tests "ir.ckar.diabetesapp.ui.AccordionUiTest" \
-    --tests "ir.ckar.diabetesapp.ui.FoodPickerUiTest"
+    --tests "ir.ckar.diabetesapp.ui.FoodPickerUiTest" \
+    --tests "ir.ckar.diabetesapp.ui.BottomBarInsetsTest"
 fi
 ./build.sh :app:compileDebugUnitTestKotlin \
   :app:packageDebugUnitTestForUnitTest --console=plain

@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -148,11 +151,11 @@ fun InfoCard(
     val heading = titleFa ?: summary
 
     Card(modifier = Modifier.fillMaxWidth(), colors = colors) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = if (expandable) 56.dp else 0.dp)
+                    .heightIn(min = if (expandable) 48.dp else 0.dp)
                     .then(
                         if (expandable) Modifier
                             .clickable(role = Role.Button) { expanded = !expanded }
@@ -173,7 +176,7 @@ fun InfoCard(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     heading,
-                    style = if (titleFa != null) MaterialTheme.typography.titleLarge
+                    style = if (titleFa != null) MaterialTheme.typography.titleMedium
                     else MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f),
                 )
@@ -199,7 +202,7 @@ fun InfoCard(
                 Text(
                     summary,
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
             AnimatedVisibility(visible = (titleFa != null && !expandable) || expanded) {
@@ -208,7 +211,7 @@ fun InfoCard(
                     // the summary; the body is the full text.
                     textFa,
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }
@@ -276,8 +279,10 @@ fun BigNumberField(
     helperFa: String? = null,
     errorFa: String? = null,
     decimal: Boolean = false,
+    autoFocus: Boolean = false,
     password: Boolean = false,
 ) {
+    val focusRequester = remember { FocusRequester() }
     OutlinedTextField(
         value = value,
         onValueChange = { raw ->
@@ -312,8 +317,18 @@ fun BigNumberField(
         visualTransformation = if (password) {
             PasswordVisualTransformation()
         } else VisualTransformation.None,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
+            .then(
+                if (autoFocus) {
+                    Modifier.focusRequester(focusRequester)
+                } else Modifier
+            ),
     )
+    if (autoFocus) {
+        LaunchedEffect(Unit) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
 }
 
 @Composable
@@ -352,9 +367,9 @@ fun TodayAccordion(titleFa: String, linesFa: List<String>, warningFa: String? = 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "$titleFa (${linesFa.size})",
+                    "$titleFa (${ir.ckar.diabetesapp.domain.faNum(linesFa.size.toDouble())})",
                     style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 Text(
                     if (expanded) "بستن" else "بیشتر بخوان",

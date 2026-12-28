@@ -107,6 +107,12 @@ interface SyncPort {
     suspend fun queueFailedIds(): Set<String> = emptySet()
 }
 
+/**
+ * One alarm occurrence the domain wants armed. [id] is
+ * occurrence-scoped (leader check + due time); [atMs] is the
+ * original due time and never moves on refresh, so پیگیری
+ * identity is stable until the domain stops wanting the check.
+ */
 data class PlatformAlarm(
     val id: String,
     val kind: String,
@@ -114,6 +120,12 @@ data class PlatformAlarm(
     val titleFa: String,
     val bodyFa: String,
     val destination: String,
+    val baseIds: List<String> = listOf(id),
+    val actionKinds: List<String> = listOf(kind),
+    val urgent: Boolean = false,
+    val repeatMinutes: Int = 15,
+    val sound: Boolean = true,
+    val vibrate: Boolean = true,
 )
 
 interface PlatformPort {
@@ -122,6 +134,10 @@ interface PlatformPort {
     fun updateWidget(snapshot: WidgetSnapshot)
     fun enqueueSyncWork()
     fun notifySync(titleFa: String, bodyFa: String)
+    /** High-importance follow-up advice (correction dose due,
+     *  still-low hypo, ketone step) after a value entered from
+     *  the notification/watch, where no screen is being watched. */
+    fun notifyAdvice(titleFa: String, bodyFa: String, destination: String) {}
     /** Legacy WebView data present on disk (detect only, never parse). */
     fun legacyWebViewPresent(): Boolean
     fun legacyTokenPresent(): Boolean

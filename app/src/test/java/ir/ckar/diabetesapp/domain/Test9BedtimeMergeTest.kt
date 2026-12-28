@@ -301,7 +301,7 @@ class Test9BedtimeMergeTest {
         assertTrue(normalAlarms.none { it.id.startsWith("twoHour:") })
         assertTrue(normalAlarms.none { it.id == "night" })
         assertEquals("fasting", normalAlarms.first().id)
-        assertEquals(t("2027-01-11T07:30"), normalAlarms.first().atMs)
+        assertEquals(t("2027-01-11T09:30"), normalAlarms.first().atMs)
 
         val high = listOf(
             basal("2027-01-10T11:00"),

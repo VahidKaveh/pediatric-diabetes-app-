@@ -148,7 +148,7 @@ fun MealFoodScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = state.illness,
                 onCheckedChange = { onContextChange(it, state.activity) })
-            Text("بیمار است یا تب دارد")
+            Text("بیمار است، تب دارد یا سرماخورده است")
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = state.activity,
@@ -285,6 +285,16 @@ private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit
                     decimal = true,
                 )
             }
+            /* Illness-day warning inside the selected food's own
+             * card: clear, always expanded, with a simple
+             * alternative — and never a ban or a blocked button. */
+            food.illnessWarningFa?.let { warning ->
+                InfoCard(
+                    warning, Tone.WARN,
+                    titleFa = "هشدار غذای بیماری",
+                    alwaysExpanded = true,
+                )
+            }
         }
     }
 }
@@ -367,8 +377,10 @@ fun DoseResultScreen(
     onAskSaveNoInsulin: () -> Unit = {},
     todayInjectionsFa: List<String> = emptyList(),
     injectionWarningFa: String? = null,
+    onMergeWithFood: () -> Unit = {},
 ) {
     var ack by remember(decision) { mutableStateOf(false) }
+    var ketoneNoStrip by remember(decision) { mutableStateOf(false) }
     var actual by remember(decision) { mutableStateOf("") }
     var duplicateReason by remember(decision) { mutableStateOf("") }
     val warnings = when (decision) {
@@ -420,18 +432,43 @@ fun DoseResultScreen(
     ) {
         when (decision) {
             is DoseDecisionUi.Inject -> {
-                InfoCard(decision.reasonFa, Tone.ACCENT, titleFa = "${decision.unitsFa} واحد بزن", alwaysExpanded = true)
-                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true) }
+                InfoCard(decision.reasonFa, Tone.ACCENT,
+                    titleFa = "${decision.unitsFa} واحد بزن",
+                    summaryFa = decision.summaryFa)
+                if (decision.canMergeWithFood) {
+                    SecondaryButton(
+                        "غذا می‌خواهد بخورد",
+                        iconRes = R.drawable.ic_food,
+                    ) { onMergeWithFood() }
+                    Text(
+                        "اگر غذا می‌خورد، اصلاحی را جدا نزن؛ با دوز غذا یکجا حساب می‌شود.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه") }
             }
             is DoseDecisionUi.NoInject -> {
-                InfoCard(decision.reasonFa, Tone.GOOD, titleFa = "نزن، لازم نیست", alwaysExpanded = true)
-                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true) }
+                InfoCard(decision.reasonFa, Tone.GOOD, titleFa = "نزن، لازم نیست",
+                    summaryFa = decision.summaryFa)
+                decision.warningsFa.forEach { InfoCard(it, Tone.WARN, titleFa = "توجه") }
             }
             is DoseDecisionUi.Ask -> {
-                InfoCard(decision.reasonFa, Tone.DANGER, titleFa = "از ${decision.askWhoFa} بپرس", alwaysExpanded = true)
+                InfoCard(decision.reasonFa, Tone.DANGER, titleFa = "از ${decision.askWhoFa} بپرس",
+                    summaryFa = decision.summaryFa)
             }
             is DoseDecisionUi.RecheckGlucose -> {
-                InfoCard(decision.reasonFa, Tone.WARN, titleFa = "اول قند را دوباره بگیر", alwaysExpanded = true)
+                InfoCard(decision.reasonFa, Tone.WARN, titleFa = "اول قند را دوباره بگیر",
+                    summaryFa = decision.summaryFa)
+            }
+        }
+        if (warnings.any { it.contains("کتون") && it.contains("تست") }) {
+            SecondaryButton("نوار ندارم") { ketoneNoStrip = true }
+            if (ketoneNoStrip) {
+                InfoCard(
+                    ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_DETAIL_FA,
+                    Tone.DANGER, titleFa = "نوار نداری؛ این کار را بکن",
+                    summaryFa = ir.ckar.diabetesapp.domain.KETONE_NO_STRIP_SHORT_FA,
+                )
             }
         }
         TodayAccordion("تزریق‌های امروز", todayInjectionsFa, injectionWarningFa)

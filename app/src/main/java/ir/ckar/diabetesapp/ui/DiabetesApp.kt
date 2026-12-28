@@ -168,6 +168,8 @@ class AppCallbacks(
     val openFullScreenSettings: () -> Unit = {},
     val dismissGlucoseAdvice: () -> Unit = {},
     val dismissDailyTip: () -> Unit = {},
+    val mergeCorrectionWithFood: () -> Unit = {},
+    val ketoneNoStrip: () -> Unit = {},
 )
 
 
@@ -195,10 +197,9 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
     ) && !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT)
     val imeVisible = WindowInsets.isImeVisible
     val snackbarHostState = remember { SnackbarHostState() }
-    val transientNotice = state.noticeFa?.takeIf {
-        state.destination != Destination.RESULT &&
-            !(state.destination == Destination.MEAL && state.mealStep == MealStep.RESULT)
-    }
+    /* Errors from «زدم» / save-without-insulin happen ON the result
+       screen; hiding the snackbar there made them silent (U32). */
+    val transientNotice = state.noticeFa
     LaunchedEffect(transientNotice) {
         if (transientNotice != null) {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -316,6 +317,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onBedtimeSoon = callbacks.bedtimeSoon,
             onDismissGlucoseAdvice = callbacks.dismissGlucoseAdvice,
             onDismissDailyTip = callbacks.dismissDailyTip,
+            onKetoneNoStrip = callbacks.ketoneNoStrip,
         )
         Destination.GLUCOSE -> GlucoseScreen(state.glucose, callbacks.saveGlucose, callbacks.back)
         Destination.MEAL -> when (state.mealStep) {
@@ -338,6 +340,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
                 onWarningsAck = callbacks.setWarningsAck,
                 onAskSaveNoInsulin = callbacks.askSaveNoInsulin,
+                onMergeWithFood = callbacks.mergeCorrectionWithFood,
             )
         }
         Destination.RESULT -> DoseResultScreen(
@@ -348,6 +351,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onRecheck = { callbacks.navigate(Destination.GLUCOSE) },
             onWarningsAck = callbacks.setWarningsAck,
             onAskSaveNoInsulin = callbacks.askSaveNoInsulin,
+                    onMergeWithFood = callbacks.mergeCorrectionWithFood,
         )
         Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
             state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,
@@ -376,6 +380,8 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             callbacks.shareCsv, callbacks.saveReportToFile, callbacks.back,
         )
         Destination.MORE -> MoreScreen(callbacks.navigate)
+        Destination.EDUCATION -> ir.ckar.diabetesapp.ui.screens.EducationScreen(callbacks.back)
+        Destination.WIDGET_GUIDE -> ir.ckar.diabetesapp.ui.screens.WidgetGuideScreen(callbacks.back)
         Destination.EMERGENCY -> EmergencyScreen(state.emergency, callbacks.callPhone) {
             callbacks.navigate(Destination.HOME)
         }

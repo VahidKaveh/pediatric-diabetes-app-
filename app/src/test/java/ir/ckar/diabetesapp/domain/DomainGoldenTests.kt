@@ -118,13 +118,13 @@ fun main() {
     )
     eq("150: correction 0", at150.correction, 0.0)
     check("150: exact threshold flagged", at150.exactThreshold)
-    check("150: rounds DOWN", !at150.directionUp)
+    check("150: 2.4 rounds down to nearest", !at150.roundedUp)
     eq("150: 2 units food x1.2=2.4 -> 2", at150.suggestedUnits, 2.0)
     val at151 = calculateDose(
         151.0, 1.0, MealKey.LUNCH, defaults,
         DoseContext(entryMs = t("2026-12-26T13:00")),
     )
-    check("151: frac<0.5 rounds DOWN (doctor rule)", !at151.directionUp)
+    check("151: 1.212 rounds to nearest, not up", !at151.roundedUp)
     check("151: correction > 0", at151.correction > 0)
     eq("151: 1.212 -> 1", at151.suggestedUnits, 1.0)
     val at149 = calculateDose(
@@ -138,7 +138,7 @@ fun main() {
         DoseContext(entryMs = t("2026-12-26T13:00")),
     )
     eq("250 correction (100/100)*1.2=1.2", corr250.correction, 1.2)
-    eq("250 correction 1.2 rounds down to 1", corr250.suggestedUnits, 1.0)
+    eq("250 correction 1.2 rounds to nearest 1", corr250.suggestedUnits, 1.0)
 
     /* ---- stale glucose > 30 min ---- */
     val now = t("2026-12-26T16:00")
@@ -589,10 +589,12 @@ fun main() {
         170.0, t("2026-12-27T21:00"),
         listOf(dinnerForCorrection), doctorDose,
     )
-    eq("post-meal raw 0.3 rounds to no inject",
+    eq("post-meal raw 0.3 rounds to nearest 0",
+        postRoundedZero.suggestedUnits, 0.0)
+    eq("post-meal raw 0.3 outcome rounded-zero",
         postRoundedZero.outcome,
         PostMealCorrectionOutcome.NO_INJECT_ROUNDED_ZERO)
-    eq("post-meal exact 0.5 above 180 rounds up family rule",
+    eq("post-meal raw 0.5 at glucose 200 family-rule up",
         decidePostMealCorrection(
             200.0, t("2026-12-27T21:00"),
             listOf(dinnerForCorrection),
@@ -604,10 +606,12 @@ fun main() {
         listOf(dinnerForCorrection),
         doctorDose.copy(correctionCoefficient = 2.0),
     )
-    eq("post-meal exact 0.5 at 175 rounds down family rule",
+    eq("post-meal raw 0.5 at 175 family-rule down",
         exactHalfDown.suggestedUnits, 0.0)
-    check("post-meal exact 0.5 labelled family rule",
-        exactHalfDown.reasonFa.contains("قانون خانواده"))
+    check("post-meal half labelled family rule, not doctor",
+        exactHalfDown.reasonFa.contains("قاعده خانواده") &&
+            exactHalfDown.reasonFa.contains("نه دستور پزشک") &&
+            !exactHalfDown.reasonFa.contains("جهت‌دار"))
     val alreadyCorrection = meal(
         "corr-1", t("2026-12-27T21:00"), meal = MealKey.DINNER,
         glucose = 203.0, foodUnits = 0.0, actualUnits = 1.0,
@@ -845,7 +849,7 @@ fun main() {
 
     /* ---- GOLDEN: coefficient 1.5, 2 food units, glucose 300 ----
        food 2 x 1.5 = 3; correction (300-150)/100 x 1.5 = 2.25;
-       raw 5.25; clinician rounding frac < 0.5 down -> 5. */
+       raw 5.25; nearest rounding -> 5. */
     val coeff15 = DoseSettings(
         coefficients = MealKey.entries.associateWith { 1.5 },
     )
@@ -1010,19 +1014,32 @@ fun main() {
         tit(listOf(low.copy(glucose = 80.0))).isEmpty())
     val p1 = glucoseEntry("p1", t("2026-12-27T14:00"), 151.0, "دو ساعت بعد غذا")
     val p2 = glucoseEntry("p2", t("2026-12-27T21:00"), 180.0, "دو ساعت بعد غذا")
-    val coeffProposal = tit(listOf(p1, p2))
+    val p3 = glucoseEntry("p3", t("2026-12-28T14:00"), 200.0, "دو ساعت بعد غذا")
+    val watch2 = coefficientWatch(
+        listOf(p1, p2), titDose, 1.5, DoctorTitrationSettings(),
+        t("2026-12-27T21:05"),
+    )
+    check("postmeal >150 twice: watch only, no proposal yet",
+        watch2?.streak == 2 && !watch2.proposalReady &&
+            tit(listOf(p1, p2)).none {
+                it.kind == TitrationKind.COEFFICIENT_UP
+            })
+    check("watch text says next meal decides to 1.7",
+        watch2!!.shortFa.contains("دو نوبت پشت سر هم") &&
+            watch2.shortFa.contains("۱٫۷"))
+    val coeffProposal = tit(listOf(p1, p2, p3))
         .firstOrNull { it.kind == TitrationKind.COEFFICIENT_UP }
-    check("postmeal >150 twice coefficient 1.5 to 1.7",
+    check("postmeal >150 three times coefficient 1.5 to 1.7 proposal",
         coeffProposal?.toValue == 1.7)
     check("applied key prevents double apply",
-        tit(listOf(p1, p2), rule = DoctorTitrationSettings(
+        tit(listOf(p1, p2, p3), rule = DoctorTitrationSettings(
             appliedKeys = listOf(coeffProposal!!.key),
         )).none { it.kind == TitrationKind.COEFFICIENT_UP })
     check("coefficient steps 1.7-2-2.2-2.5 and stop",
         listOf(1.7 to 2.0, 2.0 to 2.2, 2.2 to 2.5).all { (from, to) ->
-            tit(listOf(p1, p2), coeff = from)
+            tit(listOf(p1, p2, p3), coeff = from)
                 .any { it.kind == TitrationKind.COEFFICIENT_UP && it.toValue == to }
-        } && tit(listOf(p1, p2), coeff = 2.5)
+        } && tit(listOf(p1, p2, p3), coeff = 2.5)
             .none { it.kind == TitrationKind.COEFFICIENT_UP })
     val corr = calculateDose(300.0, 0.0, MealKey.LUNCH, titDose,
         DoseContext(entryMs = t("2026-12-27T13:00")))
@@ -1031,15 +1048,16 @@ fun main() {
         DoseContext(entryMs = t("2026-12-27T13:00")))
     eq("no correction at exactly 150", corr150.correction, 0.0)
 
-    /* ---- clinician rounding + family exactly-0.5 rule ---- */
-    eq("round frac<0.5 down", roundDoctor(5.25, 1.0, 300.0), 5.0)
-    eq("round frac>0.5 up", roundDoctor(5.75, 1.0, 100.0), 6.0)
-    eq("round exactly 0.5 glucose 179 down (family rule)",
-        roundDoctor(2.5, 1.0, 179.0), 2.0)
-    eq("round exactly 0.5 glucose 180 down (family rule)",
-        roundDoctor(2.5, 1.0, 180.0), 2.0)
-    eq("round exactly 0.5 glucose 181 up (family rule)",
-        roundDoctor(2.5, 1.0, 181.0), 3.0)
+    /* ---- nearest rounding (doctor) + exact-half family rule ---- */
+    eq("round 5.25 nearest down", roundDoctor(5.25, 1.0, 300.0), 5.0)
+    eq("round 5.75 nearest up", roundDoctor(5.75, 1.0, 100.0), 6.0)
+    eq("round exact half at 150 family down", roundDoctor(2.5, 1.0, 150.0), 2.0)
+    eq("round exact half at 180 family down", roundDoctor(2.5, 1.0, 180.0), 2.0)
+    eq("round exact half at 181 family up", roundDoctor(2.5, 1.0, 181.0), 3.0)
+    eq("round correction 220 coeff1.5 raw 1.05 nearest 1",
+        roundDoctor(1.05, 1.0, 220.0), 1.0)
+    eq("GOLDEN real 316 coeff1.5 raw 2.49 -> 2",
+        roundDoctor((316.0 - 150) / 100 * 1.5, 1.0, 316.0), 2.0)
     check("parseDecimal trailing dot rejected",
         parseDecimalInput("۱٫") == null)
     check("parseDecimal leading dot rejected",

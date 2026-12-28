@@ -11,7 +11,7 @@ enum class Destination {
     HOME, GLUCOSE, MEAL, RESULT, CONFIRM_PENDING, HYPO,
     LOG, LOG_EDIT, REPORT, MORE, EMERGENCY,
     MANAGER_PIN, MANAGER_MENU, DOCTOR_ORDER, ALARMS_PERMISSIONS,
-    PAIRING, ANALYSIS, BACKUP, BASAL
+    PAIRING, ANALYSIS, BACKUP, BASAL, EDUCATION, WIDGET_GUIDE
 }
 
 enum class MealKind(val labelFa: String) {
@@ -41,9 +41,17 @@ data class HomeUiState(
     val alarmWarningFa: String? = null,
     val dailyTipFa: String? = null,
     val glucoseAdviceFa: String? = null,
+    val glucoseAdviceSummaryFa: String? = null,
+    /* Ketone test asked: show «نوار ندارم» so it is never a dead end. */
+    val ketonePrompt: Boolean = false,
     val titrationFa: String? = null,
+    val titrationSummaryFa: String? = null,
+    val titrationNeedsManager: Boolean = false,
     val titrationTitleFa: String = "قانون پلکانی پزشک",
     val basalReturnFa: String? = null,
+    /** Persistent sync state (J1): never a one-shot snackbar. */
+    val syncWarningFa: String? = null,
+    val injectionWarningFa: String? = null,
 )
 
 data class GlucoseUiState(
@@ -68,6 +76,11 @@ data class FoodUiItem(
     /** Grams in one reference portion; enables the kitchen-scale
      *  entry («با ترازو چند گرم شد؟») beside spoon/glass/count. */
     val gramsPerReference: Double? = null,
+    /** Domain-computed illness-day warning for THIS selected
+     *  food (fatty/heavy/fried/sweet/sugary drink) with a simple
+     *  alternative; null unless illness is ticked and the food
+     *  is selected. Warning only — never blocks continuing. */
+    val illnessWarningFa: String? = null,
 )
 
 data class MealUiState(
@@ -107,10 +120,19 @@ sealed interface GlucoseNeedUi {
 
 /** Final decision screen: بزن / نزن / بپرس — one outcome, one action set. */
 sealed interface DoseDecisionUi {
-    data class Inject(val unitsFa: String, val reasonFa: String, val warningsFa: List<String> = emptyList(), val duplicateWarning: Boolean = false) : DoseDecisionUi
-    data class NoInject(val reasonFa: String, val warningsFa: List<String> = emptyList(), val duplicateWarning: Boolean = false) : DoseDecisionUi
-    data class Ask(val reasonFa: String, val askWhoFa: String) : DoseDecisionUi
-    data class RecheckGlucose(val reasonFa: String) : DoseDecisionUi
+    /* reasonFa is the calculation/detail («بیشتر بخوان»);
+       summaryFa is the one short line always visible. */
+    data class Inject(
+        val unitsFa: String, val reasonFa: String,
+        val warningsFa: List<String> = emptyList(),
+        val duplicateWarning: Boolean = false,
+        val summaryFa: String? = null,
+        /* Correction card: offer merging into the next food. */
+        val canMergeWithFood: Boolean = false,
+    ) : DoseDecisionUi
+    data class NoInject(val reasonFa: String, val warningsFa: List<String> = emptyList(), val duplicateWarning: Boolean = false, val summaryFa: String? = null) : DoseDecisionUi
+    data class Ask(val reasonFa: String, val askWhoFa: String, val summaryFa: String? = null) : DoseDecisionUi
+    data class RecheckGlucose(val reasonFa: String, val summaryFa: String? = null) : DoseDecisionUi
 }
 
 data class HypoUiState(
