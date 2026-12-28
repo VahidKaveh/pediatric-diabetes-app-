@@ -55,6 +55,7 @@ import ir.ckar.diabetesapp.ui.screens.DoctorOrderScreen
 import ir.ckar.diabetesapp.ui.screens.DoseResultScreen
 import ir.ckar.diabetesapp.ui.screens.EmergencyEditScreen
 import ir.ckar.diabetesapp.ui.screens.EmergencyScreen
+import ir.ckar.diabetesapp.ui.screens.FamilyMessagesScreen
 import ir.ckar.diabetesapp.ui.screens.GlucoseScreen
 import ir.ckar.diabetesapp.ui.screens.HomeScreen
 import ir.ckar.diabetesapp.ui.screens.HypoScreen
@@ -104,6 +105,8 @@ data class AppUiState(
     val pendingDuplicateWarning: Boolean = false,
     val basalDetailFa: String = "",
     val basalSet: Boolean = false,
+    val basalScheduledTime: String = "11:00",
+    val familyMessages: FamilyMessagesUiState = FamilyMessagesUiState(),
     /** First-run legacy-data warning; null when resolved/dismissed. */
     val migrationWarningFa: String? = null,
     val busy: Boolean = false,
@@ -183,6 +186,12 @@ class AppCallbacks(
     val ketoneNoStrip: () -> Unit = {},
     val saveEmergencyCard: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
     val saveAlarmTimes: (AlarmTimesUiState) -> Unit = {},
+    val setGlucoseManualTime: (String?) -> Unit = {},
+    val setMealManualTime: (String?) -> Unit = {},
+    val recordBasalWithTime: (Boolean, String?) -> Unit = { _, _ -> },
+    val setFamilyDeviceRole: (String) -> Unit = {},
+    val sendFamilyMessage: (String, String) -> Unit = { _, _ -> },
+    val ackFamilyMessage: (String) -> Unit = {},
 )
 
 
@@ -334,10 +343,12 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onDismissDailyTip = callbacks.dismissDailyTip,
             onKetoneNoStrip = callbacks.ketoneNoStrip,
             onOpenLesson = callbacks.openLesson,
+            onAckFamilyMessage = callbacks.ackFamilyMessage,
         )
         Destination.GLUCOSE -> GlucoseScreen(
             state.glucose, callbacks.saveGlucose, callbacks.back,
             onOpenLesson = callbacks.openLesson,
+            onManualTimeChanged = callbacks.setGlucoseManualTime,
         )
         Destination.MEAL -> when (state.mealStep) {
             MealStep.FOOD -> MealFoodScreen(
@@ -345,6 +356,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 callbacks.changeQuantity, callbacks.mealContinue, callbacks.back,
                 callbacks.addCustomFood, callbacks.setMealContext,
                 callbacks.showMoreFoods, callbacks.selectMealKind,
+                onManualTimeChanged = callbacks.setMealManualTime,
             )
             MealStep.GLUCOSE_NEED -> MealGlucoseScreen(
                 state.glucoseNeed, state.mealGlucoseErrorFa, state.busy,
@@ -362,6 +374,9 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 onMergeWithFood = callbacks.mergeCorrectionWithFood,
                 inlineNoticeFa = state.noticeFa,
                 onDismissNotice = callbacks.dismissNotice,
+                manualTimeHhMm = state.meal.manualTimeHhMm,
+                nowTimeHhMm = state.meal.nowTimeHhMm,
+                onManualTimeChanged = callbacks.setMealManualTime,
             )
         }
         Destination.RESULT -> DoseResultScreen(
@@ -375,6 +390,9 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onMergeWithFood = callbacks.mergeCorrectionWithFood,
             inlineNoticeFa = state.noticeFa,
             onDismissNotice = callbacks.dismissNotice,
+            manualTimeHhMm = state.meal.manualTimeHhMm,
+            nowTimeHhMm = state.meal.nowTimeHhMm,
+            onManualTimeChanged = callbacks.setMealManualTime,
         )
         Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
             state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,
@@ -429,6 +447,13 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         Destination.ALARM_TIMES -> AlarmTimesScreen(
             state.alarmTimes, state.busy, callbacks.saveAlarmTimes, callbacks.back,
         )
+        Destination.FAMILY_MESSAGES -> FamilyMessagesScreen(
+            state = state.familyMessages,
+            saving = state.busy,
+            onSetDeviceRole = callbacks.setFamilyDeviceRole,
+            onSendMessage = callbacks.sendFamilyMessage,
+            onBack = callbacks.back,
+        )
         Destination.PAIRING -> PairingScreen(
             state.pairing, callbacks.pair, callbacks.syncNow, callbacks.disconnect, callbacks.back,
             onRetryFailed = callbacks.retryFailed,
@@ -446,6 +471,8 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
         )
         Destination.BASAL -> BasalScreen(
             state.basalDetailFa, state.busy, callbacks.recordBasal, callbacks.back, state.basalSet,
+            scheduledTime = state.basalScheduledTime,
+            onRecordWithTime = callbacks.recordBasalWithTime,
         )
     }
 }

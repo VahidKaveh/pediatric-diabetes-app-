@@ -748,4 +748,93 @@ val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             onBack = {},
         )
     }
+
+    @Test fun phase5MealGuidanceAndManualTime() = shot("p5-01-meal-guidance-time") {
+        MealFoodScreen(
+            state = MealUiState(
+                meal = MealKind.SNACK,
+                categoriesFa = listOf("میوه و سبزی", "لبنیات", "تنقلات"),
+                foods = listOf(
+                    FoodUiItem("f1", "بیسکویت نمونه", "۲ عدد", "۱ واحد غذا", quantity = 1.0),
+                    FoodUiItem("f2", "خیار و پنیر", "۱ سهم", "بدون واحد غذا"),
+                ),
+                selectedSummaryFa = "بیسکویت نمونه × ۱ — جمع ۱ واحد غذا",
+                canContinue = true,
+                nowTimeHhMm = "16:10",
+                manualTimeHhMm = "15:45",
+                guidance = MealGuidanceUi(
+                    titleFa = "پیشنهاد برای این میان‌وعده",
+                    messageFa = "قند هنوز بالاست. خوراکی شیرین قند را بالاتر نگه می‌دارد.",
+                    suggestionFa = "گزینه کم‌کربوهیدرات: خیار، پنیر، تخم‌مرغ، ماست ساده یا مغزها.",
+                    isLowSafety = false,
+                ),
+            ),
+            onSearch = {}, onCategory = {}, onQuantityChange = { _, _ -> },
+            onContinue = {}, onBack = {}, onSelectMeal = {},
+            onManualTimeChanged = {},
+        )
+    }
+
+    @Test fun phase5HomeFamilyMessage() = shot("p5-02-home-family-msg") {
+        DiabetesApp(
+            AppUiState(
+                home = homeState().copy(
+                    familyMessage = FamilyMessageUi(
+                        id = "m1",
+                        targetLabelFa = "مادر",
+                        bodyFa = "قند را الان چک کن.",
+                        timeFa = "۱۵:۱۰",
+                        receiptFa = "در انتظار دیدن",
+                        seen = false,
+                        senderLabelFa = "مدیر",
+                    ),
+                ),
+            ),
+            AppCallbacks(),
+        )
+    }
+
+    @Test fun phase5ManagerFamilyMessages() = shot("p5-03-manager-family-msgs") {
+        FamilyMessagesScreen(
+            state = FamilyMessagesUiState(
+                deviceRoleWire = "father",
+                targetRoleWire = "mother",
+                draftFa = "قند دو ساعت بعد ناهار را بفرست.",
+                messages = listOf(
+                    FamilyMessageUi(
+                        id = "m1",
+                        targetLabelFa = "مادر",
+                        bodyFa = "قند را چک کن.",
+                        timeFa = "۱۴:۲۰",
+                        receiptFa = "دیده شد (۱۴:۲۲)",
+                        seen = true,
+                    ),
+                    FamilyMessageUi(
+                        id = "m2",
+                        targetLabelFa = "کودک",
+                        bodyFa = "قبل ورزش آب بخور.",
+                        timeFa = "۱۵:۰۰",
+                        receiptFa = "در انتظار دیدن",
+                        seen = false,
+                    ),
+                ),
+            ),
+            saving = false,
+            onSetDeviceRole = {},
+            onSendMessage = { _, _ -> },
+            onBack = {},
+        )
+    }
+
+    @Test fun phase5BasalScheduledTime() = shot("p5-04-basal-scheduled-time") {
+        BasalScreen(
+            detailFa = "۲۱ واحد انسولین پایه ساعت ۱۱:۰۰ طبق دستور پزشک.",
+            saving = false,
+            onRecord = {},
+            onBack = {},
+            basalSet = true,
+            scheduledTime = "11:00",
+            onRecordWithTime = { _, _ -> },
+        )
+    }
 }

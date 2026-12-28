@@ -11,7 +11,7 @@ enum class Destination {
     HOME, GLUCOSE, MEAL, RESULT, CONFIRM_PENDING, HYPO,
     LOG, LOG_EDIT, REPORT, MORE, EMERGENCY,
     MANAGER_PIN, MANAGER_MENU, DOCTOR_ORDER, ALARMS_PERMISSIONS,
-    EMERGENCY_EDIT, ALARM_TIMES,
+    EMERGENCY_EDIT, ALARM_TIMES, FAMILY_MESSAGES,
     PAIRING, ANALYSIS, BACKUP, BASAL, EDUCATION, WIDGET_GUIDE
 }
 
@@ -63,6 +63,34 @@ data class HomeUiState(
     /** Persistent sync state (J1): never a one-shot snackbar. */
     val syncWarningFa: String? = null,
     val injectionWarningFa: String? = null,
+    /** One compact unread targeted family message, if any. */
+    val familyMessage: FamilyMessageUi? = null,
+)
+
+data class MealGuidanceUi(
+    val titleFa: String,
+    val messageFa: String,
+    val suggestionFa: String,
+    val isLowSafety: Boolean,
+)
+
+data class FamilyMessageUi(
+    val id: String,
+    val targetLabelFa: String,
+    val bodyFa: String,
+    val timeFa: String,
+    val receiptFa: String,
+    val seen: Boolean,
+    val senderLabelFa: String = "مدیر",
+)
+
+data class FamilyMessagesUiState(
+    val deviceRoleWire: String = "mother",
+    val targetRoleWire: String = "mother",
+    val draftFa: String = "",
+    val messages: List<FamilyMessageUi> = emptyList(),
+    val errorFa: String? = null,
+    val savedFa: String? = null,
 )
 
 data class GlucoseUiState(
@@ -74,6 +102,8 @@ data class GlucoseUiState(
     val showKetone: Boolean = false,
     val saving: Boolean = false,
     val todayGlucoseFa: List<String> = emptyList(),
+    val manualTimeHhMm: String? = null,
+    val nowTimeHhMm: String = "12:00",
 )
 
 /** Food-first selection row. unitsFa is domain-computed display text. */
@@ -114,6 +144,9 @@ data class MealUiState(
     val illness: Boolean = false,
     val activity: Boolean = false,
     val todayFoodsFa: List<String> = emptyList(),
+    val guidance: MealGuidanceUi? = null,
+    val manualTimeHhMm: String? = null,
+    val nowTimeHhMm: String = "12:00",
 )
 
 /**

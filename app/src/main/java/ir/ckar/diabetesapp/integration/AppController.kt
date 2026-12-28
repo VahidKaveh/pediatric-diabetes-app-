@@ -14,7 +14,17 @@ import ir.ckar.diabetesapp.domain.RoutineConstants
 import ir.ckar.diabetesapp.domain.RoutineEvent
 import ir.ckar.diabetesapp.domain.RoutineSettings
 import ir.ckar.diabetesapp.domain.computeRoutineSchedule
+import ir.ckar.diabetesapp.domain.FamilyDeviceRole
+import ir.ckar.diabetesapp.domain.FamilyMessage
+import ir.ckar.diabetesapp.domain.computeMealGuidance
+import ir.ckar.diabetesapp.domain.familyMessageFromMap
+import ir.ckar.diabetesapp.domain.familyMessageToMap
+import ir.ckar.diabetesapp.domain.mergeFamilyMessages
 import ir.ckar.diabetesapp.domain.minutesToHhMm
+import ir.ckar.diabetesapp.domain.nextUnreadMessageFor
+import ir.ckar.diabetesapp.domain.resolveBasalTimeMs
+import ir.ckar.diabetesapp.domain.resolveManualTimeMs
+import ir.ckar.diabetesapp.domain.tehranMinutesOfDay
 import ir.ckar.diabetesapp.domain.stripMotherJargon
 import ir.ckar.diabetesapp.domain.staleBedtimePromptSatisfied
 import ir.ckar.diabetesapp.domain.glucoseAdviceSuperseded
@@ -103,6 +113,8 @@ import ir.ckar.diabetesapp.ui.DoseDecisionUi
 import ir.ckar.diabetesapp.ui.EducationUiState
 import ir.ckar.diabetesapp.ui.EmergencyEditUiState
 import ir.ckar.diabetesapp.ui.EmergencyUiState
+import ir.ckar.diabetesapp.ui.FamilyMessageUi
+import ir.ckar.diabetesapp.ui.FamilyMessagesUiState
 import ir.ckar.diabetesapp.ui.FailedSyncItemUi
 import ir.ckar.diabetesapp.ui.FoodUiItem
 import ir.ckar.diabetesapp.ui.GlucoseNeedUi
@@ -111,6 +123,7 @@ import ir.ckar.diabetesapp.ui.HomeUiState
 import ir.ckar.diabetesapp.ui.HypoUiState
 import ir.ckar.diabetesapp.ui.LogEntryUi
 import ir.ckar.diabetesapp.ui.ManagerUiState
+import ir.ckar.diabetesapp.ui.MealGuidanceUi
 import ir.ckar.diabetesapp.ui.MealKind
 import ir.ckar.diabetesapp.ui.MealStep
 import ir.ckar.diabetesapp.ui.MealUiState
@@ -202,6 +215,12 @@ class AppController(
     private var warningsAck = false
     private var decisionWarnings: List<String> = emptyList()
     private var decisionEntryId: String? = null
+    private var glucoseManualTimeHhMm: String? = null
+    private var mealManualTimeHhMm: String? = null
+    private var familyDeviceRole: FamilyDeviceRole = FamilyDeviceRole.MOTHER
+    private var familyMessages: List<FamilyMessage> = emptyList()
+    private var notifiedFamilyMsgIds: MutableSet<String> = mutableSetOf()
+    private var quietSyncInFlight: Boolean = false
 
     // Hypo session
     private var hypoReadings: List<Pair<Double, Long>> = emptyList()
@@ -319,6 +338,7 @@ class AppController(
         tipNextAtMs = prefs.blob(TIP_NEXT_AT_KEY)?.toLongOrNull() ?: 0L
         seenTransientNoticeKey = prefs.blob(TRANSIENT_NOTICE_KEY)
         loadRoutineAppliedState()
+        loadFamilyState()
         educationReadIds = runCatching { store.educationRead().toSet() }
             .getOrDefault(emptySet())
         loaded = true
@@ -790,6 +810,17 @@ class AppController(
             ketonePrompt = ketonePrompt,
             syncWarningFa = syncWarn?.let(::stripMotherJargon),
             injectionWarningFa = summary.injectionWarningFa,
+            familyMessage = nextUnreadMessageFor(familyMessages, familyDeviceRole)?.let { msg ->
+                FamilyMessageUi(
+                    id = msg.id,
+                    targetLabelFa = msg.targetRole.labelFa,
+                    bodyFa = msg.bodyFa,
+                    timeFa = tehranTimeFa(msg.createdAtMs),
+                    receiptFa = msg.receiptFa(),
+                    seen = false,
+                    senderLabelFa = msg.senderLabelFa,
+                )
+            },
         )
         /* J1: sync state is a persistent home card, never a
            one-shot snackbar. Clear any legacy seen-key so an old
@@ -1014,6 +1045,26 @@ class AppController(
                 else
                     "${faNum(settings.dose.basalUnits)} واحد انسولین پایه ساعت ${faDigits(settings.dose.basalTime)} طبق دستور پزشک.",
                 basalSet = settings.dose.basalUnits > 0.0,
+                basalScheduledTime = settings.dose.basalTime,
+                familyMessages = FamilyMessagesUiState(
+                    deviceRoleWire = familyDeviceRole.wire,
+                    targetRoleWire = st.familyMessages.targetRoleWire,
+                    draftFa = st.familyMessages.draftFa,
+                    messages = familyMessages.sortedByDescending { it.createdAtMs }.map { msg ->
+                        FamilyMessageUi(
+                            id = msg.id,
+                            targetLabelFa = msg.targetRole.labelFa,
+                            bodyFa = msg.bodyFa,
+                            timeFa = "${formatJalaliFa(msg.createdAtMs, false)} ساعت ${tehranTimeFa(msg.createdAtMs)}",
+                            receiptFa = msg.receiptFa(),
+                            seen = if (msg.targetRole == FamilyDeviceRole.ALL) msg.readBy.isNotEmpty()
+                            else msg.isReadBy(msg.targetRole),
+                            senderLabelFa = msg.senderLabelFa,
+                        )
+                    },
+                    errorFa = st.familyMessages.errorFa,
+                    savedFa = st.familyMessages.savedFa,
+                ),
                 pendingDetailFa = pending?.let { pendingDetail(it) }
                     ?: st.pendingDetailFa,
                 hypo = hypoUiState(st.hypo),
@@ -1027,6 +1078,8 @@ class AppController(
                         mealIllness,
                     symptomOptionsFa = KetoneSymptom.entries.map { it.fa },
                     showKetone = (last?.value ?: 0.0) >= settings.dose.ketoneThreshold,
+                    manualTimeHhMm = glucoseManualTimeHhMm,
+                    nowTimeHhMm = minutesToHhMm(tehranMinutesOfDay(nowMs)),
                 ),
             )
         }
@@ -1460,6 +1513,22 @@ class AppController(
             canContinue = sel.isNotEmpty(),
             illness = mealIllness, activity = mealActivity,
             todayFoodsFa = todaySummary(logEntries(), now()).foodLinesFa,
+            guidance = computeMealGuidance(
+                nowMs = resolveManualTimeMs(mealManualTimeHhMm, now()) ?: now(),
+                meal = mealKeyOf(mealKind),
+                entries = logEntries(),
+                settings = settings.dose,
+                bedtimeTime = settings.dose.bedtimeTime,
+            )?.let { g ->
+                MealGuidanceUi(
+                    titleFa = g.titleFa,
+                    messageFa = g.messageFa,
+                    suggestionFa = g.suggestionFa,
+                    isLowSafety = g.isLowSafety,
+                )
+            },
+            manualTimeHhMm = mealManualTimeHhMm,
+            nowTimeHhMm = minutesToHhMm(tehranMinutesOfDay(now())),
         )
     }
 
@@ -1700,7 +1769,10 @@ class AppController(
             return false
         }
         launchBusy {
-            val nowMs = now()
+            val wallNowMs = now()
+            val nowMs = if (fromNotification) wallNowMs
+            else (resolveManualTimeMs(glucoseManualTimeHhMm, wallNowMs) ?: wallNowMs)
+            glucoseManualTimeHhMm = null
             val symptoms = KetoneSymptom.entries
                 .filter { it.fa in symptomsFa }
             val ketone = KetoneResult.fromWire(ketoneText)
@@ -2105,20 +2177,34 @@ class AppController(
     }
 
     /* ---------- basal ---------- */
-    fun recordBasal(done: Boolean) {
+    fun setGlucoseManualTime(hhMm: String?) {
+        glucoseManualTimeHhMm = hhMm
+        refreshAll()
+    }
+    fun setMealManualTime(hhMm: String?) {
+        mealManualTimeHhMm = hhMm
+        refreshAll()
+    }
+    fun recordBasal(done: Boolean) = recordBasalWithTime(done, null)
+    fun recordBasalWithTime(done: Boolean, manualTimeHhMm: String?) {
         if (settings.dose.basalUnits <= 0) {
             update { it.copy(noticeFa =
                 "دستور انسولین پایه هنوز در تنظیمات مدیر وارد نشده؛ اول دستور پزشک را وارد کن.") }
             return
         }
         launchBusy {
-            val nowMs = now()
+            // Default basal timestamp is the doctor-ordered basal time,
+            // NOT the moment the button was tapped; «ساعت دیگر» overrides it.
+            val basalMs = resolveBasalTimeMs(
+                settings.dose.basalTime, manualTimeHhMm, now(),
+            )
             val basalEntry = newStoredEntry(
-                "basal", if (done) "done" else "missed", nowMs,
+                "basal", if (done) "done" else "missed", basalMs,
                 mapOf(
                     "basalUnits" to settings.dose.basalUnits,
                     "units" to settings.dose.basalUnits,
                     "scheduledTime" to settings.dose.basalTime,
+                    "manualTime" to (manualTimeHhMm != null),
                 ), idGen(),
             )
             // Server accepts only basal status "done"; a missed basal is
@@ -2140,7 +2226,7 @@ class AppController(
                 it.copy(
                     destination = Destination.HOME,
                     noticeFa = if (enqueueWarned) it.noticeFa else if (done) {
-                        "انسولین پایه ثبت شد."
+                        "انسولین پایه ساعت ${tehranTimeFa(basalMs)} ثبت شد."
                     } else "نزدن انسولین پایه در دفتر ثبت شد.",
                 )
             }
@@ -2177,6 +2263,7 @@ class AppController(
         quantities.clear(); unknownFoodIds.clear(); foodQuery = ""; foodCategory = null
         foodShowCount = FOOD_PAGE_SIZE
         mealIllness = false; mealActivity = false; warningsAck = false
+        mealManualTimeHhMm = null
         decisionEntryId = null
         update {
             it.copy(destination = Destination.MEAL, mealStep = MealStep.FOOD, noticeFa = null)
@@ -2301,7 +2388,8 @@ class AppController(
         glucose: Double, measuredAtMs: Long?, contextOnly: Boolean,
     ) {
         launchBusy {
-            val nowMs = now()
+            val wallNowMs = now()
+            val nowMs = resolveManualTimeMs(mealManualTimeHhMm, wallNowMs) ?: wallNowMs
             val sel = selectedFoods()
             val totals = selectedEffectiveFoodUnits(sel)
             val logs = logEntries()
@@ -2681,7 +2769,11 @@ class AppController(
             } else {
                 payload["actualUnits"] = null
             }
+            val resolvedManualMs = resolveManualTimeMs(mealManualTimeHhMm, now())
+            val updatedAtMs = resolvedManualMs ?: target.occurredAtMs
             val updated = target.copy(
+                occurredAtMs = updatedAtMs,
+                occurredAtIso = isoOf(updatedAtMs),
                 status = if (injected) "injected" else "not_injected",
                 payload = payload,
             )
@@ -2694,6 +2786,7 @@ class AppController(
             )
             decisionEntryId = null; pendingMealEntryId = null
             mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+            mealManualTimeHhMm = null
             quantities.clear()
             update { it.copy(destination = Destination.HOME, mealStep = MealStep.FOOD) }
             refreshAll()
@@ -3013,6 +3106,7 @@ class AppController(
         Destination.ALARMS_PERMISSIONS, Destination.PAIRING,
         Destination.BACKUP, Destination.ANALYSIS,
         Destination.EMERGENCY_EDIT, Destination.ALARM_TIMES,
+        Destination.FAMILY_MESSAGES,
     )
     fun unlockManager(pinText: String, confirmPinText: String = "") {
         val pin = normalizeDigits(pinText).trim()
@@ -3929,7 +4023,228 @@ class AppController(
                 settings = settingsFromMap(merged)
             }
         }
+        // Merge targeted family messages from server (union of read receipts)
+        val serverMessages = serverSettings?.list("familyMessages")
+            ?.mapNotNull { familyMessageFromMap(it.asObject()) }
+            .orEmpty()
+        if (serverMessages.isNotEmpty()) {
+            val mergedMsgs = mergeFamilyMessages(familyMessages, serverMessages)
+            if (mergedMsgs != familyMessages) {
+                familyMessages = mergedMsgs
+                persistFamilyState()
+                notifyNewFamilyMessagesIfNeeded()
+            }
+        }
         return if (incompleteFa != null) PullResult(false, recordCount = serverEntries.size, errorFa = incompleteFa) else PullResult(true, recordCount = serverEntries.size)
+    }
+
+    /** Quiet live foreground refresh (called on resume & every ~30s while open). */
+    fun refreshFromServerQuietly() {
+        if (quietSyncInFlight) return
+        if (syncConfig.endpoint.isBlank() || secrets.readToken() !is SecretRead.Present) return
+        quietSyncInFlight = true
+        scope.launch {
+            try {
+                if (!loaded) reload()
+                syncNowInternal(pull = true)
+            } finally {
+                quietSyncInFlight = false
+            }
+        }
+    }
+
+    private suspend fun loadFamilyState() {
+        val roleRaw = prefs.blob(FAMILY_ROLE_KEY)
+        familyDeviceRole = FamilyDeviceRole.fromWire(roleRaw)
+            ?: FamilyDeviceRole.inferFromDeviceName(syncConfig.deviceName)
+            ?: FamilyDeviceRole.MOTHER
+        val notifiedRaw = prefs.blob(FAMILY_NOTIFIED_KEY)
+        notifiedFamilyMsgIds = notifiedRaw
+            ?.split('\n')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toMutableSet()
+            ?: mutableSetOf()
+        val storedMsgs = prefs.blob(FAMILY_MSG_KEY)
+            ?.let { runCatching { Json.parseOrNull(it) }.getOrNull() }
+            ?.let { it as? List<*> }
+            ?.mapNotNull { familyMessageFromMap(it.asObject()) }
+            .orEmpty()
+        val settingsMsgs = settingsMap?.list("familyMessages")
+            ?.mapNotNull { familyMessageFromMap(it.asObject()) }
+            .orEmpty()
+        familyMessages = mergeFamilyMessages(storedMsgs, settingsMsgs)
+    }
+
+    private fun persistFamilyState() {
+        val encodedMsgs = Json.stringify(familyMessages.map(::familyMessageToMap))
+        val encodedNotified = notifiedFamilyMsgIds.toList().takeLast(50).joinToString("\n")
+        scope.launch {
+            prefs.putBlob(FAMILY_ROLE_KEY, familyDeviceRole.wire)
+            prefs.putBlob(FAMILY_MSG_KEY, encodedMsgs)
+            prefs.putBlob(FAMILY_NOTIFIED_KEY, encodedNotified)
+        }
+    }
+
+    private fun notifyNewFamilyMessagesIfNeeded() {
+        var changed = false
+        for (msg in familyMessages) {
+            if (!msg.isForRole(familyDeviceRole) || msg.isReadBy(familyDeviceRole)) continue
+            if (msg.id !in notifiedFamilyMsgIds) {
+                notifiedFamilyMsgIds += msg.id
+                changed = true
+                platform.notifyAdvice("پیام از ${msg.senderLabelFa}", msg.bodyFa, "HOME")
+            }
+        }
+        if (changed) persistFamilyState()
+    }
+
+    fun setFamilyDeviceRole(roleWire: String) {
+        val role = FamilyDeviceRole.fromWire(roleWire) ?: return
+        if (role == FamilyDeviceRole.ALL) return
+        familyDeviceRole = role
+        persistFamilyState()
+        refreshAll()
+    }
+
+    fun sendFamilyMessage(targetRoleWire: String, bodyFa: String) {
+        if (!managerSessionValid()) {
+            pendingAfterUnlock = Destination.FAMILY_MESSAGES
+            navigate(Destination.MANAGER_PIN); return
+        }
+        val clean = bodyFa.trim()
+        if (clean.isEmpty()) {
+            update {
+                it.copy(familyMessages = it.familyMessages.copy(
+                    errorFa = "متن پیام را بنویس.", savedFa = null,
+                ))
+            }
+            return
+        }
+        val target = FamilyDeviceRole.fromWire(targetRoleWire) ?: FamilyDeviceRole.MOTHER
+        val msg = FamilyMessage(
+            id = idGen(),
+            targetRole = target,
+            bodyFa = clean.take(ir.ckar.diabetesapp.domain.MAX_FAMILY_MESSAGE_LENGTH),
+            createdAtMs = now(),
+            senderLabelFa = "مدیر",
+        )
+        familyMessages = mergeFamilyMessages(listOf(msg), familyMessages)
+        persistFamilyState()
+        launchBusy {
+            val prevMap = settingsMap ?: settingsToMap(settings, null)
+            val nextMap = LinkedHashMap(prevMap)
+            nextMap["familyMessages"] = familyMessages.map(::familyMessageToMap)
+            settingsMap = nextMap
+            var statusMsg = "پیام برای ${target.labelFa} روی این گوشی ثبت شد."
+            val paired = syncConfig.endpoint.isNotBlank() &&
+                secrets.readToken() is SecretRead.Present
+            if (paired) {
+                when (val r = sync.callPinWrite(
+                    "updateSettings",
+                    updateSettingsArgs(
+                        nextMap, managerPin!!,
+                        "ارسال پیام خانواده",
+                        doctorConfirmed = false,
+                        expectedSettingsUpdatedAt = settingsUpdatedAt,
+                    ),
+                )) {
+                    is ActionOutcome.Answered -> {
+                        if (r.result["ok"] == true) {
+                            settingsStampAfterSave(r.result, null)?.let {
+                                settingsUpdatedAt = it
+                            }
+                            statusMsg = "پیام برای ${target.labelFa} ارسال شد."
+                        } else {
+                            statusMsg = "پیام روی این گوشی ثبت شد؛ سرور هنوز آن را نپذیرفت."
+                        }
+                    }
+                    else -> {
+                        statusMsg = "پیام روی این گوشی ثبت شد؛ ارسال به سرور بعداً انجام می‌شود."
+                    }
+                }
+            }
+            runCatching {
+                store.saveSettings(
+                    nextMap, settingsUpdatedAt ?: isoOf(now()),
+                    "ارسال پیام خانواده", doctorConfirmed = false,
+                    before = prevMap,
+                )
+            }
+            update {
+                it.copy(familyMessages = it.familyMessages.copy(
+                    targetRoleWire = target.wire,
+                    draftFa = "",
+                    errorFa = null,
+                    savedFa = statusMsg,
+                ))
+            }
+            refreshAll()
+        }
+    }
+
+    fun ackFamilyMessage(messageId: String) {
+        val nowMs = now()
+        val updated = familyMessages.map { m ->
+            if (m.id == messageId && !m.isReadBy(familyDeviceRole)) {
+                m.markRead(familyDeviceRole, nowMs)
+            } else m
+        }
+        if (updated == familyMessages) return
+        familyMessages = updated
+        persistFamilyState()
+        refreshAll()
+        scope.launch {
+            val prevMap = settingsMap ?: settingsToMap(settings, null)
+            val nextMap = LinkedHashMap(prevMap)
+            nextMap["familyMessages"] = familyMessages.map(::familyMessageToMap)
+            settingsMap = nextMap
+            runCatching {
+                store.saveSettings(
+                    nextMap, settingsUpdatedAt ?: isoOf(now()),
+                    "تأیید دیدن پیام خانواده", doctorConfirmed = false,
+                    before = prevMap,
+                )
+            }
+            if (syncConfig.endpoint.isNotBlank() && secrets.readToken() is SecretRead.Present) {
+                val pin = managerPin
+                if (managerSessionValid() && pin != null) {
+                    val r = runCatching {
+                        sync.callPinWrite(
+                            "updateSettings",
+                            updateSettingsArgs(
+                                nextMap, pin,
+                                "تأیید دیدن پیام خانواده",
+                                doctorConfirmed = false,
+                                expectedSettingsUpdatedAt = settingsUpdatedAt,
+                            ),
+                        )
+                    }.getOrNull()
+                    if (r is ActionOutcome.Answered && r.result["ok"] == true) {
+                        settingsStampAfterSave(r.result, null)?.let {
+                            settingsUpdatedAt = it
+                        }
+                        return@launch
+                    }
+                }
+                // PIN-free receipt queue item; server merges read receipts by union.
+                runCatching {
+                    sync.enqueue(
+                        "updateSettings",
+                        mapOf(
+                            "settings" to mapOf(
+                                "familyMessages" to familyMessages.map(::familyMessageToMap),
+                            ),
+                            "reason" to "تأیید دیدن پیام خانواده",
+                            "doctorConfirmed" to false,
+                            "expectedSettingsUpdatedAt" to settingsUpdatedAt,
+                        ),
+                        localEntry = null,
+                    )
+                }
+                syncNowInternal(pull = false)
+            }
+        }
     }
 
     /** WorkManager hook: blocking flush on the worker thread. */
@@ -4354,5 +4669,8 @@ class AppController(
         private const val TIP_NEXT_AT_KEY = "daily-tip-next-at-ms"
         private const val TRANSIENT_NOTICE_KEY = "transient-notice-seen"
         private const val ROUTINE_STATE_KEY = "routine-learning-applied-state"
+        private const val FAMILY_ROLE_KEY = "family-device-role"
+        private const val FAMILY_MSG_KEY = "family-messages-json"
+        private const val FAMILY_NOTIFIED_KEY = "family-messages-notified"
     }
 }

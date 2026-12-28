@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
@@ -38,6 +39,7 @@ import ir.ckar.diabetesapp.ui.MealKind
 import ir.ckar.diabetesapp.ui.MealUiState
 import ir.ckar.diabetesapp.ui.components.BigButton
 import ir.ckar.diabetesapp.ui.components.BigNumberField
+import ir.ckar.diabetesapp.ui.components.EntryTimeSelector
 import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.Page
 import ir.ckar.diabetesapp.ui.components.ScreenTitle
@@ -66,6 +68,7 @@ fun MealFoodScreen(
     onContextChange: (Boolean, Boolean) -> Unit = { _, _ -> },
     onShowMore: () -> Unit = {},
     onSelectMeal: (MealKind) -> Unit = {},
+    onManualTimeChanged: (String?) -> Unit = {},
 ) {
     var showCustom by remember { mutableStateOf(false) }
     var customName by remember { mutableStateOf("") }
@@ -107,6 +110,49 @@ fun MealFoodScreen(
                     label = { Text(kind.labelFa, style = MaterialTheme.typography.labelLarge) },
                     modifier = Modifier.heightIn(min = 52.dp),
                 )
+            }
+        }
+        EntryTimeSelector(
+            defaultLabelFa = "الان",
+            manualTimeHhMm = state.manualTimeHhMm,
+            initialPickerHhMm = state.nowTimeHhMm,
+            pickerTitleFa = if (state.meal == MealKind.SNACK) "ساعت واقعی میان‌وعده" else "ساعت واقعی ${state.meal.labelFa}",
+            onTimeChanged = onManualTimeChanged,
+        )
+        state.guidance?.let { g ->
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("meal_guidance_card"),
+                colors = androidx.compose.material3.CardDefaults.cardColors(
+                    containerColor = if (g.isLowSafety) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                ),
+            ) {
+                Column(
+                    Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        g.titleFa,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (g.isLowSafety) MaterialTheme.colorScheme.onErrorContainer
+                        else MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        g.messageFa,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (g.isLowSafety) MaterialTheme.colorScheme.onErrorContainer
+                        else MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        g.suggestionFa,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (g.isLowSafety) MaterialTheme.colorScheme.onErrorContainer
+                        else MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
             }
         }
         TodayAccordion("غذاهای امروز", state.todayFoodsFa)
@@ -395,6 +441,9 @@ fun DoseResultScreen(
     onMergeWithFood: () -> Unit = {},
     inlineNoticeFa: String? = null,
     onDismissNotice: () -> Unit = {},
+    manualTimeHhMm: String? = null,
+    nowTimeHhMm: String = "12:00",
+    onManualTimeChanged: (String?) -> Unit = {},
 ) {
     var ack by remember(decision) { mutableStateOf(false) }
     var ketoneNoStrip by remember(decision) { mutableStateOf(false) }
@@ -509,6 +558,15 @@ fun DoseResultScreen(
                     alwaysExpanded = true,
                 )
             }
+        }
+        if (decision is DoseDecisionUi.Inject || decision is DoseDecisionUi.NoInject) {
+            EntryTimeSelector(
+                defaultLabelFa = "الان",
+                manualTimeHhMm = manualTimeHhMm,
+                initialPickerHhMm = nowTimeHhMm,
+                pickerTitleFa = "ساعت واقعی غذا یا تزریق",
+                onTimeChanged = onManualTimeChanged,
+            )
         }
         TodayAccordion("تزریق‌های امروز", todayInjectionsFa, injectionWarningFa)
         if (warnings.isNotEmpty()) {

@@ -13,6 +13,11 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import ir.ckar.diabetesapp.integration.AppEffect
 import ir.ckar.diabetesapp.platform.AlarmScheduler
 import ir.ckar.diabetesapp.platform.NextStepWidget
@@ -81,6 +86,14 @@ class MainActivity : ComponentActivity() {
         viewModel.start(destinationFrom(intent))
         mealFrom(intent)?.let { viewModel.controller.startMeal(it) }
         refreshPermissions()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    viewModel.controller.refreshFromServerQuietly()
+                    delay(30_000L)
+                }
+            }
+        }
         setContent {
             val state by viewModel.state.collectAsState()
             LaunchedEffect(Unit) {
@@ -157,6 +170,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissions()
+        viewModel.controller.refreshFromServerQuietly()
     }
 
     private fun destinationFrom(intent: Intent?): Destination {

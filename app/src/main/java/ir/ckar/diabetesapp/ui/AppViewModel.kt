@@ -102,6 +102,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ketoneNoStrip = c::ketoneNoStrip,
             saveEmergencyCard = c::saveEmergencyCard,
             saveAlarmTimes = c::saveAlarmTimes,
+            setGlucoseManualTime = c::setGlucoseManualTime,
+            setMealManualTime = c::setMealManualTime,
+            recordBasalWithTime = c::recordBasalWithTime,
+            setFamilyDeviceRole = c::setFamilyDeviceRole,
+            sendFamilyMessage = c::sendFamilyMessage,
+            ackFamilyMessage = c::ackFamilyMessage,
         )
     }
 }

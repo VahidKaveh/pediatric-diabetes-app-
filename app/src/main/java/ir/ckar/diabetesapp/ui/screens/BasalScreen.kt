@@ -4,17 +4,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ir.ckar.diabetesapp.R
 import ir.ckar.diabetesapp.ui.components.BigButton
+import ir.ckar.diabetesapp.ui.components.EntryTimeSelector
 import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.Page
 import ir.ckar.diabetesapp.ui.components.ScreenTitle
 import ir.ckar.diabetesapp.ui.components.SecondaryButton
 import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.faDigits
 
-/** Basal insulin confirmation: amount/time come from doctor settings. */
+/** Basal insulin confirmation: amount/time default to doctor settings; optional «ساعت دیگر». */
 @Composable
 fun BasalScreen(
     detailFa: String,
@@ -22,7 +28,10 @@ fun BasalScreen(
     onRecord: (done: Boolean) -> Unit,
     onBack: () -> Unit,
     basalSet: Boolean = true,
+    scheduledTime: String = "11:00",
+    onRecordWithTime: ((done: Boolean, manualTimeHhMm: String?) -> Unit)? = null,
 ) {
+    var manualTime by remember(scheduledTime) { mutableStateOf<String?>(null) }
     Page(
         bottomBar = {
             if (basalSet) {
@@ -34,11 +43,17 @@ fun BasalScreen(
                         "زدم، ثبت کن", enabled = !saving,
                         iconRes = R.drawable.ic_check_circle,
                         modifier = Modifier.weight(1.4f),
-                    ) { onRecord(true) }
+                    ) {
+                        if (onRecordWithTime != null) onRecordWithTime(true, manualTime)
+                        else onRecord(true)
+                    }
                     SecondaryButton(
                         "نزدم / جا افتاد", enabled = !saving,
                         modifier = Modifier.weight(1f),
-                    ) { onRecord(false) }
+                    ) {
+                        if (onRecordWithTime != null) onRecordWithTime(false, manualTime)
+                        else onRecord(false)
+                    }
                 }
             }
             SecondaryButton("برگرد", iconRes = R.drawable.ic_back) { onBack() }
@@ -47,6 +62,15 @@ fun BasalScreen(
         ScreenTitle("انسولین پایه")
         if (detailFa.isNotBlank()) {
             InfoCard(detailFa, Tone.ACCENT, titleFa = "دستور پزشک", alwaysExpanded = true)
+        }
+        if (basalSet) {
+            EntryTimeSelector(
+                defaultLabelFa = "ساعت برنامه (${faDigits(scheduledTime)})",
+                manualTimeHhMm = manualTime,
+                initialPickerHhMm = scheduledTime,
+                pickerTitleFa = "ساعت واقعی تزریق پایه",
+                onTimeChanged = { manualTime = it },
+            )
         }
     }
 }

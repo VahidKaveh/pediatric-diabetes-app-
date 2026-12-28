@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -53,6 +54,7 @@ fun HomeScreen(
     onDismissDailyTip: () -> Unit = {},
     onKetoneNoStrip: () -> Unit = {},
     onOpenLesson: (String) -> Unit = {},
+    onAckFamilyMessage: (String) -> Unit = {},
 ) {
     Page(
         bottomBar = if (!showMainAction) null else {
@@ -101,6 +103,36 @@ fun HomeScreen(
                 alwaysExpanded = true,
             )
             else -> NextStepCard(state.nextStep)
+        }
+
+        state.familyMessage?.let { msg ->
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("home_family_msg_card"),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                ),
+            ) {
+                Column(
+                    Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "پیام از ${msg.senderLabelFa} • ${msg.timeFa}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        msg.bodyFa,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    SecondaryButton(
+                        "دیدم",
+                        iconRes = R.drawable.ic_check_circle,
+                        modifier = Modifier.fillMaxWidth().testTag("family_msg_ack_button"),
+                    ) { onAckFamilyMessage(msg.id) }
+                }
+            }
         }
 
         state.syncWarningFa?.let {

@@ -145,3 +145,36 @@ fun msToTehranWall(epochMs: Long): String =
 /** Offset Tehran had at an instant (for tests/diagnostics). */
 fun tehranOffsetAt(epochMs: Long): ZoneOffset =
     TEHRAN_ZONE.rules.getOffset(Instant.ofEpochMilli(epochMs))
+
+/**
+ * Resolve an optional manual HH:mm string (Persian or Latin digits) on
+ * today's Tehran date. If the chosen time is > 5 minutes ahead of [nowMs],
+ * it rolls back to yesterday (e.g. entering 23:30 at 00:20).
+ */
+fun resolveManualTimeMs(hhMm: String?, nowMs: Long): Long? {
+    val clean = hhMm?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val mins = timeToMinutes(clean) ?: return null
+    val todayMs = tehranSlotMs(nowMs, mins)
+    return if (todayMs > nowMs + 5 * 60_000L) {
+        todayMs - 86_400_000L
+    } else todayMs
+}
+
+/**
+ * Resolve basal injection timestamp:
+ *  - If [manualHhMm] is explicitly picked ("ساعت دیگر"), use it.
+ *  - Otherwise default to the doctor-ordered [scheduledHhMm] time on
+ *    today's Tehran date (rolling back one day only if > 12 h ahead).
+ */
+fun resolveBasalTimeMs(
+    scheduledHhMm: String,
+    manualHhMm: String?,
+    nowMs: Long,
+): Long {
+    resolveManualTimeMs(manualHhMm, nowMs)?.let { return it }
+    val mins = timeToMinutes(scheduledHhMm) ?: (11 * 60)
+    val todayMs = tehranSlotMs(nowMs, mins)
+    return if (todayMs > nowMs + 12 * 3_600_000L) {
+        todayMs - 86_400_000L
+    } else todayMs
+}

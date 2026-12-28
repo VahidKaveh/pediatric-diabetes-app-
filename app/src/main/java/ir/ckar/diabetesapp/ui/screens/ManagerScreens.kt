@@ -267,6 +267,7 @@ fun ManagerMenuScreen(onNavigate: (Destination) -> Unit, onLock: () -> Unit) {
         BigButton("دستور فعلی پزشک", iconRes = R.drawable.ic_book) { onNavigate(Destination.DOCTOR_ORDER) }
         SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY_EDIT) }
         SecondaryButton("زمان‌های آلارم و خواب", iconRes = R.drawable.ic_clock) { onNavigate(Destination.ALARM_TIMES) }
+        SecondaryButton("پیام خانواده", iconRes = R.drawable.ic_info) { onNavigate(Destination.FAMILY_MESSAGES) }
         SecondaryButton("آلارم‌ها و اجازه‌ها", iconRes = R.drawable.ic_alarm) { onNavigate(Destination.ALARMS_PERMISSIONS) }
         SecondaryButton("یادگیری و تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
         SecondaryButton("جفت‌سازی و همگام‌سازی", iconRes = R.drawable.ic_sync) { onNavigate(Destination.PAIRING) }

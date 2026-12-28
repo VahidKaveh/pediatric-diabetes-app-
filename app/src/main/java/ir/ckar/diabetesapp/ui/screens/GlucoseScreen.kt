@@ -21,6 +21,7 @@ import ir.ckar.diabetesapp.R
 import ir.ckar.diabetesapp.ui.GlucoseUiState
 import ir.ckar.diabetesapp.ui.components.BigButton
 import ir.ckar.diabetesapp.ui.components.BigNumberField
+import ir.ckar.diabetesapp.ui.components.EntryTimeSelector
 import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.Page
 import ir.ckar.diabetesapp.ui.components.ScreenTitle
@@ -42,6 +43,7 @@ fun GlucoseScreen(
     onSave: (glucoseText: String, symptomsFa: List<String>, ketoneText: String?) -> Unit,
     onBack: () -> Unit,
     onOpenLesson: (String) -> Unit = {},
+    onManualTimeChanged: (String?) -> Unit = {},
 ) {
     var glucose by remember { mutableStateOf("") }
     var ketone by remember { mutableStateOf<String?>(null) }
@@ -77,6 +79,13 @@ fun GlucoseScreen(
             // Widget/alarm entry lands here: keyboard ready,
             // one tap from the home screen to typing the value.
             autoFocus = true,
+        )
+        EntryTimeSelector(
+            defaultLabelFa = "الان",
+            manualTimeHhMm = state.manualTimeHhMm,
+            initialPickerHhMm = state.nowTimeHhMm,
+            pickerTitleFa = "ساعت واقعی قند",
+            onTimeChanged = onManualTimeChanged,
         )
 
         if (state.showSymptoms && state.symptomOptionsFa.isNotEmpty()) {
