@@ -89,8 +89,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    viewModel.controller.refreshFromServerQuietly()
                     delay(30_000L)
+                    viewModel.controller.refreshFromServerQuietly()
                 }
             }
         }
@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }.isSuccess
                         if (!ok) viewModel.controller.showNotice(
-                            "صفحه تنظیمات آلارم تمام‌صفحه باز نشد؛ از تنظیمات گوشی ← برنامه‌ها ← CKAR ← اعلان‌ها فعالش کن.")
+                            "صفحه تنظیمات آلارم تمام‌صفحه باز نشد؛ از تنظیمات گوشی ← برنامه‌ها ← برنامه دیابت ← اعلان‌ها فعالش کن.")
                     },
                     testAlarm = {
                         val exact = PlatformPermissions.scheduleTestAlarm(this)

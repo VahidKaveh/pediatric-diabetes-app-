@@ -2674,6 +2674,7 @@ class AppController(
             foodQuery = ""; foodCategory = null
             foodShowCount = FOOD_PAGE_SIZE
             mealIllness = false; mealActivity = false
+            mealManualTimeHhMm = null
             mergedCorrectionGlucose = glucose
             update {
                 it.copy(
@@ -2772,6 +2773,7 @@ class AppController(
             }
             val resolvedManualMs = resolveManualTimeMs(mealManualTimeHhMm, now())
             val updatedAtMs = resolvedManualMs ?: target.occurredAtMs
+            if (resolvedManualMs != null) payload["manualTime"] = true
             val updated = target.copy(
                 occurredAtMs = updatedAtMs,
                 occurredAtIso = isoOf(updatedAtMs),
@@ -2809,6 +2811,7 @@ class AppController(
                         args = updateEntryArgs(target.copy(status = "no_insulin", payload = p2)))
                     decisionEntryId = null
                     mergedCorrectionGlucose = null
+                    mealManualTimeHhMm = null
                     quantities.clear(); unknownFoodIds.clear()
                     update { it.copy(destination = Destination.HOME,
                         mealStep = MealStep.FOOD,
@@ -2829,11 +2832,15 @@ class AppController(
             payload["warningsFa"] = decisionWarnings
             payload["finalUnits"] = 0.0
             payload["actualUnits"] = null
+            val resolvedManualMs = resolveManualTimeMs(mealManualTimeHhMm, now())
+            val saveAtMs = resolvedManualMs ?: pendingMealAtMs
+            if (resolvedManualMs != null) payload["manualTime"] = true
             saveEntryAndQueue(newStoredEntry(
-                "meal", "no_insulin", pendingMealAtMs, payload, idGen(),
+                "meal", "no_insulin", saveAtMs, payload, idGen(),
             ))
             pendingPayload = null
             mergedCorrectionGlucose = null
+            mealManualTimeHhMm = null
             quantities.clear(); unknownFoodIds.clear()
             update { it.copy(destination = Destination.HOME,
                 mealStep = MealStep.FOOD,
@@ -2845,6 +2852,7 @@ class AppController(
         quantities.clear(); unknownFoodIds.clear()
         pendingPayload = null; decisionEntryId = null
         mergedCorrectionGlucose = null
+        mealManualTimeHhMm = null
         decisionWarnings = emptyList(); warningsAck = false
         update { it.copy(destination = Destination.HOME, mealStep = MealStep.FOOD, noticeFa = null) }
         refreshAll()
@@ -2873,6 +2881,7 @@ class AppController(
             quantities.clear(); unknownFoodIds.clear()
             pendingPayload = null; decisionEntryId = null
             mergedCorrectionGlucose = null
+            mealManualTimeHhMm = null
             decisionWarnings = emptyList(); warningsAck = false
             update { it.copy(destination = Destination.HOME,
                 mealStep = MealStep.FOOD,
@@ -4034,6 +4043,11 @@ class AppController(
                 familyMessages = mergedMsgs
                 persistFamilyState()
                 notifyNewFamilyMessagesIfNeeded()
+            }
+            settingsMap?.let { cur ->
+                val updatedMap = LinkedHashMap(cur)
+                updatedMap["familyMessages"] = familyMessages.map(::familyMessageToMap)
+                settingsMap = updatedMap
             }
         }
         return if (incompleteFa != null) PullResult(false, recordCount = serverEntries.size, errorFa = incompleteFa) else PullResult(true, recordCount = serverEntries.size)
