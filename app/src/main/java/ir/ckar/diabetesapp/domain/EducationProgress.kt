@@ -19,6 +19,8 @@ data class PersonalEducationProgress(
     val tipIndex: Int = 0,
     val tipNextAtMs: Long = 0L,
     val tipUpdatedAtMs: Long = 0L,
+    val tipReadDayKey: String = "",
+    val tipReadIndices: Set<Int> = emptySet(),
     val updatedAtMs: Long = 0L,
 )
 
@@ -75,10 +77,19 @@ fun advanceProfileDailyTip(
     current: PersonalEducationProgress,
     nextTipAtMs: Long,
     nowMs: Long,
+    readTipIndex: Int? = null,
+    dayKey: String = "",
 ): PersonalEducationProgress = current.copy(
     tipIndex = current.tipIndex + 1,
     tipNextAtMs = nextTipAtMs,
     tipUpdatedAtMs = maxOf(current.tipUpdatedAtMs, nowMs),
+    tipReadDayKey = dayKey.ifBlank { current.tipReadDayKey },
+    tipReadIndices = when {
+        readTipIndex == null -> current.tipReadIndices
+        dayKey.isNotBlank() && dayKey != current.tipReadDayKey ->
+            setOf(readTipIndex)
+        else -> current.tipReadIndices + readTipIndex
+    },
     updatedAtMs = maxOf(current.updatedAtMs, nowMs),
 )
 
@@ -121,6 +132,14 @@ fun mergeSingleEducationProgress(
         deviceId = local.deviceId ?: remote.deviceId,
         readLessonIds = mergedReadIds,
         lessonReadAtMs = mergedReadAt,
+        tipReadDayKey = maxOf(local.tipReadDayKey, remote.tipReadDayKey),
+        tipReadIndices = when {
+            local.tipReadDayKey == remote.tipReadDayKey ->
+                local.tipReadIndices + remote.tipReadIndices
+            local.tipReadDayKey > remote.tipReadDayKey ->
+                local.tipReadIndices
+            else -> remote.tipReadIndices
+        },
         tipIndex = if (useRemoteTip) remote.tipIndex else local.tipIndex,
         tipNextAtMs = if (useRemoteTip) remote.tipNextAtMs else local.tipNextAtMs,
         tipUpdatedAtMs = maxOf(local.tipUpdatedAtMs, remote.tipUpdatedAtMs),
@@ -181,6 +200,8 @@ fun personalEducationToMap(p: PersonalEducationProgress): Map<String, Any?> = ma
     "tipIndex" to p.tipIndex,
     "tipNextAtMs" to p.tipNextAtMs,
     "tipUpdatedAtMs" to p.tipUpdatedAtMs,
+    "tipReadDayKey" to p.tipReadDayKey,
+    "tipReadIndices" to p.tipReadIndices.sorted(),
     "updatedAtMs" to p.updatedAtMs,
 )
 
@@ -218,6 +239,9 @@ fun personalEducationFromMap(
         tipIndex = (m["tipIndex"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
         tipNextAtMs = (m["tipNextAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
         tipUpdatedAtMs = (m["tipUpdatedAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
+        tipReadDayKey = (m["tipReadDayKey"] as? String)?.trim().orEmpty(),
+        tipReadIndices = (m["tipReadIndices"] as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt() }?.toSet().orEmpty(),
         updatedAtMs = (m["updatedAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
     )
 }

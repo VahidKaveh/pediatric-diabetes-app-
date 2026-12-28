@@ -333,6 +333,15 @@ fun AlarmTimesScreen(
                 ToggleRow("لرزش آلارم", form.vibrate) {
                     form = form.copy(vibrate = it)
                 }
+                ToggleRow("صدای آلارم حتی در سایلنت و مزاحم نشوید",
+                    form.bypassSilentDnd) {
+                    form = form.copy(bypassSilentDnd = it)
+                }
+                Text(
+                    "پیشنهاد ما روشن است؛ آلارم قند حیاتی است. " +
+                    "برای مزاحم نشوید، اجازه‌اش را هم در «آلارم‌ها و اجازه‌ها» بده.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
         }
 

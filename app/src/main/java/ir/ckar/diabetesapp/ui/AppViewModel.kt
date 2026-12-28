@@ -32,6 +32,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openBatterySettings: () -> Unit,
         testAlarm: () -> Unit,
         openFullScreenSettings: () -> Unit = {},
+        openDndSettings: () -> Unit = {},
     ): AppCallbacks {
         val c = controller
         return AppCallbacks(
@@ -98,6 +99,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             askSaveNoInsulin = c::askSaveNoInsulin,
             applyBackupSettings = c::applyBackupSettings,
             openFullScreenSettings = openFullScreenSettings,
+            openDndSettings = openDndSettings,
             dismissGlucoseAdvice = c::dismissGlucoseAdvice,
             dismissDailyTip = c::dismissDailyTip,
             mergeCorrectionWithFood = c::mergeCorrectionWithFood,

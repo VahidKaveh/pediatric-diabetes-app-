@@ -47,6 +47,10 @@ data class DailyTipContext(
     val hadFattyMeal: Boolean = false,
     val nearBedtime: Boolean = false,
     val hadCorrection: Boolean = false,
+    val glucoseFalling: Boolean = false,
+    val glucoseRising: Boolean = false,
+    val hadActivity: Boolean = false,
+    val hadFoodToday: Boolean = false,
 )
 
 /** Pick the most relevant tip index for today's situation, rotating
@@ -60,6 +64,10 @@ fun contextualTipIndex(baseIndex: Int, context: DailyTipContext): Int {
         if (context.hadHighGlucose) add("high")
         if (context.hadFattyMeal) add("fatty")
         if (context.nearBedtime) add("night")
+        if (context.glucoseFalling) add("hypo")
+        if (context.glucoseRising) add("high")
+        if (context.hadActivity) add("activity")
+        if (context.hadFoodToday) add("food")
     }
     if (activeTags.isEmpty()) {
         return Math.floorMod(baseIndex, DAILY_TIPS_FA.size)
@@ -71,6 +79,39 @@ fun contextualTipIndex(baseIndex: Int, context: DailyTipContext): Int {
         return Math.floorMod(baseIndex, DAILY_TIPS_FA.size)
     }
     return matching[Math.floorMod(baseIndex, matching.size)]
+}
+
+/**
+ * Context-first tip that never repeats a tip read today.
+ * Priority: matching context tips (importance order, rotated by
+ * [baseIndex]); then the most important remaining tips.
+ */
+fun contextualTipIndexExcluding(
+    baseIndex: Int, context: DailyTipContext,
+    readToday: Set<Int>,
+): Int? {
+    val first = contextualTipIndex(baseIndex, context)
+    if (first !in readToday) return first
+    val activeTags = buildList {
+        if (context.hadHypoRecently || context.glucoseFalling) add("hypo")
+        if (context.sickToday) add("illness")
+        if (context.hadHighGlucose || context.hadCorrection) add("ketone")
+        if (context.hadHighGlucose || context.glucoseRising) add("high")
+        if (context.hadFattyMeal) add("fatty")
+        if (context.nearBedtime) add("night")
+        if (context.hadActivity) add("activity")
+        if (context.hadFoodToday) add("food")
+    }
+    val matching = DAILY_TIP_TAGS.indices.filter { idx ->
+        DAILY_TIP_TAGS[idx].any { it in activeTags }
+    }
+    val ordered = (matching + DAILY_TIPS_FA.indices).distinct()
+    val start = Math.floorMod(baseIndex, ordered.size)
+    for (step in ordered.indices) {
+        val idx = ordered[(start + step) % ordered.size]
+        if (idx !in readToday) return idx
+    }
+    return null
 }
 
 /** Tip text chosen by today's context and rotation index. */

@@ -32,10 +32,13 @@ import javax.crypto.spec.PBEKeySpec
 fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
     if (m == null) return ManagerSettings()
     val doseM = m.obj("dose") ?: m
-    val coeffM = doseM.obj("coefficients")
+    // Top-level keys are the server's current truth (titration
+    // updates land there); a stale nested dose copy must never
+    // shadow them in display OR calculation.
+    val coeffM = m.obj("coefficients") ?: doseM.obj("coefficients")
     val fixed = m.num("fixedCoefficient") ?: doseM.num("coefficient")
     val coefficients = MealKey.entries.associateWith { meal ->
-        coeffM?.num(meal.wire) ?: fixed ?: DoctorDefaults.COEFFICIENT
+        fixed ?: coeffM?.num(meal.wire) ?: DoctorDefaults.COEFFICIENT
     }
     val snackM = doseM.obj("snackRule") ?: m.obj("snackRule")
     val fpM = doseM.obj("fatProtein") ?: m.obj("fatProtein")
@@ -76,7 +79,8 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         (kotlin.math.abs((fixed ?: DoctorDefaults.COEFFICIENT) - 1.2) < 1e-9 ||
             (fixed == null && allCoeffsOld))
     ) DoctorDefaults.COEFFICIENT else fixed
-    val rawCorrectionCoeff = doseM.num("correctionCoefficient")
+    val rawCorrectionCoeff = m.num("correctionCoefficient")
+        ?: doseM.num("correctionCoefficient")
     val migratedCorrectionCoeff = if (titM == null &&
         rawCorrectionCoeff != null &&
         kotlin.math.abs(rawCorrectionCoeff - 1.2) < 1e-9
@@ -120,7 +124,8 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
                 ?: DoctorDefaults.DUPLICATE_HOURS,
             bedtimeTime = doseM.str("bedtimeTime")
                 ?: DoctorDefaults.BEDTIME_TIME,
-            basalUnits = doseM.num("basalUnits")
+            basalUnits = m.num("basalUnits")
+                ?: doseM.num("basalUnits")
                 ?: DoctorDefaults.BASAL_UNITS,
             basalTime = doseM.str("basalTime") ?: DoctorDefaults.BASAL_TIME,
             snackRule = SnackRuleSettings(
@@ -166,6 +171,7 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         alarms = AlarmSettings(
             sound = alarmsM?.bool("sound") ?: true,
             vibrate = alarmsM?.bool("vibrate") ?: true,
+            bypassSilentDnd = alarmsM?.bool("bypassSilentDnd") ?: true,
             repeatMinutes = alarmsM?.num("repeatMinutes")?.toInt() ?: 15,
             fasting = slot("fasting", defAlarms.fasting).let {
                 /* Old 07:30 default migrates to the 09:00-09:30
@@ -346,6 +352,7 @@ fun settingsToMap(
         mapOf("enabled" to slot.enabled, "time" to slot.time)
     out["alarms"] = LinkedHashMap(previous?.obj("alarms") ?: emptyMap()) + mapOf(
         "sound" to s.alarms.sound, "vibrate" to s.alarms.vibrate,
+        "bypassSilentDnd" to s.alarms.bypassSilentDnd,
         "repeatMinutes" to s.alarms.repeatMinutes,
         "fasting" to slotMap(s.alarms.fasting),
         "beforeLunch" to slotMap(s.alarms.beforeLunch),

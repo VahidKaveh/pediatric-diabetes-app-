@@ -19,7 +19,16 @@ object PlatformPermissions {
         exactAlarmGranted = AlarmScheduler.canScheduleExact(context),
         batteryUnrestricted = batteryUnrestricted(context),
         fullScreenGranted = fullScreenGranted(context),
+        dndAccessGranted = dndAccessGranted(context),
     )
+    fun dndAccessGranted(context: Context): Boolean {
+        val nm = context.getSystemService(
+            android.app.NotificationManager::class.java) ?: return false
+        return nm.isNotificationPolicyAccessGranted
+    }
+    fun dndAccessSettingsIntent(): Intent =
+        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+
     fun fullScreenGranted(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 34) return true
         val nm = context.getSystemService(

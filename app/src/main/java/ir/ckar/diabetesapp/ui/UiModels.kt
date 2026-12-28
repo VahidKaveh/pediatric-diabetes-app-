@@ -242,6 +242,7 @@ data class PermissionsUiState(
     val exactAlarmGranted: Boolean = false,
     val batteryUnrestricted: Boolean = false,
     val fullScreenGranted: Boolean = true,
+    val dndAccessGranted: Boolean = false,
     val testAlarmFa: String? = null,
 )
 
@@ -336,6 +337,7 @@ data class AlarmTimesUiState(
     val hypoRetestEnabled: Boolean = true,
     val sound: Boolean = true,
     val vibrate: Boolean = true,
+    val bypassSilentDnd: Boolean = true,
     val repeatMinutesFa: String = "15",
     val routineLearningEnabled: Boolean = true,
     val pinnedRoutineEvents: Set<String> = emptySet(),

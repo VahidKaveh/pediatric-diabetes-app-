@@ -58,7 +58,8 @@ object AlarmNotifications {
         }
         NotificationChannels.ensure(context)
         val channel = NotificationChannels.channelForKind(
-            alarm.kind, alarm.sound, alarm.vibrate)
+            alarm.kind, alarm.sound, alarm.vibrate,
+            alarm.bypassSilentDnd)
         val followUp = alarm.kind != "test"
         val title = when {
             errorFa != null -> alarm.titleFa
@@ -141,7 +142,7 @@ object AlarmNotifications {
             NotificationChannels.HYPO
         } else {
             NotificationChannels.ALARMS
-        }
+        } + "_dnd"
         val openIntent = Intent(context, MainActivity::class.java)
             .apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -183,6 +184,57 @@ object AlarmNotifications {
                 .addAction(openAction))
         context.getSystemService(NotificationManager::class.java)
             ?.notify("advice-$destination", 1002, builder.build())
+    }
+
+    /**
+     * Family message heads-up. Own channel and unique id per
+     * message, no timeout: it stays until seen or tapped, even
+     * when the app was closed and the background sync found it.
+     */
+    fun postFamilyMessage(
+        context: Context, messageId: String,
+        titleFa: String, bodyFa: String,
+    ) {
+        NotificationChannels.ensure(context)
+        val openIntent = Intent(context, MainActivity::class.java)
+            .apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(AlarmScheduler.EXTRA_DESTINATION, "HOME")
+                data = Uri.parse("diabetes-family:///$messageId")
+            }
+        val openPending = PendingIntent.getActivity(
+            context, messageId.hashCode(), openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE,
+        )
+        val publicVersion = NotificationCompat.Builder(
+            context, NotificationChannels.FAMILY)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle("پیام خانواده")
+            .setContentText("برنامه را باز کن.")
+            .build()
+        val notification = NotificationCompat.Builder(
+            context, NotificationChannels.FAMILY)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle(titleFa)
+            .setContentText(bodyFa)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyFa))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setContentIntent(openPending)
+            .setAutoCancel(true)
+            .build()
+        context.getSystemService(NotificationManager::class.java)
+            ?.notify("family-$messageId", 1003, notification)
+    }
+
+    fun cancelFamilyMessage(context: Context, messageId: String) {
+        context.getSystemService(NotificationManager::class.java)
+            ?.cancel("family-$messageId", 1003)
     }
 
     fun canUseFullScreenIntent(context: Context): Boolean {

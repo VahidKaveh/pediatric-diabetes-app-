@@ -150,6 +150,7 @@ data class PlatformAlarm(
     val repeatMinutes: Int = 15,
     val sound: Boolean = true,
     val vibrate: Boolean = true,
+    val bypassSilentDnd: Boolean = true,
 )
 
 interface PlatformPort {
@@ -162,6 +163,9 @@ interface PlatformPort {
      *  still-low hypo, ketone step) after a value entered from
      *  the notification/watch, where no screen is being watched. */
     fun notifyAdvice(titleFa: String, bodyFa: String, destination: String) {}
+    /** Heads-up for a new family message; stays until seen. */
+    fun notifyFamilyMessage(messageId: String, titleFa: String, bodyFa: String) {}
+    fun cancelFamilyMessage(messageId: String) {}
     /** Legacy WebView data present on disk (detect only, never parse). */
     fun legacyWebViewPresent(): Boolean
     fun legacyTokenPresent(): Boolean

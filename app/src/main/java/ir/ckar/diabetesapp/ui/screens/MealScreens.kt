@@ -4,6 +4,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -122,6 +134,7 @@ fun MealFoodScreen(
             pickerTitleFa = if (state.meal == MealKind.SNACK) "ساعت واقعی میان‌وعده" else "ساعت واقعی ${state.meal.labelFa}",
             onTimeChanged = onManualTimeChanged,
         )
+        AnimatedVisibility(visible = state.queryFa.isBlank() || state.guidance?.isLowSafety == true, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
         state.guidance?.let { g ->
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("meal_guidance_card"),
@@ -158,23 +171,37 @@ fun MealFoodScreen(
                 }
             }
         }
-        TodayAccordion("غذاهای امروز", state.todayFoodsFa)
+        }
+        AnimatedVisibility(visible = state.queryFa.isBlank(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            TodayAccordion("غذاهای امروز", state.todayFoodsFa)
+        }
         OutlinedTextField(
             value = state.queryFa,
             onValueChange = onSearch,
             label = { Text("جست‌وجوی خوراکی") },
+            placeholder = { Text("مثلاً برنج یا نان") },
             singleLine = true,
+            shape = RoundedCornerShape(20.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            trailingIcon = if (state.queryFa.isNotBlank()) {
+                { TextButton(onClick = { onSearch("") }) { Text("پاک کن") } }
+            } else null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         )
         if (state.categoriesFa.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilterChip(
-                    selected = state.selectedCategoryFa == null,
-                    onClick = { onCategory(null) },
-                    label = { Text("همه") },
-                    modifier = Modifier.heightIn(min = 52.dp),
-                )
-                state.categoriesFa.forEach { category ->
+            // One horizontally scrollable chip row (Material 3):
+            // categories stay one line high so search results are
+            // visible immediately, without scrolling past chip rows.
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    FilterChip(
+                        selected = state.selectedCategoryFa == null,
+                        onClick = { onCategory(null) },
+                        label = { Text("همه") },
+                        modifier = Modifier.heightIn(min = 52.dp),
+                    )
+                }
+                items(state.categoriesFa) { category ->
                     FilterChip(
                         selected = state.selectedCategoryFa == category,
                         onClick = { onCategory(category) },
@@ -188,7 +215,7 @@ fun MealFoodScreen(
         if (state.foods.isEmpty()) {
             InfoCard(
                 if (state.queryFa.isNotBlank()) {
-                    "خوراکی پیدا نشد. اسمش را ساده‌تر بنویس یا از دسته‌ها انتخاب کن."
+                    "خوراکی پیدا نشد. «پاک کن» را بزن یا اسمش را ساده‌تر بنویس."
                 } else {
                     "در این دسته هنوز خوراکی نیست."
                 },
@@ -283,9 +310,14 @@ fun MealFoodScreen(
 @Composable
 private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        shape = RoundedCornerShape(24.dp),
+        border = if (food.quantity > 0) BorderStroke(
+            2.dp, MaterialTheme.colorScheme.primary) else null,
         colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = if (food.quantity > 0)
+                MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface,
         ),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

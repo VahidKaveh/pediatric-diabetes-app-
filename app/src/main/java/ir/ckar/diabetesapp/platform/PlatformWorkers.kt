@@ -98,7 +98,7 @@ object PlatformWorkers {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request,
+            PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, request,
         )
     }
 

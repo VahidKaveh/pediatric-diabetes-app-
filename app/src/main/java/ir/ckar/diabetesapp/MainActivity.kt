@@ -143,6 +143,15 @@ class MainActivity : ComponentActivity() {
                         if (!ok) viewModel.controller.showNotice(
                             "صفحه تنظیمات آلارم تمام‌صفحه باز نشد؛ از تنظیمات گوشی ← برنامه‌ها ← برنامه دیابت ← اعلان‌ها فعالش کن.")
                     },
+                    openDndSettings = {
+                        val ok = runCatching {
+                            startActivity(
+                                PlatformPermissions.dndAccessSettingsIntent()
+                            )
+                        }.isSuccess
+                        if (!ok) viewModel.controller.showNotice(
+                            "صفحه اجازه مزاحم نشوید باز نشد؛ از تنظیمات گوشی ← اعلان‌ها ← مزاحم نشوید، برنامه دیابت را روشن کن.")
+                    },
                     testAlarm = {
                         val exact = PlatformPermissions.scheduleTestAlarm(this)
                         viewModel.controller.setTestAlarmMessage(

@@ -193,6 +193,7 @@ class AppCallbacks(
     val askSaveNoInsulin: () -> Unit = {},
     val applyBackupSettings: () -> Unit = {},
     val openFullScreenSettings: () -> Unit = {},
+    val openDndSettings: () -> Unit = {},
     val dismissGlucoseAdvice: () -> Unit = {},
     val dismissDailyTip: () -> Unit = {},
     val mergeCorrectionWithFood: () -> Unit = {},
@@ -475,6 +476,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             state.permissions, callbacks.requestNotifications, callbacks.openExactAlarmSettings,
             callbacks.openBatterySettings, callbacks.testAlarm, callbacks.back,
             callbacks.openFullScreenSettings,
+            callbacks.openDndSettings,
         )
         Destination.EMERGENCY_EDIT -> EmergencyEditScreen(
             state.emergencyEdit, state.busy, callbacks.saveEmergencyCard, callbacks.back,

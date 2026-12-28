@@ -370,6 +370,7 @@ fun AlarmsPermissionsScreen(
     onTestAlarm: () -> Unit,
     onBack: () -> Unit,
     onOpenFullScreenSettings: () -> Unit = {},
+    onOpenDndSettings: () -> Unit = {},
 ) {
     Page(
         bottomBar = {
@@ -398,6 +399,12 @@ fun AlarmsPermissionsScreen(
         } else {
             InfoCard("آلارم تمام‌صفحه فعال نیست؛ آلارم فقط به صورت اعلان می‌آید و ممکن است دیده نشود.", Tone.WARN)
             SecondaryButton("فعال کردن آلارم تمام‌صفحه", iconRes = R.drawable.ic_alarm) { onOpenFullScreenSettings() }
+        }
+        if (state.dndAccessGranted) {
+            InfoCard("اجازه مزاحم نشوید داده شده؛ آلارم قند حتی در سایلنت و مزاحم نشوید با صدا می‌آید.", Tone.GOOD)
+        } else {
+            InfoCard("اجازه مزاحم نشوید داده نشده؛ در حالت مزاحم نشوید ممکن است صدای آلارم نیاید. در صفحه بعد برنامه دیابت را روشن کن.", Tone.WARN)
+            SecondaryButton("اجازه صدای آلارم در مزاحم نشوید", iconRes = R.drawable.ic_alarm) { onOpenDndSettings() }
         }
         InfoCard(
             "آلارم خودش از روی دفتر تنظیم می‌شود و تا وقتی عدد قند ثبت نشود، " +

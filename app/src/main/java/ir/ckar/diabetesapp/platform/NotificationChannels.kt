@@ -22,7 +22,8 @@ object NotificationChannels {
     const val ALARMS = "alarms"          // scheduled checks / basal
     const val HYPO = "hypo"              // hypo retest, most urgent
     const val CONFIRM = "confirm"        // insulin confirmation pending
-    const val SYNC = "sync"              // quiet sync/analysis status
+    const val SYNC = "sync"
+    const val FAMILY = "family_messages"              // quiet sync/analysis status
 
     fun ensure(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -38,8 +39,15 @@ object NotificationChannels {
         fun channel(
             id: String, nameFa: String, descFa: String,
             importance: Int, sound: Boolean, vibrate: Boolean,
+            bypassDnd: Boolean = false,
         ) {
             val ch = NotificationChannel(id, nameFa, importance).apply {
+                // Alarm-stream sound already ignores silent mode;
+                // bypassDnd (needs the user's DND-access grant)
+                // also breaks through Do Not Disturb. A created
+                // channel's behavior cannot change, hence the
+                // separate _dnd channel ids.
+                if (bypassDnd) setBypassDnd(true)
                 description = descFa
                 enableVibration(vibrate)
                 if (vibrate) {
@@ -65,15 +73,41 @@ object NotificationChannels {
         for ((base, nameFa, descFa) in families) {
             for (sound in listOf(true, false)) {
                 for (vibrate in listOf(true, false)) {
-                    channel(
-                        channelId(base, sound, vibrate),
-                        nameFa + variantSuffixFa(sound, vibrate),
-                        descFa,
-                        NotificationManager.IMPORTANCE_HIGH,
-                        sound, vibrate,
-                    )
+                    for (bypass in listOf(false, true)) {
+                        channel(
+                            channelId(base, sound, vibrate, bypass),
+                            nameFa + variantSuffixFa(sound, vibrate) +
+                                if (bypass) " (حتی در مزاحم نشوید)" else "",
+                            descFa,
+                            NotificationManager.IMPORTANCE_HIGH,
+                            sound, vibrate, bypass,
+                        )
+                    }
                 }
             }
+        }
+        // Family messages: heads-up with the normal notification
+        // sound (not the alarm sound), visible even when the app
+        // is closed; the background sync posts it.
+        run {
+            val ch = NotificationChannel(
+                FAMILY, "پیام خانواده",
+                NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "پیام تازه از خانواده"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 150, 250)
+                setSound(
+                    RingtoneManager.getDefaultUri(
+                        RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(
+                            AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build())
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                setShowBadge(true)
+            }
+            manager.createNotificationChannel(ch)
         }
         channel(SYNC, "همگام‌سازی و تحلیل",
             "وضعیت ارسال دفتر و آماده شدن تحلیل",
@@ -89,13 +123,18 @@ object NotificationChannels {
             else -> " (بی‌صدا)"
         }
 
-    fun channelId(base: String, sound: Boolean, vibrate: Boolean): String =
-        when {
+    fun channelId(
+        base: String, sound: Boolean, vibrate: Boolean,
+        bypassDnd: Boolean = false,
+    ): String {
+        val core = when {
             sound && vibrate -> base
             sound -> base + "_novibrate"
             vibrate -> base + "_nosound"
             else -> base + "_quiet"
         }
+        return if (bypassDnd) core + "_dnd" else core
+    }
 
     fun baseChannelForKind(kind: String): String = when {
         kind.startsWith("hypoRetest") -> HYPO
@@ -108,8 +147,10 @@ object NotificationChannels {
 
     fun channelForKind(
         kind: String, sound: Boolean, vibrate: Boolean,
+        bypassDnd: Boolean = true,
     ): String {
         val base = baseChannelForKind(kind)
-        return if (base == SYNC) base else channelId(base, sound, vibrate)
+        return if (base == SYNC) base
+        else channelId(base, sound, vibrate, bypassDnd)
     }
 }

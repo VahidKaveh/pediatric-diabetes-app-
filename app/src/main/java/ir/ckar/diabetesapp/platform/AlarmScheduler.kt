@@ -39,6 +39,7 @@ data class ScheduledAlarm(
     val repeatMinutes: Int = 15,
     val sound: Boolean = true,
     val vibrate: Boolean = true,
+    val bypassSilentDnd: Boolean = true,
     val attempt: Int = 0,
 )
 
@@ -57,6 +58,7 @@ object AlarmScheduler {
     const val EXTRA_REPEAT = "alarm_repeat"
     const val EXTRA_SOUND = "alarm_sound"
     const val EXTRA_VIBRATE = "alarm_vibrate"
+    const val EXTRA_BYPASS_DND = "alarm_bypass_dnd"
     const val EXTRA_ATTEMPT = "alarm_attempt"
 
     /** Notification identity: tag = occurrence id. */
@@ -253,6 +255,7 @@ object AlarmScheduler {
             putExtra(EXTRA_REPEAT, alarm.repeatMinutes)
             putExtra(EXTRA_SOUND, alarm.sound)
             putExtra(EXTRA_VIBRATE, alarm.vibrate)
+            putExtra(EXTRA_BYPASS_DND, alarm.bypassSilentDnd)
             putExtra(EXTRA_ATTEMPT, alarm.attempt)
         }
         return PendingIntent.getBroadcast(
@@ -295,6 +298,7 @@ object AlarmScheduler {
                         repeatMinutes = o.optInt("repeat", 15),
                         sound = o.optBoolean("sound", true),
                         vibrate = o.optBoolean("vibrate", true),
+                        bypassSilentDnd = o.optBoolean("bypassDnd", true),
                         attempt = o.optInt("attempt", 0),
                     )
                 }.getOrNull()
@@ -316,6 +320,7 @@ object AlarmScheduler {
                 put("urgent", a.urgent)
                 put("repeat", a.repeatMinutes)
                 put("sound", a.sound); put("vibrate", a.vibrate)
+                put("bypassDnd", a.bypassSilentDnd)
                 put("attempt", a.attempt)
             })
         }

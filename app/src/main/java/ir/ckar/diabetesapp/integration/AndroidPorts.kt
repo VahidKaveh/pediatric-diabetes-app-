@@ -375,6 +375,7 @@ class AndroidPlatform(
                 baseIds = a.baseIds, actionKinds = a.actionKinds,
                 urgent = a.urgent, repeatMinutes = a.repeatMinutes,
                 sound = a.sound, vibrate = a.vibrate,
+                bypassSilentDnd = a.bypassSilentDnd,
             )
         }
         val plan = reconcileAlarms(
@@ -423,6 +424,15 @@ class AndroidPlatform(
         titleFa: String, bodyFa: String, destination: String,
     ) = ir.ckar.diabetesapp.platform.AlarmNotifications.postAdvice(
         context, titleFa, bodyFa, destination)
+
+    override fun notifyFamilyMessage(
+        messageId: String, titleFa: String, bodyFa: String,
+    ) = ir.ckar.diabetesapp.platform.AlarmNotifications
+        .postFamilyMessage(context, messageId, titleFa, bodyFa)
+
+    override fun cancelFamilyMessage(messageId: String) =
+        ir.ckar.diabetesapp.platform.AlarmNotifications
+            .cancelFamilyMessage(context, messageId)
 
     override fun legacyWebViewPresent(): Boolean =
         WebViewLegacyProbe.probe(

@@ -22,6 +22,8 @@ data class AlarmSlot(val enabled: Boolean, val time: String)
 data class AlarmSettings(
     val sound: Boolean = true,
     val vibrate: Boolean = true,
+    /** Alarm sound even in silent / Do Not Disturb (default on). */
+    val bypassSilentDnd: Boolean = true,
     val repeatMinutes: Int = 15,
     val fasting: AlarmSlot = AlarmSlot(true, DoctorDefaults.FASTING_WINDOW_START),
     val beforeLunch: AlarmSlot = AlarmSlot(true, "12:45"),

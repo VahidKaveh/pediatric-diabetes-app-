@@ -188,6 +188,7 @@ class AppController(
     private var loaded = false
     private var managerPin: String? = null // memory only, never persisted
     private var pendingAfterUnlock: Destination? = null
+    private var pendingEntryAction: Pair<String, String>? = null // (edit|delete, id)
     private var pendingTitrationKey: String? = null
     private var managerUnlockedAtMs: Long = 0
     private var glucoseAdviceFa: String? = null
@@ -229,6 +230,9 @@ class AppController(
     private var tipIndex: Int = 0
     private var tipNextAtMs: Long = 0L
     private var tipSessionFresh: Boolean = true
+    private var tipShownIndex: Int? = null
+    private var tipReadDayKey: String = ""
+    private var tipReadIndices: Set<Int> = emptySet()
     private var seenTransientNoticeKey: String? = null
     private var educationReadIds: Set<String> = emptySet()
     private var educationProfiles: Map<String, PersonalEducationProgress> = emptyMap()
@@ -549,6 +553,7 @@ class AppController(
                         },
                         sound = settings.alarms.sound,
                         vibrate = settings.alarms.vibrate,
+                        bypassSilentDnd = settings.alarms.bypassSilentDnd,
                     )
                 }
             .sortedBy { it.atMs }
@@ -841,6 +846,33 @@ class AppController(
                     (it.snackContext.highFatProtein || it.fatProtein?.high == true)
             },
             nearBedtime = (bedtimeMinutes - nowMinOfDay) in -30..90,
+            glucoseFalling = run {
+                val readings = logs.filter {
+                    it.deletedAtMs == null && it.glucose != null &&
+                        nowMs - it.occurredAtMs in 0..14_400_000L
+                }.sortedBy { it.occurredAtMs }
+                readings.size >= 2 &&
+                    (readings.last().glucose ?: 0.0) <
+                    (readings[readings.size - 2].glucose ?: 0.0) - 20
+            },
+            glucoseRising = run {
+                val readings = logs.filter {
+                    it.deletedAtMs == null && it.glucose != null &&
+                        nowMs - it.occurredAtMs in 0..14_400_000L
+                }.sortedBy { it.occurredAtMs }
+                readings.size >= 2 &&
+                    (readings.last().glucose ?: 0.0) >
+                    (readings[readings.size - 2].glucose ?: 0.0) + 20
+            },
+            hadActivity = logs.any {
+                it.deletedAtMs == null &&
+                    tehranDayKey(it.occurredAtMs) == todayKey &&
+                    it.snackContext.activity
+            },
+            hadFoodToday = logs.any {
+                it.deletedAtMs == null && it.kind == EntryKind.MEAL &&
+                    tehranDayKey(it.occurredAtMs) == todayKey
+            },
             hadCorrection = logs.any {
                 it.deletedAtMs == null &&
                     nowMs - it.occurredAtMs in 0..43_200_000L &&
@@ -864,7 +896,15 @@ class AppController(
             dailyTipFa = if (ir.ckar.diabetesapp.domain.tipVisible(
                     tipNextAtMs, System.currentTimeMillis(), tipSessionFresh,
                 )
-            ) contextualTipFa(tipIndex, tipContext) else null,
+            ) {
+                val readToday = if (tipReadDayKey == todayKey)
+                    tipReadIndices else emptySet()
+                val idx = ir.ckar.diabetesapp.domain
+                    .contextualTipIndexExcluding(
+                        tipIndex, tipContext, readToday)
+                tipShownIndex = idx
+                idx?.let { ir.ckar.diabetesapp.domain.tipAtIndex(it) }
+            } else null,
             titrationFa = ir.ckar.diabetesapp.domain.simplifyMotherTitrationFa(
                 proposals.firstOrNull(), coeffWatch,
             )?.second,
@@ -1087,6 +1127,7 @@ class AppController(
                     hypoRetestEnabled = settings.alarms.hypoRetestEnabled,
                     sound = settings.alarms.sound,
                     vibrate = settings.alarms.vibrate,
+                    bypassSilentDnd = settings.alarms.bypassSilentDnd,
                     repeatMinutesFa = faDigits(settings.alarms.repeatMinutes.toString()),
                     routineLearningEnabled = settings.routineLearning.enabled,
                     pinnedRoutineEvents = ir.ckar.diabetesapp.domain
@@ -1274,10 +1315,12 @@ class AppController(
         // strictly scoped to THIS person's profile (role + deviceId).
         val nowMs = now()
         val nextAtMs = System.currentTimeMillis() + ir.ckar.diabetesapp.domain.TIP_NEXT_DELAY_MS
-        val updated = advanceProfileDailyTip(currentEducationProgress(), nextAtMs, nowMs)
+        val updated = advanceProfileDailyTip(currentEducationProgress(), nextAtMs, nowMs, readTipIndex = tipShownIndex, dayKey = tehranDayKey(nowMs))
         educationProfiles = educationProfiles + (updated.profileKey to updated)
         tipIndex = updated.tipIndex
         tipNextAtMs = updated.tipNextAtMs
+        tipReadDayKey = updated.tipReadDayKey
+        tipReadIndices = updated.tipReadIndices
         tipSessionFresh = false
         scope.launch {
             persistEducationProfiles()
@@ -1478,7 +1521,12 @@ class AppController(
         }
         return ReportUiState(
             rangeLabelFa = "${faNum(reportDays)} روز گذشته",
-            summaryLinesFa = lines,
+            summaryLinesFa = ir.ckar.diabetesapp.domain
+                .doctorReportLines(
+                    logEntries(), nowMs - reportDays * 86400000L, nowMs) +
+                ir.ckar.diabetesapp.domain.foodReportLines(
+                    logEntries(), nowMs - reportDays * 86400000L, nowMs) +
+                lines,
         )
     }
 
@@ -3345,8 +3393,31 @@ class AppController(
      * row becomes a tombstone locally and a deleteEntry mutation
      * carries the deletion to the server and every other phone.
      */
+    /** Returns true when the action may proceed now. */
+    private fun entryEditGate(action: String, id: String): Boolean {
+        val e = entries.firstOrNull {
+            (it.clientMutationId ?: "local-${it.localId}") == id
+        } ?: return false
+        val access = ir.ckar.diabetesapp.domain.entryEditAccess(
+            e.occurredAtMs, now(),
+            tehranDayKey(e.occurredAtMs) == tehranDayKey(now()))
+        if (access == ir.ckar.diabetesapp.domain.EntryEditAccess.EASY ||
+            managerSessionValid()) return true
+        pendingEntryAction = action to id
+        pendingAfterUnlock = Destination.LOG
+        update {
+            it.copy(
+                destination = Destination.MANAGER_PIN,
+                noticeFa = ir.ckar.diabetesapp.domain
+                    .entryEditAccessFa(access),
+            )
+        }
+        return false
+    }
+
     fun deleteEntryFromLog(id: String) {
         if (busyGuard.get()) return
+        if (!entryEditGate("delete", id)) return
         val e = entries.firstOrNull {
             (it.clientMutationId ?: "local-${it.localId}") == id
         } ?: return
@@ -3406,6 +3477,7 @@ class AppController(
     }
     private var editingEntryId: String? = null
     fun editEntry(id: String) {
+        if (!entryEditGate("edit", id)) return
         val e = entries.firstOrNull {
             (it.clientMutationId ?: "local-${it.localId}") == id
         } ?: return
@@ -3495,8 +3567,16 @@ class AppController(
             .filter { it.isDigit() }.toIntOrNull() ?: 14
         refreshAll()
     }
-    private fun reportLines(): List<String> =
-        reportUiState().summaryLinesFa
+    private fun reportLines(): List<String> {
+        val nowMs = now()
+        val fromMs = nowMs - reportDays * 86400000L
+        return ir.ckar.diabetesapp.domain.doctorReportLines(
+            logEntries(), fromMs, nowMs) +
+            listOf("") +
+            ir.ckar.diabetesapp.domain.foodReportLines(
+                logEntries(), fromMs, nowMs) +
+            listOf("", "خلاصه") + reportUiState().summaryLinesFa
+    }
     fun sharePdf() {
         _effects.tryEmit(AppEffect.ShareTextFile(
             fileName = "doctor-report.pdf", mimeType = "application/pdf",
@@ -3560,6 +3640,12 @@ class AppController(
                                 destination = destAfter,
                                 manager = ManagerUiState(unlocked = true),
                             )
+                        }
+                        pendingEntryAction?.let { (action, entryId) ->
+                            pendingEntryAction = null
+                            if (action == "delete") {
+                                deleteEntryFromLog(entryId)
+                            } else editEntry(entryId)
                         }
                         if (migrationImportAfterUnlock) {
                             migrationImportAfterUnlock = false
@@ -3958,6 +4044,7 @@ class AppController(
             alarms = settings.alarms.copy(
                 sound = form.sound,
                 vibrate = form.vibrate,
+                bypassSilentDnd = form.bypassSilentDnd,
                 repeatMinutes = repeatMin,
                 fasting = AlarmSlot(form.fastingEnabled, fastingClean),
                 beforeLunch = AlarmSlot(form.beforeLunchEnabled, lunchClean),
@@ -4673,6 +4760,7 @@ class AppController(
             ?.mapNotNull { familyMessageFromMap(it.asObject()) }
             .orEmpty()
         familyMessages = mergeFamilyMessages(storedMsgs, settingsMsgs)
+        notifyNewFamilyMessagesIfNeeded()
     }
 
     private fun persistFamilyState() {
@@ -4689,10 +4777,14 @@ class AppController(
         var changed = false
         for (msg in familyMessages) {
             if (!msg.isForRole(familyDeviceRole) || msg.isReadBy(familyDeviceRole)) continue
+            // Never notify the sender's own phone.
+            if (msg.senderDeviceId != null &&
+                msg.senderDeviceId == syncConfig.deviceId) continue
             if (msg.id !in notifiedFamilyMsgIds) {
                 notifiedFamilyMsgIds += msg.id
                 changed = true
-                platform.notifyAdvice("پیام از ${msg.senderLabelFa}", msg.bodyFa, "HOME")
+                platform.notifyFamilyMessage(
+                    msg.id, "پیام از ${msg.senderLabelFa}", msg.bodyFa)
             }
         }
         if (changed) persistFamilyState()
@@ -4816,6 +4908,7 @@ class AppController(
     }
 
     fun ackFamilyMessage(messageId: String) {
+        platform.cancelFamilyMessage(messageId)
         val nowMs = now()
         // test30: «دیدم» must always close a displayed card, even
         // if it was sent from this phone or the role changed after
@@ -5091,6 +5184,8 @@ class AppController(
         educationReadIds = active.readLessonIds
         tipIndex = active.tipIndex
         tipNextAtMs = active.tipNextAtMs
+        tipReadDayKey = active.tipReadDayKey
+        tipReadIndices = active.tipReadIndices
     }
 
     private suspend fun loadEducationProgress() {
@@ -5121,6 +5216,17 @@ class AppController(
             else "چند درس در نسخه قبل ثبت شده بود، اما مشخص نبود چه کسی خوانده است؛ پس برای کسی خودکار تیک نخورد."
         }
         applyActiveEducationProfile()
+        // Fresh tip on every app entry: rotate once per process.
+        // Read-today tips stay excluded in selection, so a tip read
+        // today never comes back the same day.
+        if (tipSessionFresh) {
+            val rotated = advanceProfileDailyTip(
+                currentEducationProgress(), tipNextAtMs, now())
+            educationProfiles = educationProfiles +
+                (rotated.profileKey to rotated)
+            tipIndex = rotated.tipIndex
+            persistEducationProfiles()
+        }
     }
 
     private suspend fun persistEducationProfiles() {

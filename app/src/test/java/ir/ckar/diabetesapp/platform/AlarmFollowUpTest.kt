@@ -128,15 +128,19 @@ class AlarmFollowUpTest {
     }
 
     @Test fun channelVariantsHonorSoundAndVibrate() {
-        assertEquals("alarms",
+        // Default bypasses silent/DND (test31).
+        assertEquals("alarms_dnd",
             NotificationChannels.channelForKind("twoHour", true, true))
-        assertEquals("alarms_nosound",
+        assertEquals("alarms_nosound_dnd",
             NotificationChannels.channelForKind("twoHour", false, true))
-        assertEquals("alarms_novibrate",
+        assertEquals("alarms",
+            NotificationChannels.channelForKind(
+                "twoHour", true, true, bypassDnd = false))
+        assertEquals("alarms_novibrate_dnd",
             NotificationChannels.channelForKind("basal", true, false))
-        assertEquals("hypo_quiet",
+        assertEquals("hypo_quiet_dnd",
             NotificationChannels.channelForKind("hypoRetest", false, false))
-        assertEquals("confirm",
+        assertEquals("confirm_dnd",
             NotificationChannels.channelForKind(
                 "confirmInsulin", true, true))
         assertEquals("sync",

@@ -50,6 +50,8 @@ class AlarmReceiver : BroadcastReceiver() {
                 AlarmScheduler.EXTRA_SOUND, true),
             vibrate = intent.getBooleanExtra(
                 AlarmScheduler.EXTRA_VIBRATE, true),
+            bypassSilentDnd = intent.getBooleanExtra(
+                AlarmScheduler.EXTRA_BYPASS_DND, true),
             attempt = intent.getIntExtra(
                 AlarmScheduler.EXTRA_ATTEMPT, 0),
         )
