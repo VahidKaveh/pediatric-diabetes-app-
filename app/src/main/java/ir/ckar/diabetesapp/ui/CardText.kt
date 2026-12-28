@@ -28,3 +28,18 @@ fun cardSummaryFa(textFa: String, explicitFa: String? = null): String {
     val cut = text.lastIndexOf(' ', 110)
     return text.substring(0, if (cut > 40) cut else 110).trim() + "…"
 }
+
+/** Expanded body without repeating the summary already shown above
+ *  it. If the full text starts with the summary sentence, only the
+ *  remainder shows; otherwise the full text shows unchanged. */
+fun cardBodyFa(textFa: String, summaryFa: String): String {
+    val text = textFa.trim()
+    val summary = summaryFa.trim().removeSuffix("…").trim()
+    if (summary.isEmpty()) return text
+    if (text.startsWith(summary)) {
+        val rest = text.removePrefix(summary)
+            .trimStart(' ', '؛', '.', ':', '\n')
+        if (rest.isNotEmpty()) return rest
+    }
+    return text
+}

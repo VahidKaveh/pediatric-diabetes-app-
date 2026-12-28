@@ -1,5 +1,9 @@
 package ir.ckar.diabetesapp.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,6 +15,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import ir.ckar.diabetesapp.ui.cardBodyFa
+import ir.ckar.diabetesapp.ui.theme.GlucoseColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -213,40 +224,106 @@ fun HomeScreen(
             SecondaryButton("خواندم، ببند") { onDismissGlucoseAdvice() }
         }
 
-        // Quiet summary: information only, no second decision.
+        // Quiet summary: information only, no second decision. The
+        // last glucose is big with a labeled status chip (color +
+        // word + dot, never color alone).
         Card(
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surface
             ),
         ) {
             Column(
-                Modifier.padding(16.dp),
+                Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                SummaryRow(
-                    "آخرین قند",
-                    state.lastGlucoseFa?.let { v ->
-                        state.lastGlucoseTimeFa?.let { "$v — ساعت $it" } ?: v
-                    } ?: "هنوز ثبت نشده",
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            "آخرین قند",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            state.lastGlucoseFa ?: "هنوز ثبت نشده",
+                            style = if (state.lastGlucoseFa != null)
+                                MaterialTheme.typography.displayMedium
+                            else MaterialTheme.typography.titleLarge,
+                        )
+                        state.lastGlucoseTimeFa?.let {
+                            Text(
+                                "ساعت $it",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    GlucoseStatusChip(state.lastGlucoseFa)
+                }
                 SummaryRow("آخرین انسولین سریع", state.lastRapidFa ?: "هنوز ثبت نشده")
                 SummaryRow("انسولین پایه امروز", state.basalTodayFa ?: "هنوز ثبت نشده")
             }
         }
 
-        SecondaryButton("ثبت قند", iconRes = R.drawable.ic_droplet) {
-            onNavigate(Destination.GLUCOSE)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton(
+                "ثبت قند", iconRes = R.drawable.ic_droplet,
+                modifier = Modifier.weight(1f),
+            ) { onNavigate(Destination.GLUCOSE) }
+            SecondaryButton(
+                "غذا و میان‌وعده", iconRes = R.drawable.ic_snack,
+                modifier = Modifier.weight(1f),
+            ) { onStartMeal(null) }
         }
-        SecondaryButton("غذا و میان‌وعده", iconRes = R.drawable.ic_snack) {
-            onStartMeal(null)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton(
+                "نشانه افت دارد", iconRes = R.drawable.ic_warning,
+                modifier = Modifier.weight(1f),
+            ) { onNavigate(Destination.HYPO) }
+            SecondaryButton(
+                "به‌زودی می‌خوابد", iconRes = R.drawable.ic_clock,
+                modifier = Modifier.weight(1f),
+            ) { onBedtimeSoon() }
         }
-        SecondaryButton("نشانه افت دارد", iconRes = R.drawable.ic_warning) {
-            onNavigate(Destination.HYPO)
-        }
-        SecondaryButton("به‌زودی می‌خوابد", iconRes = R.drawable.ic_clock) {
-            onBedtimeSoon()
-        }
+    }
+}
+
+@Composable
+private fun GlucoseStatusChip(glucoseFa: String?) {
+    val value = glucoseFa?.let { text ->
+        text.map { ch ->
+            when (ch) {
+                in '۰'..'۹' -> '0' + (ch - '۰')
+                in '٠'..'٩' -> '0' + (ch - '٠')
+                else -> ch
+            }
+        }.joinToString("").filter { it.isDigit() }.toIntOrNull()
+    } ?: return
+    val (labelFa, color) = when {
+        value < 70 -> "افت قند" to GlucoseColors.low
+        value < 80 -> "پایین" to GlucoseColors.high
+        value <= 150 -> "در محدوده" to GlucoseColors.inRange
+        value <= 250 -> "بالا" to GlucoseColors.high
+        else -> "خیلی بالا" to GlucoseColors.veryHigh
+    }
+    Row(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.clip(CircleShape).background(color)
+                .padding(5.dp)
+        )
+        Text(labelFa, style = MaterialTheme.typography.labelLarge, color = color)
     }
 }
 
@@ -307,17 +384,33 @@ private fun ShortNextStepCard(
         Tone.GOOD -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
         else -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     }
-    Card(modifier = Modifier.fillMaxWidth(), colors = colors) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = colors,
+        shape = RoundedCornerShape(28.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+    ) {
         Column(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            Color.Transparent,
+                        )
+                    )
+                )
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(titleFa, style = MaterialTheme.typography.titleMedium)
-            Text(summaryFa, style = MaterialTheme.typography.bodyLarge)
+            Text(titleFa, style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.fillMaxWidth())
+            Text(summaryFa, style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.fillMaxWidth())
             if (!detailFa.isNullOrBlank()) {
-                if (expanded) {
+                AnimatedVisibility(visible = expanded, enter = fadeIn() + expandVertically()) {
                     Text(
-                        detailFa,
+                        cardBodyFa(detailFa, summaryFa),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

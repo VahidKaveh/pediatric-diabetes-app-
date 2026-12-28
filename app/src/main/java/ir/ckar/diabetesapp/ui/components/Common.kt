@@ -2,6 +2,12 @@ package ir.ckar.diabetesapp.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +39,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +67,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ir.ckar.diabetesapp.R
+import ir.ckar.diabetesapp.ui.cardBodyFa
 import ir.ckar.diabetesapp.ui.cardSummaryFa
 import ir.ckar.diabetesapp.ui.isLongCardText
 import ir.ckar.diabetesapp.ui.normalizeDigits
@@ -74,7 +87,17 @@ fun Page(
     content: @Composable () -> Unit,
 ) {
     Column(
-        Modifier.fillMaxSize().then(
+        Modifier.fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.background,
+                    )
+                )
+            )
+            .then(
             if (consumeNavigationBarInsets) Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
             else Modifier
         )
@@ -85,8 +108,8 @@ fun Page(
 
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) { content() }
         if (bottomBar != null) {
             // adjustResize already shrinks the activity window above
@@ -149,8 +172,14 @@ fun InfoCard(
     val summary = remember(textFa, summaryFa) { cardSummaryFa(textFa, summaryFa) }
     val heading = titleFa ?: summary
 
-    Card(modifier = Modifier.fillMaxWidth(), colors = colors) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = colors,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -167,11 +196,17 @@ fun InfoCard(
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painterResource(toneIcon(tone)),
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                )
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(toneIcon(tone)),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
                 Spacer(Modifier.width(10.dp))
                 Text(
                     heading,
@@ -201,16 +236,16 @@ fun InfoCard(
                 Text(
                     summary,
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            AnimatedVisibility(visible = (titleFa != null && !expandable) || expanded) {
+            AnimatedVisibility(visible = (titleFa != null && !expandable) || expanded, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Text(
-                    // When there is no title, the heading already shows
-                    // the summary; the body is the full text.
-                    textFa,
+                    // Full-width readable body; never repeats the
+                    // summary already shown in the heading above.
+                    cardBodyFa(textFa, summary),
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
         }
@@ -231,7 +266,9 @@ fun BigButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 56.dp),
+        shape = RoundedCornerShape(20.dp),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
+        modifier = modifier.heightIn(min = 60.dp),
         colors = if (danger) ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.error,
             contentColor = MaterialTheme.colorScheme.onError,
@@ -259,7 +296,12 @@ fun SecondaryButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 52.dp),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        ),
+        modifier = modifier.heightIn(min = 56.dp),
     ) {
         if (iconRes != null) {
             Icon(painterResource(iconRes), contentDescription = null, Modifier.size(22.dp))
@@ -316,7 +358,8 @@ fun BigNumberField(
         visualTransformation = if (password) {
             PasswordVisualTransformation()
         } else VisualTransformation.None,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
             .then(
                 if (autoFocus) {
                     Modifier.focusRequester(focusRequester)
@@ -333,6 +376,11 @@ fun BigNumberField(
 @Composable
 fun ScreenTitle(titleFa: String, subtitleFa: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            Modifier.size(width = 44.dp, height = 5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.primary)
+        )
         Text(titleFa, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
         if (subtitleFa != null) {
             Text(
@@ -350,6 +398,9 @@ fun TodayAccordion(titleFa: String, linesFa: List<String>, warningFa: String? = 
     var expanded by rememberSaveable(titleFa) { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
@@ -385,13 +436,14 @@ fun TodayAccordion(titleFa: String, linesFa: List<String>, warningFa: String? = 
                     modifier = Modifier.size(26.dp),
                 )
             }
-            AnimatedVisibility(visible = expanded) {
+            AnimatedVisibility(visible = expanded, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (linesFa.isEmpty()) {
                         Text("امروز هنوز چیزی ثبت نشده.",
                             style = MaterialTheme.typography.bodyLarge)
                     } else linesFa.forEach {
-                        Text(it, style = MaterialTheme.typography.bodyLarge)
+                        Text(it, style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.fillMaxWidth())
                     }
                     warningFa?.let {
                         Text(it, style = MaterialTheme.typography.bodyLarge,

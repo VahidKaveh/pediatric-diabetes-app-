@@ -24,10 +24,10 @@ data class AlarmSettings(
     val vibrate: Boolean = true,
     val repeatMinutes: Int = 15,
     val fasting: AlarmSlot = AlarmSlot(true, DoctorDefaults.FASTING_WINDOW_START),
-    val beforeLunch: AlarmSlot = AlarmSlot(true, "12:30"),
+    val beforeLunch: AlarmSlot = AlarmSlot(true, "12:45"),
     val beforeSnack: AlarmSlot = AlarmSlot(true, "16:30"),
-    val beforeDinner: AlarmSlot = AlarmSlot(true, "19:00"),
-    val bedtime: AlarmSlot = AlarmSlot(true, "22:00"),
+    val beforeDinner: AlarmSlot = AlarmSlot(true, "20:00"),
+    val bedtime: AlarmSlot = AlarmSlot(true, "23:30"),
     val night: AlarmSlot = AlarmSlot(true, "03:00"),
     val basalEnabled: Boolean = true,
     val twoHourAfterMealEnabled: Boolean = true,
@@ -282,11 +282,18 @@ fun checkAlarms(
     }
 
     if (alarms.twoHourAfterMealEnabled) {
+        /* Only the latest checkable meal owns a two-hour alarm; an
+           older uncovered meal is superseded by the newer cycle and
+           must not fire a stale wake-up hours later. */
+        val latestCheckableMs = entries.filter {
+            isCheckableMeal(it) && it.occurredAtMs <= nowMs + 5 * 60000
+        }.maxOfOrNull { it.occurredAtMs }
         for (e in entries) {
             if (!isCheckableMeal(e)) continue
+            if (e.occurredAtMs != latestCheckableMs) continue
             val dueMs = e.occurredAtMs + twoHourMinutes * 60000L
             if (dueMs < nowMs - 240 * 60000) continue
-            if (checkedAfter(e.key, dueMs - 30 * 60000, e.occurredAtMs)) {
+            if (checkedAfter(e.key, dueMs - 15 * 60000, e.occurredAtMs)) {
                 continue
             }
             /* Covered by the bedtime reading: no duplicate wake-up
@@ -649,6 +656,17 @@ fun upcomingAlarms(
                 e.occurredAtMs <= nowMs + 5 * 60000L &&
                 tehranDateKey(e.occurredAtMs) == todayKey
         }
+    /* Food eaten shortly before a pre-meal slot opens its own
+       two-hour cycle; the pre-meal alarm must not fire on top of it
+       (evening food 18:54, before-dinner slot 20:00). */
+    fun recentFoodBefore(slotAtMs: Long): Boolean =
+        trusted.any { e ->
+            e.kind == EntryKind.MEAL && !e.isPostMealCorrection &&
+                e.status != "not_injected" &&
+                e.occurredAtMs <= nowMs + 5 * 60000L &&
+                slotAtMs - e.occurredAtMs in
+                0..twoHourMinutes * 60000L
+        }
     val daily = upcomingDailyAlarms(
         effAlarms, effBasalTime, nowMs, nightCheckEnabled,
     ).map { slot ->
@@ -660,15 +678,18 @@ fun upcomingAlarms(
                 )
             "beforeLunch" -> slotToday && (
                 loggedGlucoseLabelToday("قبل ناهار") ||
-                    loggedMealToday(MealKey.LUNCH)
+                    loggedMealToday(MealKey.LUNCH) ||
+                    recentFoodBefore(slot.atMs)
                 )
             "beforeSnack" -> slotToday && (
                 loggedGlucoseLabelToday("قبل میان‌وعده") ||
-                    loggedMealToday(MealKey.SNACK)
+                    loggedMealToday(MealKey.SNACK) ||
+                    recentFoodBefore(slot.atMs)
                 )
             "beforeDinner" -> slotToday && (
                 loggedGlucoseLabelToday("قبل شام") ||
-                    loggedMealToday(MealKey.DINNER)
+                    loggedMealToday(MealKey.DINNER) ||
+                    recentFoodBefore(slot.atMs)
                 )
             "basal" -> slotToday && trusted.any { e ->
                 e.kind == EntryKind.BASAL && e.status == "done" &&
@@ -823,7 +844,18 @@ fun dueAlarms(
                 e.occurredAtMs >= slotAt(t) - 120 * 60000 &&
                 e.occurredAtMs <= nowMs + 5 * 60000
         }
-        if (inWindow && !earlyBedtimeDone &&
+        /* Food shortly before a pre-meal slot opens its two-hour
+           cycle; no pre-meal due on top of it. */
+        val recentFood = id in setOf(
+            "beforeLunch", "beforeSnack", "beforeDinner",
+        ) && entries.any { e ->
+            e.kind == EntryKind.MEAL && !e.isPostMealCorrection &&
+                e.status != "not_injected" &&
+                e.occurredAtMs <= nowMs + 5 * 60000 &&
+                slotAt(t) - e.occurredAtMs in
+                0..twoHourMinutes * 60000L
+        }
+        if (inWindow && !earlyBedtimeDone && !recentFood &&
             !glucoseAfter(t, if (id == "night") 60 else 30)
         ) {
             push(id, title, action, slotAt(t), kind = id)

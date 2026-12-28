@@ -52,6 +52,41 @@ class AlarmReceiver : BroadcastReceiver() {
             attempt = intent.getIntExtra(
                 AlarmScheduler.EXTRA_ATTEMPT, 0),
         )
+        // Pre-fire server check: a check already recorded on the
+        // server or another phone must not alarm here. Sync first,
+        // reconcile alarms from the fresh log, and stay silent if
+        // this occurrence is no longer wanted. Test alarms and
+        // sync failures still fire (never swallow a real check).
+        if (alarm.kind != "test") {
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val controller = ir.ckar.diabetesapp.integration
+                        .AppFactory.controller(
+                            context.applicationContext,
+                            CoroutineScope(Dispatchers.Default),
+                        )
+                    val synced = runCatching { controller.syncBlocking() }
+                        .getOrDefault(false)
+                    if (synced) {
+                        runCatching { controller.refreshAlarmsBlocking() }
+                        val stillWanted = AlarmScheduler.byId(context, id)
+                        if (stillWanted == null) {
+                            AlarmScheduler.dismissNotification(context, id)
+                            return@launch
+                        }
+                    }
+                    fire(context, alarm, id)
+                } finally {
+                    pending.finish()
+                }
+            }
+            return
+        }
+        fire(context, alarm, id)
+    }
+
+    private fun fire(context: Context, alarm: ScheduledAlarm, id: String) {
         val now = System.currentTimeMillis()
         val fired = alarm.copy(attempt = alarm.attempt + 1)
         AlarmNotifications.post(context, fired)

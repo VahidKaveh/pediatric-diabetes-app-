@@ -71,7 +71,20 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                     ),
                 ).syncBlocking()
             }
-            if (ok) Result.success() else Result.retry()
+            if (ok) {
+                runCatching {
+                    val hook = PlatformHooks.refreshAlarms
+                    if (hook != null) hook() else {
+                        ir.ckar.diabetesapp.integration.AppFactory.controller(
+                            applicationContext,
+                            kotlinx.coroutines.CoroutineScope(
+                                kotlinx.coroutines.Dispatchers.Default
+                            ),
+                        ).refreshAlarmsBlocking()
+                    }
+                }
+                Result.success()
+            } else Result.retry()
         }.getOrElse { Result.retry() }
     }
 }

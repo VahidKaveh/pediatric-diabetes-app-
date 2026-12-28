@@ -38,6 +38,13 @@ data class NextStepInput(
     val fastingTime: String = DoctorDefaults.FASTING_WINDOW_START,
     val fastingEnabled: Boolean = true,
     val nightAlarmEnabled: Boolean = true,
+    /* Manager/learned routine meal times (Tehran). Meal-start cards
+       anchor to these, never to a hardcoded wide window: a fixed
+       18:30 dinner window showed «وقت شام است» at 18:55 while the
+       family routine dinner is 20:00 and food was just eaten. */
+    val lunchTime: String = "12:45",
+    val snackTime: String = "16:30",
+    val dinnerTime: String = "20:00",
 )
 
 enum class DueKind { BASAL, NIGHT, TWO_HOUR, BEDTIME }
@@ -50,13 +57,13 @@ data class NextStepDecision(
     val futureTomorrow: Boolean,
 )
 
-/** Tehran windows in which a meal start card may show. */
-private val MEAL_WINDOWS = listOf(
-    Triple(MealKey.BREAKFAST, 9 * 60, 10 * 60 + 30),
-    Triple(MealKey.LUNCH, 12 * 60, 15 * 60),
-    Triple(MealKey.SNACK, 16 * 60, 18 * 60 + 30),
-    Triple(MealKey.DINNER, 18 * 60 + 30, 23 * 60),
-)
+/* A meal-start card may show from 30 min before its routine time
+ * until 2 h after it, and only while no newer food cycle is open:
+ * after any food the next step is that food's two-hour check, not
+ * the next meal (evening food 18:54 must not raise a dinner card
+ * at 18:55 or at the 20:00 routine while its check is pending). */
+private const val MEAL_CARD_EARLY_MINUTES = 30
+private const val MEAL_CARD_LATE_MINUTES = 120
 
 fun decideNextStep(input: NextStepInput): NextStepDecision {
     val nowMs = input.nowMs
@@ -116,6 +123,17 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
                 r.atMs to e.key
             }
         }
+    /* Only the LATEST checkable meal drives the two-hour card.
+       An older meal whose check was never synced/recorded must not
+       resurrect hours later after a newer meal/snack started a new
+       cycle (stale-card defect: lunch card shown after a snack). */
+    val latestCheckableMealMs = entries.filter { e ->
+        e.kind == EntryKind.MEAL && e.trusted &&
+            !e.isPostMealCorrection &&
+            e.status in listOf("injected", "no_insulin", "not_injected") &&
+            (e.status == "injected" || (e.foodUnits ?: 0.0) > 0) &&
+            e.occurredAtMs <= nowMs + 5 * 60000
+    }.maxOfOrNull { it.occurredAtMs }
     val twoHourDue = input.remindTwoHour && entries.any { e ->
         if (e.kind != EntryKind.MEAL || !e.trusted ||
             e.deletedAtMs != null ||
@@ -125,6 +143,7 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         if (e.status != "injected" && !((e.foodUnits ?: 0.0) > 0)) {
             return@any false
         }
+        if (e.occurredAtMs != latestCheckableMealMs) return@any false
         val dueMs = e.occurredAtMs + input.twoHourMinutes * 60000L
         /* Covered by the bedtime reading: never due again tonight. */
         if (twoHourMergedIntoBedtime(
@@ -133,12 +152,15 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
                 input.hypoThreshold, input.hypoRetestEnabled,
             )
         ) return@any false
-        if (nowMs < dueMs - 20 * 60000) return@any false
+        /* Never early: «وقت تست» only at/after the real due time
+           (meal time + twoHourMinutes). An early card trains the
+           family to test at the wrong time. */
+        if (nowMs < dueMs) return@any false
         if (nowMs > dueMs + 240 * 60000) return@any false
         /* A future-stamped reading cannot cover the check. */
         readings.none { (ms, key) ->
             key != e.key &&
-                ms >= dueMs - 30 * 60000 && ms <= nowMs + 5 * 60000
+                ms >= dueMs - 15 * 60000 && ms <= nowMs + 5 * 60000
         }
     }
 
@@ -179,9 +201,29 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
        logged manually and drives its own two-hour check). */
     val sleptTonight = bedtimeAnchor != null &&
         nowMs - bedtimeAnchor.occurredAtMs in 0..6 * 3600000
-    if (input.remindBeforeMeal && !sleptTonight) {
-        for ((meal, from, until) in MEAL_WINDOWS) {
-            if (nowMin < from || nowMin >= until) continue
+    /* Open food cycle: latest checkable meal whose two-hour check
+       is still pending (not yet due, or due but uncovered — the due
+       case already returned above). While it is open the next step
+       is that check, never the next meal card. */
+    val openFoodCycle = latestCheckableMealMs != null &&
+        nowMs < latestCheckableMealMs + input.twoHourMinutes * 60000L &&
+        readings.none { (ms, key) ->
+            ms >= latestCheckableMealMs +
+                input.twoHourMinutes * 60000L - 15 * 60000 &&
+                ms <= nowMs + 5 * 60000
+        }
+    if (input.remindBeforeMeal && !sleptTonight && !openFoodCycle) {
+        val routine = listOf(
+            MealKey.BREAKFAST to
+                (timeToMinutes(input.fastingTime) ?: 9 * 60),
+            MealKey.LUNCH to (timeToMinutes(input.lunchTime) ?: 12 * 60 + 45),
+            MealKey.SNACK to (timeToMinutes(input.snackTime) ?: 16 * 60 + 30),
+            MealKey.DINNER to (timeToMinutes(input.dinnerTime) ?: 20 * 60),
+        )
+        for ((meal, atMin) in routine) {
+            if (nowMin < atMin - MEAL_CARD_EARLY_MINUTES ||
+                nowMin >= atMin + MEAL_CARD_LATE_MINUTES
+            ) continue
             val logged = entries.any {
                 it.kind == EntryKind.MEAL && it.trusted &&
                     !it.isPostMealCorrection &&

@@ -151,7 +151,7 @@ object DoctorDefaults {
     const val KETONE_THRESHOLD = 250.0
     const val KETONE_PERSISTENCE_MINUTES = 120
     const val DUPLICATE_HOURS = 3.0
-    const val BEDTIME_TIME = "22:00"
+    const val BEDTIME_TIME = "23:30"
     const val TWO_HOUR_MINUTES = 120
     const val NIGHT_CHECK_TIME = "03:00"
     /* Family wake/fasting window: fasting check

@@ -616,9 +616,16 @@ class AppController(
             hypoThreshold = settings.dose.hypoThreshold,
             hypoRetestEnabled = settings.alarms.hypoRetestEnabled,
             ketoneThreshold = settings.dose.ketoneThreshold,
-            fastingTime = settings.alarms.fasting.time,
+            fastingTime = learnedTimes["fasting"]
+                ?: settings.alarms.fasting.time,
             fastingEnabled = settings.alarms.fasting.enabled,
             nightAlarmEnabled = settings.alarms.night.enabled,
+            lunchTime = learnedTimes["beforeLunch"]
+                ?: settings.alarms.beforeLunch.time,
+            snackTime = learnedTimes["beforeSnack"]
+                ?: settings.alarms.beforeSnack.time,
+            dinnerTime = learnedTimes["beforeDinner"]
+                ?: settings.alarms.beforeDinner.time,
         ))
         val nextUi: NextStepUi = when {
             decision.due.isNotEmpty() -> {

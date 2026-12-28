@@ -25,7 +25,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -45,6 +55,7 @@ import ir.ckar.diabetesapp.ui.components.BigButton
 import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.SecondaryButton
 import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.theme.LocalReduceMotion
 import ir.ckar.diabetesapp.ui.screens.AlarmTimesScreen
 import ir.ckar.diabetesapp.ui.screens.AlarmsPermissionsScreen
 import ir.ckar.diabetesapp.ui.screens.AnalysisScreen
@@ -240,7 +251,7 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
         state.migrationWarningFa != null && state.destination == Destination.HOME
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState) { data -> androidx.compose.material3.Snackbar(snackbarData = data, shape = RoundedCornerShape(18.dp)) } },
         containerColor = MaterialTheme.colorScheme.background,
         // Bottom padding comes only from bottomBar; status-bar top
         // padding is kept. Default systemBars insets left a blank
@@ -294,7 +305,7 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
                     }
                 }
                 if (showTabs && !imeVisible) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = NavigationBarDefaults.Elevation) {
                         TabItem("خانه", R.drawable.ic_home, state.destination == Destination.HOME) {
                             callbacks.navigate(Destination.HOME)
                         }
@@ -326,7 +337,26 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                DestinationContent(state, callbacks)
+                val reduceMotion = LocalReduceMotion.current
+                AnimatedContent(
+                    targetState = state.destination,
+                    transitionSpec = {
+                        if (reduceMotion) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 12 })
+                                .togetherWith(
+                                    fadeOut(tween(160)) +
+                                        slideOutHorizontally(tween(160)) { -it / 12 }
+                                )
+                        }
+                    },
+                    label = "destination",
+                ) { destination ->
+                    // Render the target destination; state is read live
+                    // so in-screen updates stay instant.
+                    DestinationContent(state.copy(destination = destination), callbacks)
+                }
             }
         }
     }
@@ -497,6 +527,13 @@ private fun androidx.compose.foundation.layout.RowScope.TabItem(
             )
         },
         label = { Text(labelFa, style = MaterialTheme.typography.labelLarge) },
-        modifier = Modifier.heightIn(min = 64.dp),
+        colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        modifier = Modifier.heightIn(min = 68.dp),
     )
 }
