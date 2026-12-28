@@ -77,10 +77,10 @@ fun todaySummary(entries: List<LogEntry>, nowMs: Long): TodaySummary {
         val orderedCorrection = cur.isPostMealCorrection &&
             !prev.isPostMealCorrection && gap in 90..150
         if (gap in 0 until 120 && !orderedCorrection) {
-            warning = "هشدار: دو نوورپید با فاصله ${faNum(gap.toDouble())} دقیقه زده شده " +
+            warning = "دو نوورپید با فاصله ${faNum(gap.toDouble())} دقیقه زده شده " +
                 "(ساعت ${tehranTimeFa(prev.occurredAtMs)} و " +
                 "${tehranTimeFa(cur.occurredAtMs)}). انسولین قبلی هنوز اثر دارد؛ " +
-                "بدون دستور روشن دوباره نزن."
+                "برای تزریق بعدی اول با برنامه حساب کن."
             break
         }
     }

@@ -65,6 +65,29 @@ data class NextStepDecision(
 private const val MEAL_CARD_EARLY_MINUTES = 30
 private const val MEAL_CARD_LATE_MINUTES = 120
 
+/** Future-step wording for the home card and widget.
+ *  Alarm titles are written for the due moment («وقت تست … است»);
+ *  shown hours early with a future clock time they contradict
+ *  themselves and confuse the family. Before the due time the card
+ *  names the step plainly («قند دو ساعت بعد میان‌وعده، ساعت ۲۰:۵۴»);
+ *  the due-now card says «الان قند را بگیر». */
+fun futureStepTitleFa(alarmTitleFa: String): String {
+    fun one(part: String): String {
+        var t = part.trim().removeSuffix(".").substringBefore("؛")
+        t = t.replace("روز بیماری: وقت ", "روز بیماری: ")
+        t = t.removePrefix("وقت تست قند ")
+        t = t.removePrefix("وقت ")
+        t = t.removeSuffix(" است (طبق برنامه پزشک)")
+        t = t.removeSuffix(" است")
+        t = t.substringBefore(" و خطر کتون")
+        if (t.startsWith("بازه قند ناشتا")) return "قند ناشتا"
+        if (t == "قبل خواب قند را بگیر") return "قند قبل خواب"
+        return if (t.startsWith("قبل ") || t.startsWith("دو ساعت بعد") ||
+            t == "شب") "قند $t" else t
+    }
+    return alarmTitleFa.split(" + ").joinToString(" + ") { one(it) }
+}
+
 fun decideNextStep(input: NextStepInput): NextStepDecision {
     val nowMs = input.nowMs
     /* A deleted row is gone: it must not clear basal/bedtime/night,

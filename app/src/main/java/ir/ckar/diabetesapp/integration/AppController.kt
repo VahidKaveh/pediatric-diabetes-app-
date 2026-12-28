@@ -61,6 +61,7 @@ import ir.ckar.diabetesapp.domain.calculateDose
 import ir.ckar.diabetesapp.domain.computeLearning
 import ir.ckar.diabetesapp.domain.decideKetone
 import ir.ckar.diabetesapp.domain.decideNextStep
+import ir.ckar.diabetesapp.domain.futureStepTitleFa
 import ir.ckar.diabetesapp.domain.decidePostMealCorrection
 import ir.ckar.diabetesapp.domain.decideStandaloneCorrection
 import ir.ckar.diabetesapp.domain.todaySummary
@@ -640,19 +641,19 @@ class AppController(
                     )
                     "BEDTIME" -> NextStepUi.DueNow(
                         titleFa = "قند قبل خواب",
-                        detailFa = "قبل خواب قند را بگیر و ثبت کن.",
+                        detailFa = "الان قند قبل خواب را بگیر و ثبت کن.",
                         actionLabelFa = "ثبت قند",
                         target = Destination.GLUCOSE,
                     )
                     "NIGHT" -> NextStepUi.DueNow(
                         titleFa = "تست قند شب",
-                        detailFa = "طبق برنامه پزشک قند شب را بگیر.",
+                        detailFa = "الان قند شب را بگیر و ثبت کن.",
                         actionLabelFa = "ثبت قند",
                         target = Destination.GLUCOSE,
                     )
                     else -> NextStepUi.DueNow(
                         titleFa = "قند دو ساعت بعد غذا",
-                        detailFa = "وقت تست دو ساعت بعد غذاست؛ قند را بگیر و ثبت کن.",
+                        detailFa = "الان قند را بگیر و ثبت کن.",
                         actionLabelFa = "ثبت قند",
                         target = Destination.GLUCOSE,
                     )
@@ -672,7 +673,7 @@ class AppController(
                 },
             )
             decision.futureAtMs != null -> NextStepUi.Future(
-                decision.futureTitleFa ?: "یادآوری بعدی",
+                futureStepTitleFa(decision.futureTitleFa ?: "یادآوری بعدی"),
                 tehranTimeFa(decision.futureAtMs),
                 decision.futureTomorrow,
             )

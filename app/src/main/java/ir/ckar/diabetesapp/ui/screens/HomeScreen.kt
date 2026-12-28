@@ -180,7 +180,7 @@ fun HomeScreen(
             }
         }
         state.injectionWarningFa?.let {
-            InfoCard(it, Tone.DANGER, titleFa = "فاصله تزریق",
+            InfoCard(it, Tone.WARN, titleFa = "فاصله تزریق",
                 alwaysExpanded = true)
         }
         state.titrationFa?.let {
@@ -360,7 +360,7 @@ private fun NextStepCard(step: NextStepUi) {
             )
         }
         is NextStepUi.Future -> InfoCard(
-            "${step.titleFa} — ساعت ${step.timeFa}${if (step.tomorrow) " فردا" else ""}. فعلاً کاری لازم نیست.",
+            "${step.titleFa}، ساعت ${step.timeFa}${if (step.tomorrow) " فردا" else ""}.",
             Tone.GOOD, titleFa = "قدم بعدی",
         )
         NextStepUi.AllDone -> InfoCard(
