@@ -205,7 +205,7 @@ fun AlarmTimesScreen(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    "ساعت یادآوری‌ها آرام و تدریجی به عادت واقعی خانواده نزدیک می‌شود. حداکثر تغییر ۱۵ دقیقه در روز و ۶۰ دقیقه از ساعت مدیر است. چک‌های پزشکی مثل ۲ ساعت بعد غذا، افت، کتون و چک شب همیشه سر جایشان می‌مانند.",
+                    "ساعت یادآوری‌ها کم‌کم به عادت خانواده نزدیک می‌شود. انسولین پایه و چک شب قفل همیشگی‌اند و هیچ‌وقت جابه‌جا نمی‌شوند.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -226,7 +226,12 @@ fun AlarmTimesScreen(
 
         if (state.routineSlots.isNotEmpty()) {
             state.routineSlots.forEach { slot ->
-                val isPinned = slot.eventWire in form.pinnedRoutineEvents
+                /* test26/K01: basal + night check are always locked;
+                   the toggle is shown locked and cannot be opened. */
+                val alwaysLocked = slot.eventWire in
+                    ir.ckar.diabetesapp.domain.ALWAYS_LOCKED_ROUTINE_EVENTS
+                val isPinned = alwaysLocked ||
+                    slot.eventWire in form.pinnedRoutineEvents
                 Card(
                     modifier = Modifier.fillMaxWidth().testTag("routine_slot_${slot.eventWire}"),
                     colors = CardDefaults.cardColors(
@@ -238,9 +243,14 @@ fun AlarmTimesScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         ToggleRow(
-                            labelFa = "${slot.labelFa} — قفل دستی",
+                            labelFa = if (alwaysLocked) {
+                                "${slot.labelFa} — قفل همیشگی (دستور پزشک)"
+                            } else {
+                                "${slot.labelFa} — قفل دستی"
+                            },
                             checked = isPinned,
                             testTag = "routine_pin_${slot.eventWire}",
+                            enabled = !alwaysLocked,
                         ) { pin ->
                             val nextPins = if (pin) {
                                 form.pinnedRoutineEvents + slot.eventWire
@@ -366,6 +376,7 @@ private fun ToggleRow(
     labelFa: String,
     checked: Boolean,
     testTag: String? = null,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -384,6 +395,7 @@ private fun ToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             modifier = switchMod,
         )
     }

@@ -153,6 +153,36 @@ object AlarmScheduler {
         manager.cancel(id.hashCode())
     }
 
+    /**
+     * test26: sweep the shade itself, not only the registry. An
+     * orphan notification (registry entry already gone, occurrence
+     * completed on another phone, advice from hours ago) is
+     * cancelled here; called on every scheduleAlarms, which runs
+     * after every glucose entry and every sync.
+     */
+    fun dismissStaleNotifications(
+        context: Context, wantedIds: Set<String>,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        val manager = context.getSystemService(
+            NotificationManager::class.java) ?: return
+        val active = runCatching { manager.activeNotifications }
+            .getOrNull() ?: return
+        val staleTags = staleAlarmNotificationTags(
+            active.filter { it.id == NOTIFICATION_ID }.map { it.tag },
+            wantedIds,
+        ).toSet()
+        for (n in active) {
+            when {
+                n.id == NOTIFICATION_ID && n.tag in staleTags ->
+                    manager.cancel(n.tag, n.id)
+                n.id == 1002 &&
+                    isStaleAdviceNotification(n.postTime, nowMs) ->
+                    manager.cancel(n.tag, n.id)
+            }
+        }
+    }
+
     fun cancelKind(context: Context, kind: String) {
         load(context).filter { it.kind == kind }
             .forEach { cancel(context, it.id) }

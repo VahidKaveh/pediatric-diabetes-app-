@@ -7,6 +7,7 @@ import androidx.core.app.RemoteInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Fires one alarm occurrence and arms its next پیگیری.
@@ -52,12 +53,20 @@ class AlarmReceiver : BroadcastReceiver() {
             attempt = intent.getIntExtra(
                 AlarmScheduler.EXTRA_ATTEMPT, 0),
         )
-        // Pre-fire server check: a check already recorded on the
-        // server or another phone must not alarm here. Sync first,
-        // reconcile alarms from the fresh log, and stay silent if
-        // this occurrence is no longer wanted. Test alarms and
-        // sync failures still fire (never swallow a real check).
-        if (alarm.kind != "test") {
+        /* test26/C11: safety alarms (hypo recheck, ketone recheck,
+           insulin confirmation) and the test alarm fire IMMEDIATELY.
+           They never wait behind a network sync — sync timeouts
+           (15 s + 15 s) exceed the BroadcastReceiver budget and a
+           delayed hypo retest is a safety defect. fire() enqueues
+           sync+refresh afterwards, which dismisses the alert if
+           another phone already completed the check.
+           Non-urgent reminders may pre-check the server so a check
+           recorded elsewhere does not alarm here, but only with a
+           short timeout; on timeout/failure they still fire. */
+        val safety = isSafetyAlarm(
+            alarm.kind, alarm.urgent, alarm.actionKinds,
+        )
+        if (alarm.kind != "test" && !safety) {
             val pending = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -66,8 +75,12 @@ class AlarmReceiver : BroadcastReceiver() {
                             context.applicationContext,
                             CoroutineScope(Dispatchers.Default),
                         )
-                    val synced = runCatching { controller.syncBlocking() }
-                        .getOrDefault(false)
+                    val synced = withTimeoutOrNull(
+                        NON_URGENT_PRE_FIRE_SYNC_TIMEOUT_MS,
+                    ) {
+                        runCatching { controller.syncBlocking() }
+                            .getOrDefault(false)
+                    } ?: false
                     if (synced) {
                         runCatching { controller.refreshAlarmsBlocking() }
                         val stillWanted = AlarmScheduler.byId(context, id)

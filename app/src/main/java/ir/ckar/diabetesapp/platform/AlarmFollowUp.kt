@@ -156,3 +156,46 @@ fun reconcileAlarms(
     }
     return AlarmReconcilePlan(cancel, schedule)
 }
+
+/**
+ * test26/C11: safety alarms fire IMMEDIATELY, never behind a network
+ * sync. Hypo recheck, ketone recheck and insulin confirmation are
+ * time-critical; a slow/offline sync (15 s + 15 s timeouts, beyond
+ * the ~10 s BroadcastReceiver budget) must not delay or swallow
+ * them. Sync/reconcile runs after firing and dismisses the alert
+ * if another phone already completed the check.
+ */
+val SAFETY_ALARM_KINDS = setOf("hypoRetest", "ketoneRecheck", "confirmInsulin")
+
+fun isSafetyAlarm(
+    kind: String,
+    urgent: Boolean = false,
+    actionKinds: List<String> = emptyList(),
+): Boolean =
+    kind in SAFETY_ALARM_KINDS ||
+        actionKinds.any { it in SAFETY_ALARM_KINDS } ||
+        (urgent && kind != "test")
+
+/** Non-urgent reminders may pre-check the server, briefly. */
+const val NON_URGENT_PRE_FIRE_SYNC_TIMEOUT_MS = 3_000L
+
+/**
+ * test26 stale-notification sweep: active alarm notifications whose
+ * occurrence is no longer wanted (completed on this or another
+ * phone, superseded, window expired) must be cancelled on every
+ * refresh — i.e. after every glucose entry and every sync. The
+ * manual test alarm is never swept. Witnessed defect: 14:35 and
+ * 17:39 notifications still visible at 19:41.
+ */
+fun staleAlarmNotificationTags(
+    activeTags: List<String?>,
+    wantedIds: Set<String>,
+): List<String> = activeTags.filterNotNull().filter { tag ->
+    tag != "test-alarm" && tag !in wantedIds
+}
+
+/** One-shot advice notifications older than this are stale. */
+const val ADVICE_NOTIFICATION_MAX_AGE_MS = 90 * 60_000L
+
+fun isStaleAdviceNotification(postTimeMs: Long, nowMs: Long): Boolean =
+    nowMs - postTimeMs > ADVICE_NOTIFICATION_MAX_AGE_MS

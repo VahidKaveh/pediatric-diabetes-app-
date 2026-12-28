@@ -355,6 +355,7 @@ fun faDigits(text: String): String {
 
 fun faNumber(value: Double, decimals: Int = 0): String =
     faDigits(String.format(java.util.Locale.US, "%.${decimals}f", value))
+        .replace('.', '٫')
 
 /** Accept Persian/Arabic digits typed on any keyboard; return ASCII digits. */
 fun normalizeDigits(text: String): String = buildString(text.length) {

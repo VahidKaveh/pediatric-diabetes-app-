@@ -69,8 +69,23 @@ enum class RoutineSource(val labelFa: String) {
     LEARNED_WEEKDAY_FALLBACK("یادگرفته‌شده (پشتیبان روز عادی)"),
 }
 
-/** Default locked events: basal insulin time is doctor-ordered and never auto-shifted. */
-val DEFAULT_PINNED_ROUTINE_EVENTS: Set<String> = setOf(RoutineEvent.BASAL.wire)
+/**
+ * test26/K01: basal insulin and the doctor-ordered night check are
+ * ALWAYS locked. Routine learning must never move them — not via a
+ * stored unpinned set, not via the manager UI toggle, not via a
+ * stale learned-times map. Only the manager editing the alarm time
+ * itself changes them.
+ */
+val ALWAYS_LOCKED_ROUTINE_EVENTS: Set<String> = setOf(
+    RoutineEvent.BASAL.wire, RoutineEvent.NIGHT.wire,
+)
+
+/** Default locked events: the always-locked doctor-ordered times. */
+val DEFAULT_PINNED_ROUTINE_EVENTS: Set<String> = ALWAYS_LOCKED_ROUTINE_EVENTS
+
+/** Pinned set with the always-locked events forced in. */
+fun withAlwaysLockedRoutineEvents(pinned: Set<String>): Set<String> =
+    pinned + ALWAYS_LOCKED_ROUTINE_EVENTS
 
 data class RoutineSettings(
     /** ON by default with safe fallback to Manager time until enough logs exist. */
@@ -429,7 +444,8 @@ fun computeRoutineSchedule(
             RoutineDayType.WEEKEND, weekendSamples, RoutineConstants.MIN_SAMPLES_WEEKEND,
         )
 
-        val pinned = ev.wire in routineSettings.pinnedEvents
+        val pinned = ev.wire in ALWAYS_LOCKED_ROUTINE_EVENTS ||
+            ev.wire in routineSettings.pinnedEvents
         val chosenEst: RoutineBucketEstimate?
         val source: RoutineSource
         when {
@@ -539,6 +555,9 @@ fun computeRoutineSchedule(
     }
 
     val updatedSettings = routineSettings.copy(
+        pinnedEvents = withAlwaysLockedRoutineEvents(
+            routineSettings.pinnedEvents,
+        ),
         lastAppliedMinutes = nextAppliedMap,
         lastAppliedDayKey = todayDayKey,
     )

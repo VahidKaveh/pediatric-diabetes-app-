@@ -569,16 +569,16 @@ fun applyLearnedRoutineTimes(
     learnedTimes: Map<String, String>,
 ): Pair<AlarmSettings, String> {
     if (learnedTimes.isEmpty()) return alarms to basalTime
+    /* test26/K01 defense in depth: even a stale or hand-built learned
+       map must never move the doctor-ordered night check or basal. */
     val patchedAlarms = alarms.copy(
         fasting = learnedTimes["fasting"]?.let { alarms.fasting.copy(time = it) } ?: alarms.fasting,
         beforeLunch = learnedTimes["beforeLunch"]?.let { alarms.beforeLunch.copy(time = it) } ?: alarms.beforeLunch,
         beforeSnack = learnedTimes["beforeSnack"]?.let { alarms.beforeSnack.copy(time = it) } ?: alarms.beforeSnack,
         beforeDinner = learnedTimes["beforeDinner"]?.let { alarms.beforeDinner.copy(time = it) } ?: alarms.beforeDinner,
         bedtime = learnedTimes["bedtime"]?.let { alarms.bedtime.copy(time = it) } ?: alarms.bedtime,
-        night = learnedTimes["night"]?.let { alarms.night.copy(time = it) } ?: alarms.night,
     )
-    val patchedBasal = learnedTimes["basal"] ?: basalTime
-    return patchedAlarms to patchedBasal
+    return patchedAlarms to basalTime
 }
 
 /** Nearby glucose-check alarms merge into ONE at the earliest time.

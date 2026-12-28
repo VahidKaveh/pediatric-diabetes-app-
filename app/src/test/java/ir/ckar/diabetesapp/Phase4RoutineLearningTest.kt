@@ -459,7 +459,9 @@ class Phase4RoutineLearningTest {
         assertEquals("2026-12-30", decoded.routineLearning.lastAppliedDayKey)
     }
 
-    @Test fun learnedBasalTimeShiftsUpcomingBasalAlarmOnly() {
+    @Test fun learnedBasalAndNightTimesNeverShiftDoctorAlarms() {
+        // test26/K01: basal and the night check are always locked,
+        // even against a stale/hand-built learned-times map.
         val nowMs = atTehran(wednesday, 9, 0)
         val alarms = upcomingAlarms(
             nowMs = nowMs,
@@ -467,9 +469,13 @@ class Phase4RoutineLearningTest {
             basalTime = "11:00",
             twoHourMinutes = 120,
             entries = emptyList(),
-            learnedTimes = mapOf("basal" to "11:15"),
+            learnedTimes = mapOf("basal" to "11:15", "night" to "04:00"),
         )
         val basal = alarms.first { "basal" in it.id.split("+") }
-        assertEquals(11 * 60 + 15, tehranMinutesOfDay(basal.atMs))
+        assertEquals(11 * 60, tehranMinutesOfDay(basal.atMs))
+        val night = alarms.firstOrNull { "night" in it.id.split("+") }
+        if (night != null) {
+            assertEquals(3 * 60, tehranMinutesOfDay(night.atMs))
+        }
     }
 }

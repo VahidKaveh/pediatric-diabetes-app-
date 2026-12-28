@@ -31,17 +31,13 @@ android {
         applicationId = "ir.ckar.diabetesapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 55
-        versionName = "2.0.0-native-test25"
+        versionCode = 56
+        versionName = "2.0.0-native-test26"
     }
 
     signingConfigs {
-        create("debugConfig") {
-            storeFile = file("${rootDir}/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
+        // No custom debug keystore: it is not in the repo and a
+        // clean clone must build debug with the default debug key.
         if (localProp("storeFile") != null) {
             create("familyRelease") {
                 storeFile = file(localProp("storeFile")!!)
@@ -52,9 +48,6 @@ android {
         }
     }
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("debugConfig")
-        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("familyRelease")

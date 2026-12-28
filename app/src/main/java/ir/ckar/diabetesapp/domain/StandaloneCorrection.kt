@@ -59,6 +59,18 @@ fun decideStandaloneCorrection(
             "قند ${faNum(glucose)} در چک خواب/شب بالاست؛ اصلاحی خودکار جدا داده نمی‌شود. طبق برنامه چک شب و هشدار کتون عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
         )
     }
+    /* test26/C05: the label alone must never decide at night. An
+       unlabelled high reading between 00:00 and 04:59 Tehran time
+       (outside the ±90-minute night-label window, e.g. 00:30 or
+       04:45) used to reach an automatic INJECT. Night corrections
+       are a doctor/family decision, never an automatic dose. */
+    if (tehranMinutesOfDay(nowMs) in 0 until 5 * 60) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            "قند ${faNum(glucose)} نیمه‌شب بالاست؛ اصلاحی خودکار نزن. طبق برنامه چک شب عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
+            short = "قند نیمه‌شب بالاست؛ اصلاحی خودکار نزن.",
+        )
+    }
     if (!coefficient.isFinite() || coefficient <= 0 ||
         dose.correctionDivisor <= 0 || dose.roundingStep <= 0
     ) return base(

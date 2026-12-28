@@ -11,7 +11,8 @@ import kotlin.math.abs
  * Inputs considered:
  *  - previous meal (carb load / time)
  *  - latest glucose / 2-hour post-meal glucose
- *  - estimated active rapid insulin (IOB, linear decay)
+ *  - estimated active rapid insulin (same quadratic model as the
+ *    dose engine, so the card never disagrees with the dose math)
  *  - current Tehran wall time relative to bedtime
  */
 
@@ -24,8 +25,10 @@ data class MealGuidance(
 )
 
 /**
- * Estimate remaining active rapid insulin (IOB) using linear decay over
- * [durationHours]. Informational only — never alters DoseEngine.
+ * Estimate remaining active rapid insulin using the SAME quadratic
+ * decay as SnackRule/DoseEngine: units x (1 - elapsed/duration)^2.
+ * Informational only — never alters DoseEngine. (test26/K04: the old
+ * linear model overstated active insulin vs the dose engine.)
  */
 fun activeRapidInsulinUnits(
     entries: List<LogEntry>,
@@ -41,7 +44,8 @@ fun activeRapidInsulinUnits(
         if (units <= 0.0 || units > 50.0) continue
         val elapsedMs = atMs - e.occurredAtMs
         if (elapsedMs < 0L || elapsedMs >= durMs) continue
-        val remaining = units * (1.0 - elapsedMs / durMs)
+        val tau = elapsedMs / durMs
+        val remaining = units * (1.0 - tau) * (1.0 - tau)
         if (remaining > 0.0) total += remaining
     }
     return total
@@ -72,7 +76,15 @@ fun computeMealGuidance(
                 nowMs - it.occurredAtMs in 0..recentWindowMs
         }
         .maxByOrNull { it.occurredAtMs }
-    val lastGlucose = latestGlucoseEntry?.glucose
+    /* test26: a reading older than 90 minutes must not be presented
+       as the current state («قند هنوز بالاست» hours later). */
+    val freshGlucoseEntry = latestGlucoseEntry?.takeIf {
+        nowMs - it.occurredAtMs in 0..90 * 60_000L
+    }
+    val lastGlucose = freshGlucoseEntry?.glucose
+    val lastGlucoseTimeFa = freshGlucoseEntry?.let {
+        tehranTimeFa(it.occurredAtMs)
+    }
 
     val recentHypo = trusted.any {
         it.kind == EntryKind.HYPO && nowMs - it.occurredAtMs in 0..90 * 60_000L
@@ -95,9 +107,9 @@ fun computeMealGuidance(
     // 1. Safety first: low / near-low glucose or recent hypo.
     if (recentHypo || (lastGlucose != null && lastGlucose <= lowSafetyBound)) {
         return MealGuidance(
-            titleFa = "پیشنهاد ایمنی قند پایین",
-            messageFa = "قند پایین یا نزدیک افت است. خوراکی شیرین زودجذب کنار دستت باشد.",
-            suggestionFa = "پیشنهاد امن: آب‌میوه، قند یا خرما طبق دستور پزشک.",
+            titleFa = "قند پایین است",
+            messageFa = "یک خوراکی شیرین کنار دستت باشد.",
+            suggestionFa = "مثل آب‌میوه یا خرما، طبق دستور پزشک.",
             isLowSafety = true,
             activeInsulinUnits = iob,
         )
@@ -106,9 +118,9 @@ fun computeMealGuidance(
     // 2. High active insulin while glucose is not elevated.
     if (iob >= 1.0 && (lastGlucose == null || lastGlucose < 130.0)) {
         return MealGuidance(
-            titleFa = "انسولین فعال بالاست",
-            messageFa = "هنوز انسولین قبلی در بدن کار می‌کند و ممکن است قند پایین بیاید.",
-            suggestionFa = "خوراکی متعادل بده و اگر نشانه افت دیدی قند را دوباره چک کن.",
+            titleFa = "انسولین قبلی هنوز اثر دارد",
+            messageFa = "قند ممکن است پایین بیاید.",
+            suggestionFa = "اگر نشانه افت دیدی، قند را دوباره بگیر.",
             isLowSafety = true,
             activeInsulinUnits = iob,
         )
@@ -121,7 +133,7 @@ fun computeMealGuidance(
                 !it.isContextOnly &&
                 it.glucose != null &&
                 it.label.contains("دو ساعت") &&
-                nowMs - it.occurredAtMs in 0..recentWindowMs
+                nowMs - it.occurredAtMs in 0..90 * 60_000L
         }
         .maxByOrNull { it.occurredAtMs }
         ?.glucose
@@ -131,9 +143,11 @@ fun computeMealGuidance(
 
     if ((lastGlucose != null && lastGlucose > settings.threshold) || lastTwoHourHigh) {
         return MealGuidance(
-            titleFa = "پیشنهاد برای این ${meal.fa}",
-            messageFa = "قند هنوز بالاست. خوراکی شیرین قند را بالاتر نگه می‌دارد.",
-            suggestionFa = "گزینه کم‌کربوهیدرات: خیار، پنیر، تخم‌مرغ، ماست ساده یا مغزها.",
+            titleFa = "قند بالاست",
+            messageFa = if (lastGlucose != null && lastGlucoseTimeFa != null) {
+                "آخرین قند ${faNum(lastGlucose)} ساعت $lastGlucoseTimeFa بود."
+            } else "قند دو ساعت بعد غذا بالا بوده.",
+            suggestionFa = "خوراکی شیرین قند را بالاتر نگه می‌دارد.",
             isLowSafety = false,
             activeInsulinUnits = iob,
         )
@@ -141,9 +155,9 @@ fun computeMealGuidance(
 
     if (prevHighCarb && lastGlucose != null && lastGlucose > 130.0) {
         return MealGuidance(
-            titleFa = "پیشنهاد سبک‌تر",
-            messageFa = "وعده قبلی پرکربوهیدرات بود. خوراکی سبک‌تر قند را آرام‌تر نگه می‌دارد.",
-            suggestionFa = "گزینه کم‌کربوهیدرات: خیار، پنیر، تخم‌مرغ یا ماست ساده.",
+            titleFa = "خوراکی سبک‌تر",
+            messageFa = "وعده قبلی زیاد بود.",
+            suggestionFa = "یک خوراکی سبک انتخاب کن.",
             isLowSafety = false,
             activeInsulinUnits = iob,
         )
@@ -155,9 +169,9 @@ fun computeMealGuidance(
     val diffToBed = circularDiffMinutes(nowMin, bedMin)
     if (diffToBed in -60..60 && meal == MealKey.SNACK && abs(diffToBed) <= 60) {
         return MealGuidance(
-            titleFa = "نزدیک ساعت خواب",
-            messageFa = "نزدیک خواب، خوراکی سبک‌تر قند شب را آرام‌تر نگه می‌دارد.",
-            suggestionFa = "گزینه سبک: پنیر، تخم‌مرغ یا ماست ساده.",
+            titleFa = "نزدیک خواب است",
+            messageFa = "خوراکی سبک‌تر برای شب بهتر است.",
+            suggestionFa = "یک خوراکی سبک انتخاب کن.",
             isLowSafety = false,
             activeInsulinUnits = iob,
         )

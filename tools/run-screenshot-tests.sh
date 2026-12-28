@@ -112,6 +112,9 @@ cd app
   ir.ckar.diabetesapp.ui.AccordionUiTest \
   ir.ckar.diabetesapp.ui.BottomBarInsetsTest \
   ir.ckar.diabetesapp.ui.FoodPickerUiTest \
+  ir.ckar.diabetesapp.Phase2UxTest \
+  ir.ckar.diabetesapp.Phase3Test \
+  ir.ckar.diabetesapp.Phase8MultiDeviceSyncTest \
   ir.ckar.diabetesapp.ScreenshotTest
 echo "screenshots: app/build/screenshots"
 ls build/screenshots

@@ -201,14 +201,23 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         ),
         routineLearning = RoutineSettings(
             enabled = routineM?.bool("enabled") ?: true,
-            pinnedEvents = if (routineM != null && routineM.containsKey("pinnedEvents")) {
-                routineM.list("pinnedEvents")
-                    ?.mapNotNull { it as? String }
-                    ?.toSet()
-                    ?: ir.ckar.diabetesapp.domain.DEFAULT_PINNED_ROUTINE_EVENTS
-            } else {
-                ir.ckar.diabetesapp.domain.DEFAULT_PINNED_ROUTINE_EVENTS
-            },
+            /* test26/K01: an old stored unpinned set can never
+               unlock basal/night. */
+            pinnedEvents = ir.ckar.diabetesapp.domain
+                .withAlwaysLockedRoutineEvents(
+                    if (routineM != null &&
+                        routineM.containsKey("pinnedEvents")
+                    ) {
+                        routineM.list("pinnedEvents")
+                            ?.mapNotNull { it as? String }
+                            ?.toSet()
+                            ?: ir.ckar.diabetesapp.domain
+                                .DEFAULT_PINNED_ROUTINE_EVENTS
+                    } else {
+                        ir.ckar.diabetesapp.domain
+                            .DEFAULT_PINNED_ROUTINE_EVENTS
+                    },
+                ),
             lastAppliedMinutes = routineM?.obj("lastAppliedMinutes")
                 ?.mapNotNull { (k, v) ->
                     val n = (v as? Number)?.toInt() ?: return@mapNotNull null
@@ -358,7 +367,12 @@ fun settingsToMap(
     }
     out["routineLearning"] = LinkedHashMap(previous?.obj("routineLearning") ?: emptyMap()).apply {
         put("enabled", s.routineLearning.enabled)
-        put("pinnedEvents", s.routineLearning.pinnedEvents.sorted())
+        put(
+            "pinnedEvents",
+            ir.ckar.diabetesapp.domain.withAlwaysLockedRoutineEvents(
+                s.routineLearning.pinnedEvents,
+            ).sorted(),
+        )
         put("lastAppliedMinutes", s.routineLearning.lastAppliedMinutes)
         put("lastAppliedDayKey", s.routineLearning.lastAppliedDayKey)
     }

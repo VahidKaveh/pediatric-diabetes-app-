@@ -32,6 +32,8 @@ import ir.ckar.diabetesapp.domain.mergeFamilyMessages
 import ir.ckar.diabetesapp.domain.migrateLegacySharedEducation
 import ir.ckar.diabetesapp.domain.minutesToHhMm
 import ir.ckar.diabetesapp.domain.nextUnreadMessageFor
+import ir.ckar.diabetesapp.domain.glucoseAgeMinutes
+import ir.ckar.diabetesapp.domain.mealGlucoseMeasuredAtMs
 import ir.ckar.diabetesapp.domain.resolveBasalTimeMs
 import ir.ckar.diabetesapp.domain.resolveManualTimeMs
 import ir.ckar.diabetesapp.domain.tehranMinutesOfDay
@@ -195,6 +197,12 @@ class AppController(
     /* Correction merged into the next food (test13): the separate
        correction card is closed and food+correction round once. */
     private var mergedCorrectionGlucose: Double? = null
+    private var mergedCorrectionAtMs: Long = 0L
+    /** A merged correction stays valid for the next food only while
+     *  fresh (3 h); an abandoned card must not merge days later. */
+    private fun mergedCorrectionFresh(): Boolean =
+        mergedCorrectionGlucose != null &&
+            now() - mergedCorrectionAtMs in 0..3 * 3600000L
     private var migrationImportAfterUnlock = false
     private var backupSettingsCandidate: Map<String, Any?>? = null
     private var pinFailures = 0
@@ -828,8 +836,8 @@ class AppController(
             )?.first,
             titrationNeedsManager = proposals.isNotEmpty(),
             titrationTitleFa = when (proposals.firstOrNull()?.kind) {
-                TitrationKind.BASAL_DOWN -> "کاهش انسولین شبانه"
-                TitrationKind.BASAL_UP -> "افزایش انسولین شبانه"
+                TitrationKind.BASAL_DOWN -> "کاهش انسولین پایه"
+                TitrationKind.BASAL_UP -> "افزایش انسولین پایه"
                 TitrationKind.COEFFICIENT_UP -> "تغییر مقدار انسولین؛ تأیید مدیر"
                 null -> if (coeffWatch != null) "مقدار انسولین؛ زیر نظر"
                     else "بررسی مقدار انسولین"
@@ -965,7 +973,7 @@ class AppController(
                     hospital = settingsMap?.obj("emergency")?.str("hospital")?.takeIf { it.isNotBlank() },
                     notes = settingsMap?.obj("emergency")?.str("notes")?.takeIf { it.isNotBlank() },
                     doctorOrderFa =
-                        "مقدار پزشک برای غذا: ${faNum(settings.fixedCoefficient, 1)} واحد؛ اصلاحی فقط بالای ${faNum(settings.dose.threshold)}؛ انسولین شبانه: ${faNum(settings.dose.basalUnits)} واحد ساعت ${faDigits(settings.dose.basalTime)}.",
+                        "مقدار پزشک برای غذا: ${faNum(settings.fixedCoefficient, 1)} واحد؛ اصلاحی فقط بالای ${faNum(settings.dose.threshold)}؛ انسولین پایه: ${faNum(settings.dose.basalUnits)} واحد ساعت ${faDigits(settings.dose.basalTime)}.",
                 ),
                 education = EducationUiState(
                     readIds = educationReadIds,
@@ -1040,7 +1048,10 @@ class AppController(
                     vibrate = settings.alarms.vibrate,
                     repeatMinutesFa = faDigits(settings.alarms.repeatMinutes.toString()),
                     routineLearningEnabled = settings.routineLearning.enabled,
-                    pinnedRoutineEvents = settings.routineLearning.pinnedEvents,
+                    pinnedRoutineEvents = ir.ckar.diabetesapp.domain
+                        .withAlwaysLockedRoutineEvents(
+                            settings.routineLearning.pinnedEvents,
+                        ),
                     routineDayTypeFa = routine.todayDayType.labelFa,
                     routineSlots = RoutineEvent.entries.mapNotNull { ev ->
                         val p = routine.plans[ev] ?: return@mapNotNull null
@@ -1137,9 +1148,11 @@ class AppController(
     }
 
     private fun pendingEntry(): StoredEntry? = entries.firstOrNull {
+        /* test26: an unconfirmed insulin never expires from view;
+           the confirm follow-up alarm already outlives 6 h. */
         it.kind == "meal" && it.status == "pending" &&
             it.deletedAtIso == null && it.toLogEntry().trusted &&
-            kotlin.math.abs(now() - it.occurredAtMs) <= 6 * 3600000L
+            it.occurredAtMs <= now() + 5 * 60000L
     }
     fun setMealContext(illness: Boolean, activity: Boolean) {
         mealIllness = illness; mealActivity = activity; refreshAll()
@@ -1630,6 +1643,9 @@ class AppController(
 
     /* ---------- navigation ---------- */
     fun navigate(dest: Destination) {
+        /* test26: a manual glucose time picked once must not stick
+           to the next visit hours later. */
+        if (dest != Destination.GLUCOSE) glucoseManualTimeHhMm = null
         if (dest in managerDestinations && !managerSessionValid()) {
             pendingAfterUnlock = dest
             val pinNew = secrets.readPinHash() is SecretRead.Absent
@@ -2062,6 +2078,7 @@ class AppController(
                 pendingMealAtMs = nowMs
                 if (warnings.isEmpty()) ensurePendingSaved()
                 mergedCorrectionGlucose = glucose
+                mergedCorrectionAtMs = now()
                 val decisionUi = DoseDecisionUi.Inject(
                     faNum(correctionDecision.suggestedUnits),
                     correctionDecision.reasonFa,
@@ -2321,7 +2338,9 @@ class AppController(
             )
         )
         mealKind = resolved
-        mergedCorrectionGlucose = null
+        /* test26: backing out to Home and tapping food again must not
+           silently drop a fresh merged correction. */
+        if (!mergedCorrectionFresh()) mergedCorrectionGlucose = null
         quantities.clear(); unknownFoodIds.clear(); foodQuery = ""; foodCategory = null
         foodShowCount = FOOD_PAGE_SIZE
         mealIllness = false; mealActivity = false; warningsAck = false
@@ -2460,7 +2479,8 @@ class AppController(
                     it.trusted && it.deletedAtMs == null
             }.map {
                 RapidDose(it.actualUnits ?: it.finalUnits ?: 0.0, it.occurredAtMs)
-            }.sortedByDescending { it.atMs }.take(10)
+            }.filter { it.atMs <= nowMs }
+                .sortedByDescending { it.atMs }.take(10)
                 .filter { it.units > 0 && it.units <= 50 }
             val recentZeroDoseCarbG = logs.filter {
                 it.kind == EntryKind.MEAL && it.trusted &&
@@ -2501,7 +2521,7 @@ class AppController(
                             ?: settings.fixedCoefficient,
                     ),
                     pendingInsulin = pendingEntry() != null,
-                    mergedCorrection = mergedCorrectionGlucose != null,
+                    mergedCorrection = mergedCorrectionFresh(),
                     trend = if (contextOnly) null else
                         ir.ckar.diabetesapp.domain.glucoseTrend(logs, glucose, nowMs),
                     nextMealUnlogged = ir.ckar.diabetesapp.domain
@@ -2525,14 +2545,20 @@ class AppController(
                     } else null,
                 )
             }
+            /* test26/C02: manual meal time + fresh glucose typed for
+               that meal: stamp the reading at the meal time so the
+               payload is never rejected and age is never negative. */
+            val effectiveMeasuredAtMs = measuredAtMs?.let {
+                mealGlucoseMeasuredAtMs(it, nowMs)
+            }
             val payload = linkedMapOf<String, Any?>(
                 "meal" to mealKeyOf(mealKind).wire,
                 "label" to mealKeyOf(mealKind).fa,
                 "glucose" to glucose.takeIf { measuredAtMs != null },
-                "glucoseMeasuredAtMs" to measuredAtMs,
+                "glucoseMeasuredAtMs" to effectiveMeasuredAtMs,
                 "glucoseContextOnly" to contextOnly,
-                "glucoseAgeMinutes" to measuredAtMs?.let {
-                    (nowMs - it) / 60000.0
+                "glucoseAgeMinutes" to effectiveMeasuredAtMs?.let {
+                    glucoseAgeMinutes(it, nowMs)
                 },
                 "foodUnits" to totals.units,
                 "hasUnknownCarbs" to hasUnknownSelection(),
@@ -2578,7 +2604,7 @@ class AppController(
                 "sickDay" to mealIllness,
                 "warningsAcknowledged" to emptyList<String>(),
                 "warningsFa" to result.warningsFa,
-                "glucoseMeasuredAt" to measuredAtMs?.let { isoOf(it) },
+                "glucoseMeasuredAt" to effectiveMeasuredAtMs?.let { isoOf(it) },
                 "coefficient" to (settings.dose.coefficients[mealKeyOf(mealKind)]
                     ?: settings.fixedCoefficient),
                 "correction" to result.correction,
@@ -2593,7 +2619,7 @@ class AppController(
                     "settings" to fatProteinSettingsMap(settings.dose.fatProtein),
                 ),
             )
-            val merged = mergedCorrectionGlucose != null
+            val merged = mergedCorrectionFresh()
             payload["mergedCorrection"] = merged
             val detailFa = stripMotherJargon(result.reasonFa) +
                 " حساب: غذا ${faNum(result.foodInsulin, 2)} واحد" +
@@ -2737,6 +2763,7 @@ class AppController(
             mealIllness = false; mealActivity = false
             mealManualTimeHhMm = null
             mergedCorrectionGlucose = glucose
+                mergedCorrectionAtMs = now()
             update {
                 it.copy(
                     destination = Destination.MEAL,
@@ -2770,6 +2797,19 @@ class AppController(
         refreshAll()
         update { it.copy(mealStep = MealStep.RESULT) }
     }
+    /** test26/C02 invariant on every save path that can move a meal
+     *  to a manual time: measured-at never after occurred-at, age
+     *  never negative. */
+    private fun clampPayloadGlucoseTime(
+        payload: LinkedHashMap<String, Any?>, atMs: Long,
+    ) {
+        val measured = (payload["glucoseMeasuredAtMs"] as? Number)
+            ?.toLong() ?: return
+        val clamped = mealGlucoseMeasuredAtMs(measured, atMs)
+        payload["glucoseMeasuredAtMs"] = clamped
+        payload["glucoseMeasuredAt"] = isoOf(clamped)
+        payload["glucoseAgeMinutes"] = glucoseAgeMinutes(clamped, atMs)
+    }
     private fun confirmPending(
         injected: Boolean, actualText: String = "",
         duplicateReason: String = "",
@@ -2781,6 +2821,11 @@ class AppController(
                     (decisionEntryId ?: pendingMealEntryId)
             } ?: pendingEntry()
             if (target == null) {
+                /* Explicit زدم/نزدم dismisses the correction card:
+                   a merged correction must not leak into the next
+                   snack just because no pending row existed. */
+                mergedCorrectionGlucose = null
+                mealManualTimeHhMm = null
                 update { it.copy(destination = Destination.HOME, mealStep = MealStep.FOOD) }
                 refreshAll(); return@launchBusy
             }
@@ -2835,6 +2880,7 @@ class AppController(
             val resolvedManualMs = resolveManualTimeMs(mealManualTimeHhMm, now())
             val updatedAtMs = resolvedManualMs ?: target.occurredAtMs
             if (resolvedManualMs != null) payload["manualTime"] = true
+            clampPayloadGlucoseTime(payload, updatedAtMs)
             val updated = target.copy(
                 occurredAtMs = updatedAtMs,
                 occurredAtIso = isoOf(updatedAtMs),
@@ -2896,6 +2942,7 @@ class AppController(
             val resolvedManualMs = resolveManualTimeMs(mealManualTimeHhMm, now())
             val saveAtMs = resolvedManualMs ?: pendingMealAtMs
             if (resolvedManualMs != null) payload["manualTime"] = true
+            clampPayloadGlucoseTime(payload, saveAtMs)
             saveEntryAndQueue(newStoredEntry(
                 "meal", "no_insulin", saveAtMs, payload, idGen(),
             ))
@@ -2931,10 +2978,12 @@ class AppController(
             val lastFa = last?.let {
                 " آخرین قند ثبت‌شده ${faNum(it.value)} ساعت ${tehranTimeFa(it.measuredAtMs)} بود و قند تازه‌ای ثبت نشد."
             } ?: " قند تازه‌ای ثبت نشد."
+            val noteAtMs = resolveManualTimeMs(mealManualTimeHhMm, now())
+                ?: now()
             saveEntryAndQueue(newStoredEntry(
-                "note", "done", now(),
+                "note", "done", noteAtMs,
                 mapOf(
-                    "label" to glucoseLabel(now()),
+                    "label" to glucoseLabel(noteAtMs),
                     "note" to "وعده با کربوهیدرات نامشخص، بدون دستور انسولین ثبت شد: $foodFa. دوز را مدیر/تیم درمان مشخص کند.$lastFa",
                     "unknownCarbsMeal" to true,
                 ), idGen(),
@@ -3593,7 +3642,8 @@ class AppController(
         }
         val nextRoutine = settings.routineLearning.copy(
             enabled = form.routineLearningEnabled,
-            pinnedEvents = form.pinnedRoutineEvents,
+            pinnedEvents = ir.ckar.diabetesapp.domain
+                .withAlwaysLockedRoutineEvents(form.pinnedRoutineEvents),
             lastAppliedMinutes = if (form.routineLearningEnabled) filteredApplied else emptyMap(),
             lastAppliedDayKey = if (form.routineLearningEnabled) routineAppliedDayKey else "",
         )

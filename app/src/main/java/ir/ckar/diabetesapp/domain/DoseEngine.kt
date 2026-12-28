@@ -351,9 +351,67 @@ fun calculateDose(
     }
 
     if (ctx.mergedCorrection && meal == MealKey.SNACK) {
+        /* test26/C04: merging a correction into a snack must NEVER
+           bypass the snack safety gates. Illness, unknown carbs and
+           a pending insulin ask first; low (70–89) or falling glucose
+           rechecks first — even for a zero-food snack. Only a snack
+           that passes every gate gets the merged single injection
+           (food + correction rounded once, no IOB subtraction). */
+        val gateAdvice = snackAdvice(
+            SnackAdviceInput(
+                glucose = glucose, foodUnits = foodUnits, rawDose = raw,
+                normalFinalUnits = normalFinalUnits - fatExtraStep,
+                roundingStep = step, glucoseForRounding = glucose,
+                hasUnknownCarbs = ctx.hasUnknownCarbs,
+                hypoThreshold = s.hypoThreshold,
+                correctionThreshold = s.threshold,
+                lastRapid = ctx.lastRapid,
+                recentRapids = ctx.recentRapids,
+                entryMs = ctx.entryMs, rule = s.snackRule,
+                askContactName = s.askContactName,
+                nextMealWithin2h = nextMealWithin2h(ctx.entryMs),
+                activity = ctx.activity, illness = ctx.illness,
+                trend = ctx.trend, learning = null,
+                nextMealUnlogged = ctx.nextMealUnlogged,
+                pendingInsulin = ctx.pendingInsulin,
+            ),
+        )
+        val lowOrFalling = glucose < s.snackRule.glucoseMin ||
+            (ctx.trend == Trend.FALLING &&
+                glucose < s.snackRule.glucoseMin + 30)
+        if (lowOrFalling || gateAdvice.outcome == SnackOutcome.ASK ||
+            gateAdvice.outcome == SnackOutcome.RECHECK
+        ) {
+            val outcome = if (lowOrFalling ||
+                gateAdvice.outcome == SnackOutcome.RECHECK
+            ) DoseOutcome.RECHECK else DoseOutcome.ASK
+            return DoseResult(
+                outcome = outcome, suggestedUnits = 0.0,
+                formulaUnits = normalFinalUnits,
+                learningSuggestion = null,
+                normalFinalUnits = normalFinalUnits,
+                foodInsulin = foodInsulin, correction = correction,
+                fatProteinExtraUnits = fatExtraStep, raw = raw,
+                roundedUp = roundedUp,
+                exactThreshold = exactThreshold,
+                reasonFa = if (lowOrFalling &&
+                    gateAdvice.outcome != SnackOutcome.ASK
+                ) {
+                    "قند پایین است یا دارد پایین می‌آید؛ اول قند را " +
+                        "دوباره بگیر، بعد تصمیم بگیر."
+                } else gateAdvice.reasonFa,
+                activeInsulin = gateAdvice.activeInsulin,
+                minutesSinceRapid = gateAdvice.minutesSinceRapid,
+                duplicateWarning = false,
+                ketoneAlert = ketoneAlert, warningsFa = warningsFa,
+                iobTrust = 1.0,
+            )
+        }
+        /* The previous meal's rapid ~2 h ago is expected here; only a
+           truly recent rapid (< snack minimum) warns. */
         val duplicateWarning = normalFinalUnits > 0 &&
             minutesSinceRapid != null && minutesSinceRapid >= 0 &&
-            minutesSinceRapid < s.duplicateHours * 60
+            minutesSinceRapid < s.snackRule.minMinutesSinceRapid
         return DoseResult(
             outcome = if (normalFinalUnits == 0.0) {
                 DoseOutcome.NO_SEPARATE

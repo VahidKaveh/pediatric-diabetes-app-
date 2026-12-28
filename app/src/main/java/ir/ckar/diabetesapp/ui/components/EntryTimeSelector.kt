@@ -16,6 +16,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import ir.ckar.diabetesapp.domain.resolveManualTimeMs
+import ir.ckar.diabetesapp.domain.tehranDayKey
 import ir.ckar.diabetesapp.ui.faDigits
 import ir.ckar.diabetesapp.ui.normalizeDigits
 
@@ -65,8 +67,22 @@ fun EntryTimeSelector(
             onClick = { showPicker = true },
             label = {
                 Text(
-                    if (manualTimeHhMm == null) "ساعت دیگر"
-                    else "ساعت ${faDigits(normalizeDigits(manualTimeHhMm))}",
+                    if (manualTimeHhMm == null) {
+                        "ساعت دیگر"
+                    } else {
+                        /* test26: a future-looking pick rolls to
+                           yesterday; say so on the chip itself so
+                           nobody records against the wrong day. */
+                        val nowMs = System.currentTimeMillis()
+                        val resolved = resolveManualTimeMs(
+                            normalizeDigits(manualTimeHhMm), nowMs,
+                        )
+                        val dayFa = if (resolved != null &&
+                            tehranDayKey(resolved) != tehranDayKey(nowMs)
+                        ) "دیروز" else "امروز"
+                        "$dayFa ساعت " +
+                            faDigits(normalizeDigits(manualTimeHhMm))
+                    },
                     style = MaterialTheme.typography.labelLarge,
                 )
             },

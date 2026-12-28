@@ -44,6 +44,20 @@ fun assessGlucoseAge(
     )
 }
 
+/**
+ * test26/C02: a meal saved at a manual (past) time with a glucose
+ * value typed for that meal must not carry a measured-at AFTER the
+ * meal time — the server rightly rejected such payloads and the age
+ * went negative. The reading belongs to the meal, so it is stamped
+ * at the meal time; a genuinely earlier reading keeps its real time.
+ */
+fun mealGlucoseMeasuredAtMs(measuredAtMs: Long, mealAtMs: Long): Long =
+    minOf(measuredAtMs, mealAtMs)
+
+/** Glucose age in minutes, never negative. */
+fun glucoseAgeMinutes(measuredAtMs: Long, atMs: Long): Double =
+    max(0.0, (atMs - measuredAtMs) / 60000.0)
+
 data class LastGlucoseReading(val value: Double, val measuredAtMs: Long)
 
 /** The last REAL measured reading. A meal that reused an earlier

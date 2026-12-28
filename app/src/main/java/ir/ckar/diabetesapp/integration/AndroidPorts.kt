@@ -365,6 +365,11 @@ class AndroidPlatform(
         )
         plan.cancelIds.forEach { AlarmScheduler.cancel(context, it) }
         plan.schedule.forEach { AlarmScheduler.schedule(context, it) }
+        /* test26: completed/orphan notifications auto-clear after
+           every entry and sync (this runs on every refreshAll). */
+        AlarmScheduler.dismissStaleNotifications(
+            context, wanted.map { it.id }.toSet(),
+        )
     }
 
     override fun cancelAlarm(id: String) = AlarmScheduler.cancel(context, id)

@@ -208,8 +208,15 @@ fun titrationProposals(
         if (dayOf(last.occurredAtMs) == dayOf(prev.occurredAtMs).plusDays(1) &&
             prev.glucose!! > rule.targetHigh && last.glucose!! > rule.targetHigh
         ) {
-            val key = "basal-up:${prev.key}:${last.key}"
-            if (key !in rule.appliedKeys) out += TitrationProposal(
+            /* test26: date in the key so basalChangedToday can see
+               it; the legacy key is still honoured so an already
+               applied step never re-proposes. */
+            val key = "basal-up:${dayOf(last.occurredAtMs)}:" +
+                "${prev.key}:${last.key}"
+            val legacyKey = "basal-up:${prev.key}:${last.key}"
+            if (key !in rule.appliedKeys &&
+                legacyKey !in rule.appliedKeys
+            ) out += TitrationProposal(
                 TitrationKind.BASAL_UP, key, dose.basalUnits,
                 dose.basalUnits + rule.basalStepUnits,
                 "قند ناشتا دو روز پشت سر هم بالای ${faNum(rule.targetHigh)} بوده (${faNum(prev.glucose)} و ${faNum(last.glucose)})؛ طبق دستور پزشک انسولین پایه یک واحد بیشتر شود: از ${faNum(dose.basalUnits)} به ${faNum(dose.basalUnits + rule.basalStepUnits)} واحد.",

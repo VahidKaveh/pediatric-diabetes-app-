@@ -90,6 +90,16 @@ object AlarmNotifications {
             .setWhen(alarm.dueAtMs)
             .setShowWhen(true)
             .setDeleteIntent(dismissedPendingIntent(context, alarm))
+        /* test26: even if the app never runs again, the alert
+           expires at the end of its follow-up horizon instead of
+           sitting in the shade for hours as if current. */
+        if (followUp) {
+            val horizonMs = alarmFollowUpHorizonMinutes(alarm.kind) *
+                60_000L
+            val remainingMs = alarm.dueAtMs + horizonMs -
+                System.currentTimeMillis()
+            if (remainingMs > 0) builder.setTimeoutAfter(remainingMs)
+        }
 
         // Full-screen only where the platform grants it; otherwise
         // this degrades to a heads-up notification. Ordinary
@@ -161,6 +171,7 @@ object AlarmNotifications {
             .setContentIntent(openPending)
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)
+            .setTimeoutAfter(ADVICE_NOTIFICATION_MAX_AGE_MS)
         val openAction = NotificationCompat.Action.Builder(
             android.R.drawable.ic_menu_view, "باز کن",
             openPending,

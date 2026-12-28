@@ -297,7 +297,7 @@ class Phase6ScenarioTest {
             id = "manual-lunch", kind = EntryKind.MEAL, occurredAtMs = actualLunchMs,
             meal = MealKey.LUNCH, foodUnits = 3.0, finalUnits = 4.0, actualUnits = 4.0, status = "injected",
         )
-        assertEquals(2.5, activeRapidInsulinUnits(listOf(manualLunch), tapMs, 4.0), 0.05)
+        assertEquals(1.5625, activeRapidInsulinUnits(listOf(manualLunch), tapMs, 4.0), 0.05)
         val dueTwoHour = checkAlarms(tapMs, AlarmSettings(), 120, listOf(manualLunch))
             .first { it.kind == CheckAlarmKind.TWO_HOUR }
         assertEquals(actualLunchMs + 120 * 60_000L, dueTwoHour.dueAtMs)

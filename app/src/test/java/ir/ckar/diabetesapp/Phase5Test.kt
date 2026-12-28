@@ -82,8 +82,9 @@ class Phase5Test {
         val g = computeMealGuidance(nowMs, MealKey.SNACK, entries, settings)
         assertNotNull(g)
         assertFalse(g!!.isLowSafety)
-        assertEquals("قند هنوز بالاست. خوراکی شیرین قند را بالاتر نگه می‌دارد.", g.messageFa)
-        assertTrue(g.suggestionFa.contains("کم‌کربوهیدرات"))
+        assertTrue(g.messageFa.contains("آخرین قند"))
+        assertTrue(g.messageFa.contains("۱۵:۰۰"))
+        assertTrue(g.suggestionFa.contains("شیرین"))
     }
 
     @Test
@@ -96,7 +97,7 @@ class Phase5Test {
         val g = computeMealGuidance(nowMs, MealKey.SNACK, entries, settings)
         assertNotNull(g)
         assertFalse(g!!.isLowSafety)
-        assertTrue(g.messageFa.contains("پرکربوهیدرات"))
+        assertTrue(g.messageFa.contains("وعده قبلی زیاد بود"))
     }
 
     @Test
@@ -106,7 +107,7 @@ class Phase5Test {
         val g = computeMealGuidance(nowMs, MealKey.SNACK, entries, settings)
         assertNotNull(g)
         assertTrue(g!!.isLowSafety)
-        assertTrue(g.messageFa.contains("پایین"))
+        assertTrue(g.titleFa.contains("پایین"))
         assertTrue(g.suggestionFa.contains("آب‌میوه"))
     }
 
@@ -130,18 +131,19 @@ class Phase5Test {
     @Test
     fun highActiveInsulinProducesCautionGuidance() {
         val nowMs = tehran("2026-12-28T14:00")
-        // 4 units injected 1 hour ago with 4h decay -> 3.0 units still active
+        // 4 units 1 h ago, quadratic decay (same as dose engine):
+        // 4 * (1 - 1/4)^2 = 2.25 units still active
         val entries = listOf(
             mealEntry("m1", "2026-12-28T13:00", actualUnits = 4.0, glucose = 115.0),
         )
         val iob = activeRapidInsulinUnits(entries, nowMs, durationHours = 4.0)
-        assertEquals(3.0, iob, 0.01)
+        assertEquals(2.25, iob, 0.01)
 
         val g = computeMealGuidance(nowMs, MealKey.SNACK, entries, settings)
         assertNotNull(g)
         assertTrue(g!!.isLowSafety)
-        assertTrue(g.titleFa.contains("انسولین فعال"))
-        assertEquals(3.0, g.activeInsulinUnits, 0.01)
+        assertTrue(g.titleFa.contains("انسولین قبلی"))
+        assertEquals(2.25, g.activeInsulinUnits, 0.01)
     }
 
     @Test
@@ -248,9 +250,9 @@ class Phase5Test {
             status = "injected",
         )
 
-        // IOB at 14:00 with 4h decay: 1.5h elapsed -> 4 * (1 - 1.5/4) = 2.5 units
+        // IOB at 14:00, quadratic: 4 * (1 - 1.5/4)^2 = 1.5625 units
         val iob = activeRapidInsulinUnits(listOf(meal), tapNow, durationHours = 4.0)
-        assertEquals(2.5, iob, 0.01)
+        assertEquals(1.5625, iob, 0.01)
 
         // 2-hour post-meal check alarm must be due at 14:30 (NOT 16:00)
         val alarms = checkAlarms(

@@ -5,7 +5,7 @@ package ir.ckar.diabetesapp.domain
  * mother-facing screens. */
 
 const val LEARNING_NOT_AUTO_APPLIED_FA =
-    "این پیشنهاد خودکار اعمال نشده؛ دوز همان دستور پزشک است."
+    "دوز عوض نشده؛ همان دستور پزشک است."
 
 /** Convert a domain LearningSuggestion into one short, jargon-free
  * Persian sentence for the mother. */
@@ -27,7 +27,7 @@ fun simplifyMotherSuggestion(suggestion: LearningSuggestion): String {
             }
         }
         id == "basal-fasting-high" ->
-            "قند ناشتا چند روز بالا بوده؛ درباره انسولین شبانه با پزشک صحبت کن."
+            "قند ناشتا چند روز بالا بوده؛ درباره انسولین پایه با پزشک صحبت کن."
         id == "basal-night-low" ->
             "قند شب یا ناشتا پایین آمده؛ با پزشک صحبت کن."
         id == "correction-sensitivity" ->
@@ -43,7 +43,7 @@ fun simplifyMotherSuggestion(suggestion: LearningSuggestion): String {
         id == "hypo-pattern" ->
             "افت قند چند بار تکرار شده؛ برنامه افت را با پزشک بررسی کن."
         id == "basal-timing-spread" ->
-            "ساعت انسولین شبانه جابه‌جا شده؛ هر روز همان ساعت بزن."
+            "ساعت انسولین پایه جابه‌جا شده؛ هر روز همان ساعت بزن."
         else ->
             "یک الگوی تکراری دیده شده؛ با پزشک بررسی کن."
     }
@@ -79,23 +79,23 @@ fun simplifyMotherTitrationFa(
     if (proposal != null) {
         return when (proposal.kind) {
             TitrationKind.BASAL_DOWN ->
-                "قند ناشتا امروز پایین بوده؛ مدیر تنظیم انسولین شبانه را بررسی کند." to
-                    "تا وقتی مدیر تأیید نکرده، هیچ مقداری خودکار عوض نمی‌شود."
+                "قند ناشتا امروز پایین بوده." to
+                    "مدیر انسولین پایه را بررسی کند؛ خودکار عوض نمی‌شود."
             TitrationKind.BASAL_UP ->
-                "قند ناشتا دو روز پشت سر هم بالا بوده؛ مدیر انسولین شبانه را بررسی کند." to
-                    "تا وقتی مدیر تأیید نکرده، هیچ مقداری خودکار عوض نمی‌شود."
+                "قند ناشتا دو روز بالا بوده." to
+                    "مدیر انسولین پایه را بررسی کند؛ خودکار عوض نمی‌شود."
             TitrationKind.COEFFICIENT_UP ->
-                "چند نوبت قند دو ساعت بعد غذا بالا بوده؛ مدیر مقدار انسولین غذا را بررسی کند." to
-                    "هیچ تغییری خودکار انجام نمی‌شود؛ فقط با تأیید مدیر."
+                "قند بعد غذا چند بار بالا بوده." to
+                    "مدیر مقدار انسولین را بررسی کند؛ خودکار عوض نمی‌شود."
         }
     }
     if (watch != null) {
         val heldNote = if (watch.heldForFeverAndBasal) {
-            "به‌خاطر تب یا تغییر انسولین شبانه، فعلاً تغییری پیشنهاد نمی‌شود."
+            "فعلاً تغییری پیشنهاد نمی‌شود."
         } else {
-            "اگر وعده بعد هم بالا ماند، مدیر مقدار انسولین غذا را بررسی می‌کند."
+            "اگر وعده بعد هم بالا ماند، مدیر بررسی می‌کند."
         }
-        return "دو نوبت قند دو ساعت بعد غذا بالا بوده." to heldNote
+        return "قند بعد غذا دو بار بالا بوده." to heldNote
     }
     return null
 }
@@ -113,6 +113,8 @@ fun stripMotherJargon(text: String): String =
         .replace("ضریب", "مقدار انسولین")
         .replace("پایش هوشمند CKAR", "تحلیل دفتر")
         .replace("یادآوری CKAR", "یادآوری قند")
+        .replace("انسولین فعال", "انسولین قبلی")
+        .replace("کربوهیدرات", "قند غذا")
         .replace(" CKAR", "")
         .replace("CKAR ", "")
         .replace("CKAR", "")

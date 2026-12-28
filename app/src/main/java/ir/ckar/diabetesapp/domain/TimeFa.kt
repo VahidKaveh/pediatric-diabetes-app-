@@ -161,20 +161,29 @@ fun resolveManualTimeMs(hhMm: String?, nowMs: Long): Long? {
 }
 
 /**
- * Resolve basal injection timestamp:
- *  - If [manualHhMm] is explicitly picked ("ساعت دیگر"), use it.
- *  - Otherwise default to the doctor-ordered [scheduledHhMm] time on
- *    today's Tehran date (rolling back one day only if > 12 h ahead).
+ * Resolve basal injection timestamp. It must NEVER be in the future:
+ * tapping «زدم» before the scheduled hour records the tap time, not
+ * today's scheduled hour (test26/C03 — a future basal entry also
+ * suppresses the real basal alarm and poisons IOB/next-step math).
+ *  - Manual pick: used as picked, except picking the scheduled hour
+ *    itself while it is still ahead means "now" (not yesterday).
+ *  - Default: the scheduled hour today when it has already passed
+ *    (late tap keeps the doctor-ordered time), otherwise now.
  */
 fun resolveBasalTimeMs(
     scheduledHhMm: String,
     manualHhMm: String?,
     nowMs: Long,
 ): Long {
-    resolveManualTimeMs(manualHhMm, nowMs)?.let { return it }
-    val mins = timeToMinutes(scheduledHhMm) ?: (11 * 60)
-    val todayMs = tehranSlotMs(nowMs, mins)
-    return if (todayMs > nowMs + 12 * 3_600_000L) {
-        todayMs - 86_400_000L
-    } else todayMs
+    val scheduledMins = timeToMinutes(scheduledHhMm) ?: (11 * 60)
+    val manualMins = manualHhMm?.let { timeToMinutes(it.trim()) }
+    if (manualMins != null) {
+        val manualTodayMs = tehranSlotMs(nowMs, manualMins)
+        if (manualMins == scheduledMins &&
+            manualTodayMs > nowMs + 5 * 60_000L
+        ) return nowMs
+        resolveManualTimeMs(manualHhMm, nowMs)?.let { return it }
+    }
+    val todayMs = tehranSlotMs(nowMs, scheduledMins)
+    return minOf(todayMs, nowMs)
 }
