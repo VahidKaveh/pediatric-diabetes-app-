@@ -299,17 +299,23 @@ class RepositorySyncPort(
     }
     override suspend fun queuePendingIds(): Set<String> =
         withContext(Dispatchers.IO) {
-            repo.queue.pending().map { it.clientMutationId }.toSet() +
-                repo.queue.pending().mapNotNull {
-                    it.args["entryClientMutationId"] as? String
+            val items = repo.queue.pending()
+            buildSet {
+                items.forEach { m ->
+                    add(m.clientMutationId)
+                    (m.args["entryClientMutationId"] as? String)?.let(::add)
                 }
+            }
         }
     override suspend fun queueFailedIds(): Set<String> =
         withContext(Dispatchers.IO) {
-            repo.queue.failed().map { it.clientMutationId }.toSet() +
-                repo.queue.failed().mapNotNull {
-                    it.args["entryClientMutationId"] as? String
+            val items = repo.queue.failed()
+            buildSet {
+                items.forEach { m ->
+                    add(m.clientMutationId)
+                    (m.args["entryClientMutationId"] as? String)?.let(::add)
                 }
+            }
         }
 }
 

@@ -31,11 +31,17 @@ android {
         applicationId = "ir.ckar.diabetesapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "2.0.0-native-test13"
+        versionCode = 44
+        versionName = "2.0.0-native-test14"
     }
 
     signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (localProp("storeFile") != null) {
             create("familyRelease") {
                 storeFile = file(localProp("storeFile")!!)
@@ -46,6 +52,9 @@ android {
         }
     }
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debugConfig")
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("familyRelease")

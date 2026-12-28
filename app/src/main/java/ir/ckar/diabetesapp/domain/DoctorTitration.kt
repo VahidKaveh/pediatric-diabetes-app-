@@ -81,7 +81,7 @@ fun coefficientWatch(
         .filter { it.occurredAtMs <= nowMs }
         .filter {
             val c = mealCoefficientOf(it)
-            c == null || kotlin.math.abs(c - fixedCoefficient) < 1e-9
+            c != null && kotlin.math.abs(c - fixedCoefficient) < 1e-9
         }
     val post = mutableListOf<LogEntry>()
     for (r in postAll) {
@@ -120,12 +120,20 @@ fun coefficientWatch(
             (it.startsWith("basal-up:") || it.startsWith("basal-down:")) &&
                 it.contains(today.toString())
         }
-    val held = feverOrIllness && basalChangedToday
+    val held = feverOrIllness || basalChangedToday
     val valuesFa = streakReadings.joinToString("، ") { faNum(it.glucose!!) }
-    val heldFa = if (held) {
-        " امروز انسولین پایه (لانتوس) هم عوض شده و تب/بیماری هست؛ " +
-            "فعلاً ضریب خودکار عوض نمی‌شود تا اثر هر دو با هم قاطی نشود."
-    } else ""
+    val heldFa = when {
+        feverOrIllness && basalChangedToday ->
+            " امروز انسولین پایه (لانتوس) هم عوض شده و تب/بیماری هست؛ " +
+                "فعلاً ضریب خودکار عوض نمی‌شود تا اثر هر دو با هم قاطی نشود."
+        feverOrIllness ->
+            " امروز تب/بیماری ثبت شده؛ تب خودش قند را بالا می‌برد و بعد از قطع تب " +
+                "خطر افت هست، برای همین فعلاً افزایش ضریب نگه داشته می‌شود."
+        basalChangedToday ->
+            " امروز انسولین پایه (لانتوس) عوض شده؛ فعلاً افزایش ضریب نگه داشته " +
+                "می‌شود تا اثر هر دو تغییر با هم قاطی نشود."
+        else -> ""
+    }
     val shortFa = when {
         streak == 2 ->
             "دو نوبت پشت سر هم بالا بوده؛ اگر این وعده هم دو ساعت بعد " +

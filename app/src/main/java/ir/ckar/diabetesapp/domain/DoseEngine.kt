@@ -84,6 +84,25 @@ data class DoseResult(
     val warningsFa: List<String>,
 )
 
+/**
+ * Single shared correction formula for all dose paths (with meal,
+ * 2-hour post-meal, standalone). Returns raw unrounded units:
+ * 0.0 when glucose is at/below threshold or any input is invalid.
+ */
+fun computeCorrectionRaw(
+    glucose: Double,
+    threshold: Double,
+    divisor: Double,
+    coefficient: Double,
+): Double {
+    if (!glucose.isFinite() || !threshold.isFinite() || threshold <= 0 ||
+        !divisor.isFinite() || divisor <= 0 ||
+        !coefficient.isFinite() || coefficient <= 0
+    ) return 0.0
+    if (glucose <= threshold) return 0.0
+    return ((glucose - threshold) / divisor) * coefficient
+}
+
 fun calculateDose(
     glucose: Double,
     foodUnits: Double,
@@ -124,11 +143,8 @@ fun calculateDose(
     }
     val corrCoeff = s.correctionCoefficient ?: coefficient
     val foodInsulin = foodUnits * coefficient
-    val correction = when {
-        ctx.glucoseContextOnly -> 0.0
-        glucose > s.threshold ->
-            ((glucose - s.threshold) / s.correctionDivisor) * corrCoeff
-        else -> 0.0
+    val correction = if (ctx.glucoseContextOnly) 0.0 else {
+        computeCorrectionRaw(glucose, s.threshold, s.correctionDivisor, corrCoeff)
     }
     val fatExtra = fatProteinExtraUnits(
         ctx.fatProteinHigh || ctx.highFatProtein, s.fatProtein,

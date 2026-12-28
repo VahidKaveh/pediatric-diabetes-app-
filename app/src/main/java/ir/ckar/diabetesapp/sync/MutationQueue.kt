@@ -133,11 +133,13 @@ class MutationQueue(
         )
     }
 
-    /** Fill numeric server id into held updateEntry items after pull. */
+    /** Fill numeric server id into held updateEntry/deleteEntry items after pull. */
     fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>): Int {
         var fixed = 0
         for (item in store.all()) {
-            if (item.action != "updateEntry" || item.args["id"] != null) continue
+            if (item.action !in setOf("updateEntry", "deleteEntry") ||
+                item.args["id"] != null
+            ) continue
             val key = item.args["entryClientMutationId"] as? String ?: continue
             val serverId = serverIdsByMutation[key] ?: continue
             store.update(item.copy(args = LinkedHashMap(item.args).apply {
@@ -240,6 +242,12 @@ class MutationQueue(
             .map { it.clientMutationId }.toMutableSet()
         fun parkItem(item: QueuedMutation, reasonFa: String) {
             park(item, reasonFa); parked++; parkedIds += item.clientMutationId
+            val depKey = item.args["entryClientMutationId"] as? String
+            if (item.action in setOf("updateEntry", "deleteEntry") &&
+                depKey != null
+            ) {
+                parkedIds += depKey
+            }
             if (item.action == "addEntry") failedEntryIds += item.clientMutationId
         }
 
@@ -269,7 +277,8 @@ class MutationQueue(
                         "اول همان ثبت را مدیر بررسی کند، بعد این تغییر فرستاده می‌شود.")
                 continue
             }
-            val itemToSend = if (item.action == "updateEntry" &&
+            val itemToSend = if (
+                item.action in setOf("updateEntry", "deleteEntry") &&
                 item.args["id"] == null
             ) {
                 val key = item.args["entryClientMutationId"] as? String
@@ -279,9 +288,9 @@ class MutationQueue(
                         put("id", serverId)
                     }).also { store.update(it) }
                 } else {
-                    // Never send updateEntry with id=null: the add was
-                    // accepted in an earlier flush and the numeric id
-                    // arrives with the next pull. Hold it pending.
+                    // Never send updateEntry/deleteEntry with id=null: the
+                    // add was accepted in an earlier flush and the numeric
+                    // id arrives with the next pull. Hold it pending.
                     continue
                 }
             } else item

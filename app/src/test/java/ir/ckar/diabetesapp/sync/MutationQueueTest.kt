@@ -175,4 +175,70 @@ class MutationQueueTest {
         assertEquals(0, report.sent)
         assertEquals(1, report.remainingPending)
     }
+
+    @Test fun deleteEntryIdRewrittenFromAcceptedAddEntry() = runBlocking {
+        val q = queue()
+        val add = q.enqueue("addEntry", entryArgs(1)) as EnqueueResult.Queued
+        val addId = add.mutation.clientMutationId
+        q.enqueue(
+            "deleteEntry",
+            mapOf("id" to null, "entryClientMutationId" to addId),
+        )
+        val sent = mutableListOf<QueuedMutation>()
+        val report = q.flush(MutationTransport {
+            sent += it
+            TransportOutcome.Accepted(mapOf("ok" to true, "id" to 777.0))
+        })
+        assertEquals(2, report.sent)
+        assertEquals("deleteEntry", sent[1].action)
+        assertEquals(777.0, sent[1].args["id"])
+    }
+
+    @Test fun deleteEntryNullIdHeldNeverSentAndResolvedAfterPull() = runBlocking {
+        val q = queue()
+        q.enqueue(
+            "deleteEntry",
+            mapOf("id" to null, "entryClientMutationId" to "earlier-add"),
+        )
+        var calls = 0
+        val first = q.flush(MutationTransport {
+            calls++
+            TransportOutcome.Accepted(mapOf("ok" to true))
+        })
+        assertEquals(0, calls)
+        assertEquals(1, first.remainingPending)
+        assertEquals(1, q.resolveUpdateIds(mapOf("earlier-add" to 888.0)))
+        val second = q.flush(MutationTransport {
+            calls++
+            assertEquals(888.0, it.args["id"])
+            TransportOutcome.Accepted(mapOf("ok" to true))
+        })
+        assertEquals(1, calls)
+        assertEquals(1, second.sent)
+    }
+
+    @Test fun refusedDependentUpdateMarksParentEntryInParkedIds() = runBlocking {
+        val q = queue()
+        val add = q.enqueue("addEntry", entryArgs(1)) as EnqueueResult.Queued
+        val addId = add.mutation.clientMutationId
+        val upd = q.enqueue(
+            "updateEntry",
+            mapOf(
+                "id" to null,
+                "entryClientMutationId" to addId,
+                "status" to "injected",
+            ),
+        ) as EnqueueResult.Queued
+        val report = q.flush(MutationTransport {
+            if (it.action == "addEntry") {
+                TransportOutcome.Accepted(mapOf("ok" to true, "id" to 555.0))
+            } else {
+                TransportOutcome.Refused("تعارض نسخه")
+            }
+        })
+        assertEquals(1, report.sent)
+        assertEquals(1, report.parked)
+        assertTrue(upd.mutation.clientMutationId in report.parkedIds)
+        assertTrue(addId in report.parkedIds)
+    }
 }

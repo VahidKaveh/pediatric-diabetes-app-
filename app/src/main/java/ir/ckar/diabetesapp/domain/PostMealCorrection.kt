@@ -36,6 +36,8 @@ fun decidePostMealCorrection(
     entries: List<LogEntry>,
     dose: DoseSettings,
     twoHourMinutes: Int = DoctorDefaults.TWO_HOUR_MINUTES,
+    illnessNow: Boolean = false,
+    ketoneNow: String? = null,
 ): PostMealCorrectionDecision {
     if (!glucose.isFinite() || glucose <= dose.threshold) {
         return PostMealCorrectionDecision(PostMealCorrectionOutcome.NONE)
@@ -95,6 +97,23 @@ fun decidePostMealCorrection(
         )
     }
 
+    val illRecent = illnessNow || ketoneNow == "large" || entries.any { e ->
+        e.trusted && e.deletedAtMs == null &&
+            e.occurredAtMs <= nowMs + 5 * 60000L &&
+            (((e.sickDay || e.symptoms.isNotEmpty() ||
+                e.snackContext.illness || e.snackContext.fever) &&
+                e.occurredAtMs >= nowMs - 12 * 3600000L) ||
+                (e.ketoneResult == "large" &&
+                    e.occurredAtMs >= nowMs - 4 * 3600000L))
+    }
+    if (illRecent) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            reason = "امروز تب/بیماری یا علائم خطر یا کتون زیاد ثبت شده؛ اصلاحی خودکار دو ساعت بعد غذا داده نمی‌شود. طبق برنامه روز بیماری و نظر پزشک/تیم درمان عمل کن و قند و کتون را دوباره چک کن.",
+            short = "تب/بیماری یا کتون بالاست؛ اصلاحی خودکار نزن، طبق نظر پزشک عمل کن.",
+        )
+    }
+
     val pending = entries.firstOrNull { e ->
         e.trusted && e.deletedAtMs == null && e.kind == EntryKind.MEAL &&
             e.status == "pending" && e.occurredAtMs <= nowMs &&
@@ -141,7 +160,9 @@ fun decidePostMealCorrection(
         )
     }
 
-    val raw = ((glucose - dose.threshold) / dose.correctionDivisor) * coeff
+    val raw = computeCorrectionRaw(
+        glucose, dose.threshold, dose.correctionDivisor, coeff,
+    )
     val suggested = roundDoctor(raw, dose.roundingStep, glucose, dose.threshold)
     val previousFa = if (previousUnits != null && previousAt != null) {
         " انسولین ${meal.meal!!.fa} ${faNum(previousUnits)} واحد ساعت ${tehranTimeFa(previousAt)} بوده؛ این اصلاحی جدا طبق دستور پزشک است."

@@ -1297,6 +1297,7 @@ class AppController(
         val paired = syncConfig.endpoint.isNotBlank() &&
             secrets.readToken() is SecretRead.Present
         var stored = entry
+        var enqueueFailed = false
         if (paired) {
             val id = sync.enqueue(action, args, entry.toWireMap())
             if (id != null) {
@@ -1307,6 +1308,8 @@ class AppController(
                 } else {
                     entry.copy(clientMutationId = id, syncState = "QUEUED")
                 }
+            } else {
+                enqueueFailed = true
             }
         }
         stored = store.upsert(stored)
@@ -1315,11 +1318,20 @@ class AppController(
                 stored.clientMutationId == null
         }.filter { it.localId != stored.localId || stored.localId == 0L })
             .sortedByDescending { it.occurredAtMs }
-        if (paired) {
+        if (paired && !enqueueFailed) {
             platform.enqueueSyncWork()
             scope.launch { syncNowInternal(pull = false) }
         }
         refreshAll()
+        if (enqueueFailed) {
+            val msg = "این ثبت روی گوشی ذخیره شد، ولی وارد صف ارسال به سرور نشد؛ لطفاً آن را بررسی کن."
+            update {
+                it.copy(
+                    noticeFa = msg,
+                    pairing = it.pairing.copy(errorFa = msg),
+                )
+            }
+        }
         return stored
     }
 
@@ -1400,6 +1412,8 @@ class AppController(
             val postMealDecision = decidePostMealCorrection(
                 glucose, nowMs, logEntries(), settings.dose,
                 settings.twoHourMinutes,
+                illnessNow = symptoms.isNotEmpty(),
+                ketoneNow = ketone?.wire,
             )
             val standalone = postMealDecision.outcome ==
                 PostMealCorrectionOutcome.NONE
@@ -1745,6 +1759,7 @@ class AppController(
                         .toLong()
         }
         if (duplicate) return false
+        decisionEntryId = null
         pendingMealEntryId = pending.clientMutationId
             ?: "local-${pending.localId}"
         if (injected) injected() else notInjected()
@@ -1796,9 +1811,27 @@ class AppController(
             )
             // Server accepts only basal status "done"; a missed basal is
             // kept in the local log and never queued with an invented status.
-            if (done) saveEntryAndQueue(basalEntry) else store.upsert(basalEntry)
-            update { it.copy(destination = Destination.HOME, noticeFa =
-                if (done) "انسولین پایه ثبت شد." else "نزدن انسولین پایه در دفتر ثبت شد.") }
+            val storedDone = if (done) saveEntryAndQueue(basalEntry) else {
+                val stored = store.upsert(basalEntry)
+                entries = (listOf(stored) + entries.filter {
+                    it.clientMutationId != stored.clientMutationId ||
+                        stored.clientMutationId == null
+                }.filter { it.localId != stored.localId || stored.localId == 0L })
+                    .sortedByDescending { it.occurredAtMs }
+                null
+            }
+            val enqueueWarned = storedDone != null &&
+                syncConfig.endpoint.isNotBlank() &&
+                secrets.readToken() is SecretRead.Present &&
+                storedDone.syncState != "QUEUED"
+            update {
+                it.copy(
+                    destination = Destination.HOME,
+                    noticeFa = if (enqueueWarned) it.noticeFa else if (done) {
+                        "انسولین پایه ثبت شد."
+                    } else "نزدن انسولین پایه در دفتر ثبت شد.",
+                )
+            }
             refreshAll()
         }
     }
@@ -2028,7 +2061,7 @@ class AppController(
                 "formulaUnits" to result.normalFinalUnits,
                 "raw" to result.raw,
                 "rawDose" to result.raw,
-                "foodInsulin" to totals.units * (settings.dose.coefficients[mealKeyOf(mealKind)] ?: settings.fixedCoefficient),
+                "foodInsulin" to result.foodInsulin,
                 "threshold" to settings.dose.threshold,
                 "correctionDivisor" to settings.dose.correctionDivisor,
                 "roundingStep" to settings.dose.roundingStep,
@@ -2314,6 +2347,7 @@ class AppController(
                 args = updateEntryArgs(updated),
             )
             decisionEntryId = null; pendingMealEntryId = null
+            mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
             quantities.clear()
             update { it.copy(destination = Destination.HOME) }
             refreshAll()
@@ -2333,7 +2367,9 @@ class AppController(
                     saveEntryAndQueue(target.copy(status = "no_insulin", payload = p2),
                         action = "updateEntry",
                         args = updateEntryArgs(target.copy(status = "no_insulin", payload = p2)))
-                    decisionEntryId = null; quantities.clear(); unknownFoodIds.clear()
+                    decisionEntryId = null
+                    mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+                    quantities.clear(); unknownFoodIds.clear()
                     update { it.copy(destination = Destination.HOME,
                         noticeFa = "خوراکی بدون انسولین ثبت شد.") }
                     refreshAll(); return@launchBusy
@@ -2355,7 +2391,9 @@ class AppController(
             saveEntryAndQueue(newStoredEntry(
                 "meal", "no_insulin", pendingMealAtMs, payload, idGen(),
             ))
-            pendingPayload = null; quantities.clear(); unknownFoodIds.clear()
+            pendingPayload = null
+            mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
+            quantities.clear(); unknownFoodIds.clear()
             update { it.copy(destination = Destination.HOME,
                 noticeFa = "خوراکی بدون انسولین ثبت شد.") }
             refreshAll()
@@ -2364,6 +2402,7 @@ class AppController(
     fun askDone() {
         quantities.clear(); unknownFoodIds.clear()
         pendingPayload = null; decisionEntryId = null
+        mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
         decisionWarnings = emptyList(); warningsAck = false
         update { it.copy(destination = Destination.HOME, noticeFa = null) }
         refreshAll()
@@ -2391,6 +2430,7 @@ class AppController(
             ))
             quantities.clear(); unknownFoodIds.clear()
             pendingPayload = null; decisionEntryId = null
+            mergedCorrectionGlucose = null; mergedCorrectionRaw = 0.0
             decisionWarnings = emptyList(); warningsAck = false
             update { it.copy(destination = Destination.HOME,
                 noticeFa = "خوراکی بدون انسولین ثبت شد؛ قند تازه ثبت نشد. دوز را از مدیر/تیم درمان بپرس.") }
@@ -3192,12 +3232,16 @@ class AppController(
                 continue
             }
             if (existing != null && existing.clientMutationId != null &&
-                existing.clientMutationId in failedIds &&
-                parsed.serverId == null
+                existing.clientMutationId in failedIds
             ) {
-                if (existing.syncState != "FAILED") {
-                    store.upsert(existing.copy(syncState = "FAILED"))
-                }
+                // Keep local edited/confirmed state and FAILED flag even
+                // when the server already has an older copy (serverId != null),
+                // so a parked update/delete is never silently reverted.
+                val updated = existing.copy(
+                    serverId = existing.serverId ?: parsed.serverId,
+                    syncState = "FAILED",
+                )
+                if (updated != existing) store.upsert(updated)
                 continue
             }
             store.upsert(

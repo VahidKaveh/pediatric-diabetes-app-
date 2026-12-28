@@ -107,9 +107,15 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     val readings = entries
         .filter {
             (it.kind == EntryKind.GLUCOSE || it.kind == EntryKind.MEAL) &&
-                it.trusted && !it.isContextOnly && it.glucose != null
+                it.trusted && !it.isContextOnly &&
+                it.glucose != null && it.glucose.isFinite()
         }
-        .map { it.occurredAtMs to (it.occurredAtMs.toString() + it.kind.wire) }
+        .map { it.occurredAtMs to it.key } +
+        entries.filter { it.trusted }.flatMap { e ->
+            e.readings.filter { it.glucose.isFinite() }.map { r ->
+                r.atMs to e.key
+            }
+        }
     val twoHourDue = input.remindTwoHour && entries.any { e ->
         if (e.kind != EntryKind.MEAL || !e.trusted ||
             e.deletedAtMs != null ||
@@ -131,7 +137,7 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         if (nowMs > dueMs + 240 * 60000) return@any false
         /* A future-stamped reading cannot cover the check. */
         readings.none { (ms, key) ->
-            key != e.occurredAtMs.toString() + e.kind.wire &&
+            key != e.key &&
                 ms >= dueMs - 30 * 60000 && ms <= nowMs + 5 * 60000
         }
     }

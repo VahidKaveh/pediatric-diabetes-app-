@@ -69,7 +69,7 @@ fun decideStandaloneCorrection(
         e.trusted && e.deletedAtMs == null &&
             e.occurredAtMs <= nowMs + 5 * 60000 &&
             ((e.sickDay || e.symptoms.isNotEmpty() ||
-                e.snackContext.illness) &&
+                e.snackContext.illness || e.snackContext.fever) &&
                 e.occurredAtMs >= nowMs - 12 * 3600000 ||
                 e.ketoneResult == "large" &&
                 e.occurredAtMs >= nowMs - 4 * 3600000)
@@ -107,7 +107,9 @@ fun decideStandaloneCorrection(
             prevUnits = prevUnits, prevAt = prevAt,
         )
     }
-    val raw = ((glucose - dose.threshold) / dose.correctionDivisor) * coefficient
+    val raw = computeCorrectionRaw(
+        glucose, dose.threshold, dose.correctionDivisor, coefficient,
+    )
     val suggested = roundDoctor(raw, dose.roundingStep, glucose, dose.threshold)
     val activeFa = if (prevUnits != null && gapMin != null && gapMin < 240) {
         val tau = gapMin / 240.0
