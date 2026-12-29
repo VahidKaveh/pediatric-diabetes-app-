@@ -125,11 +125,11 @@ class Test34Phase1ControllerTest {
             payload = mapOf("glucose" to 74.0, "label" to "قبل ناهار"),
         )
         c.reload(); delay(60)
-        // Displayed value stays 21 and recorded value matches 21
-        assertTrue(c.state.value.basalDetailFa.contains(faNum(21.0)))
+        // test35 safety: late low lowers shown AND recorded to 20
+        assertTrue(c.state.value.basalDetailFa.contains(faNum(20.0)))
         c.recordBasalWithTime(true, null); delay(60)
         val basal = store.rows.last { it.kind == "basal" }
-        assertEquals(21.0, basal.payload["basalUnits"])
+        assertEquals(20.0, basal.payload["basalUnits"])
     }
 
     @Test fun confirmAlarmUsesDecidedAtWithManualPastTime() = runBlocking {

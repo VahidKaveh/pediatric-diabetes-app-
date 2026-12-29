@@ -54,40 +54,33 @@ class AlarmReceiver : BroadcastReceiver() {
             attempt = intent.getIntExtra(
                 AlarmScheduler.EXTRA_ATTEMPT, 0),
         )
-        /* test26/C11: safety alarms (hypo recheck, ketone recheck,
-           insulin confirmation) and the test alarm fire IMMEDIATELY.
-           They never wait behind a network sync — sync timeouts
-           (15 s + 15 s) exceed the BroadcastReceiver budget and a
-           delayed hypo retest is a safety defect. fire() enqueues
-           sync+refresh afterwards, which dismisses the alert if
-           another phone already completed the check.
-           Non-urgent reminders may pre-check the server so a check
-           recorded elsewhere does not alarm here, but only with a
-           short timeout; on timeout/failure they still fire. */
-        val safety = isSafetyAlarm(
-            alarm.kind, alarm.urgent, alarm.actionKinds,
-        )
-        if (alarm.kind != "test" && !safety) {
+        /* test35: before ANY alarm rings (glucose slot, basal,
+           insulin confirmation, safety rechecks), pull the server
+           briefly so a check/injection logged on another phone
+           cancels this phone's alarm and notification. Bounded and
+           fail-safe: on timeout/offline the alarm still fires.
+           Safety alarms get a shorter budget. */
+        if (alarm.kind != "test") {
             val pending = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    // test34: no fake 3s timeout around a blocking
-                    // sync (runBlocking ignores cancellation).
-                    // Local refresh only; fire() enqueues the real
-                    // sync, which dismisses if completed elsewhere.
                     val controller = ir.ckar.diabetesapp.integration
                         .AppFactory.controller(
                             context.applicationContext,
                             CoroutineScope(Dispatchers.Default),
                         )
+                    runCatching {
+                        controller.preFireSync(
+                            if (isSafetyAlarm(alarm.kind, alarm.urgent,
+                                    alarm.actionKinds)) 6_000L
+                            else 9_000L)
+                    }
                     runCatching { controller.refreshAlarmsBlocking() }
                     val stillWanted = AlarmScheduler.byId(context, id)
                     if (stillWanted == null) {
                         AlarmScheduler.dismissNotification(context, id)
                         return@launch
                     }
-                    // Fire the fresh registry copy, not the stale
-                    // snapshot captured before refresh.
                     fire(context, stillWanted, id)
                 } finally {
                     pending.finish()

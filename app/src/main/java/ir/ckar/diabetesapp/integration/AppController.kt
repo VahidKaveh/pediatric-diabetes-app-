@@ -267,7 +267,13 @@ class AppController(
     private var lastMealDraftId: String? = null
     private var glucoseManualTimeHhMm: String? = null
     private var mealManualTimeHhMm: String? = null
-    private var shownBasalSnapshot: Triple<String, Double, ir.ckar.diabetesapp.domain.EffectiveBasal>? = null
+    private var shownBasalSnapshot: Pair<String, ir.ckar.diabetesapp.domain.EffectiveBasal>? = null
+    private fun basalSnapshotKey(day: String): String =
+        day + "|" + settings.dose.basalUnits + "|" +
+            settings.doctorTitration.enabled + "|" +
+            settings.doctorTitration.targetLow + "|" +
+            settings.doctorTitration.basalStepUnits + "|" +
+            settings.doctorTitration.appliedKeys.hashCode()
     private var familyDeviceRole: FamilyDeviceRole = FamilyDeviceRole.MOTHER
     private var familyRoleExplicit: Boolean = false
     private var familyMessages: List<FamilyMessage> = emptyList()
@@ -906,9 +912,17 @@ class AppController(
                 "${faNum(it.basalUnits ?: settings.dose.basalUnits)} واحد — ساعت ${tehranTimeFa(it.occurredAtMs)}"
             },
             pendingConfirmFa = pending?.let { pendingDetail(it) },
-            // B34-01/C34-07: Hidden until a signed server source for
-            // appUpdate is decided (Phase 0).
-            updateAvailableFa = null,
+            // test35: server appUpdate is live (own server, sha+signature
+            // verified by downloader); show the update card.
+            updateAvailableFa = run {
+                val upd = settingsMap?.obj("appUpdate")
+                val code = upd?.num("versionCode")?.toLong() ?: 0
+                if (code > platform.appVersionCode() && code > 0) {
+                    "نسخه تازه برنامه آماده است" +
+                        (upd?.str("versionName")?.let { " ($it)" } ?: "") +
+                        ". برای گرفتن و نصبش بزن؛ نصب با تأیید خودت انجام می‌شود."
+                } else null
+            },
             hypoInProgress = hypoStartedAtMs != null,
             dailyTipFa = if (ir.ckar.diabetesapp.domain.tipVisible(
                     tipNextAtMs, nowMs, tipSessionFresh,
@@ -2625,11 +2639,16 @@ class AppController(
         val day = tehranDayKey(nowMs)
         val cached = shownBasalSnapshot?.takeIf {
             _state.value.destination == Destination.BASAL &&
-                it.first == day &&
-                it.second == settings.dose.basalUnits
-        }?.third
-        val eff = cached ?: effectiveBasal(nowMs).also {
-            shownBasalSnapshot = Triple(day, settings.dose.basalUnits, it)
+                it.first == basalSnapshotKey(day)
+        }?.second
+        val fresh = effectiveBasal(nowMs)
+        // test35 safety: a low synced in while this screen is open
+        // must lower the shown/recorded dose; snapshot only prevents
+        // the dose rising back after it was shown reduced.
+        val eff = if (cached != null && cached.units < fresh.units) {
+            cached
+        } else fresh.also {
+            shownBasalSnapshot = basalSnapshotKey(day) to it
         }
         return if (eff.reduced) {
             "${faNum(eff.units)} واحد انسولین پایه ساعت " +
@@ -2718,10 +2737,13 @@ class AppController(
                 settings.dose.basalTime, manualTimeHhMm, now(),
             )
             val basalDay = tehranDayKey(basalMs)
-            val effBasal = shownBasalSnapshot?.takeIf {
-                it.first == basalDay &&
-                    it.second == settings.dose.basalUnits
-            }?.third ?: effectiveBasal(basalMs)
+            val freshBasal = effectiveBasal(basalMs)
+            val snapBasal = shownBasalSnapshot?.takeIf {
+                it.first == basalSnapshotKey(basalDay)
+            }?.second
+            val effBasal = if (snapBasal != null &&
+                snapBasal.units < freshBasal.units) snapBasal
+            else freshBasal
             if (done) shownBasalSnapshot = null
             val basalEntry = newStoredEntry(
                 "basal", if (done) "done" else "missed", basalMs,
@@ -5498,6 +5520,27 @@ class AppController(
             ok = syncNowInternal(pull = true)
         }
         return ok
+    }
+    /** test35: bounded server pull before an alarm rings, so a
+     *  glucose/injection logged on another phone cancels this
+     *  phone's alarm/notification. Fail-safe: timeout/error returns
+     *  false and the alarm still fires. */
+    suspend fun preFireSync(timeoutMs: Long): Boolean {
+        if (syncConfig.endpoint.isBlank() ||
+            secrets.readToken() !is SecretRead.Present) return false
+        return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            if (!loaded) reload()
+            // Bounded retry: if a foreground sync holds the mutex,
+            // wait for it and pull again instead of ringing stale.
+            var ok = syncNowInternal(pull = true, quiet = true)
+            var waited = 0L
+            while (!ok && waited < timeoutMs) {
+                kotlinx.coroutines.delay(500)
+                waited += 500
+                ok = syncNowInternal(pull = true, quiet = true)
+            }
+            ok
+        } ?: false
     }
     fun refreshAlarmsBlocking() {
         kotlinx.coroutines.runBlocking {

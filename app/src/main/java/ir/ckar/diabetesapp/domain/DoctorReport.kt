@@ -84,7 +84,7 @@ fun doctorTableRows(
             return dayLogs.filter {
                 it.kind == EntryKind.GLUCOSE && it.glucose != null &&
                     !it.isContextOnly &&
-                    (it.label.contains("ناشتا") || it.label.startsWith("قبل")) &&
+                    (it.label.contains("ناشتا") || it.label.trim() in setOf("قبل صبحانه", "قبل ناهار", "قبل شام", "قبل غذا")) &&
                     mealAt - it.occurredAtMs in 0..90 * 60_000L
             }.maxByOrNull { it.occurredAtMs }?.glucose
         }

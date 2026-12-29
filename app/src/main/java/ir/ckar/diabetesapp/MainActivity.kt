@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    delay(120_000L)
+                    delay(15_000L)
                     viewModel.controller.refreshFromServerQuietly()
                 }
             }
@@ -199,15 +199,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private var lastNetworkOnline: Boolean? = null
+    private var lastNetworkValidated: Boolean = false
 
     private fun updateCurrentNetworkState() {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         val online = runCatching {
             val active = cm.activeNetwork ?: return@runCatching false
             val caps = cm.getNetworkCapabilities(active) ?: return@runCatching false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        }.getOrDefault(false)
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(true)
         lastNetworkOnline = online
         viewModel.controller.setNetworkOnline(online)
     }
@@ -220,8 +220,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     val caps = cm.getNetworkCapabilities(network)
                     val validated = caps != null &&
-                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     if (validated && lastNetworkOnline != true) {
                         lastNetworkOnline = true
                         viewModel.controller.onNetworkRestored()
@@ -235,10 +234,15 @@ class MainActivity : ComponentActivity() {
             ) {
                 runOnUiThread {
                     val validated =
-                        networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     val wasOnline = lastNetworkOnline
                     lastNetworkOnline = validated
+                    val nowValidated = networkCapabilities.hasCapability(
+                        NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    if (nowValidated && !lastNetworkValidated) {
+                        viewModel.controller.onNetworkRestored()
+                    }
+                    lastNetworkValidated = nowValidated
                     if (validated && wasOnline != true) {
                         viewModel.controller.onNetworkRestored()
                     } else if (!validated && wasOnline == true) {

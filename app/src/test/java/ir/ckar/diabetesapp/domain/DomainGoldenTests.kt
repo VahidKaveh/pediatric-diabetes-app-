@@ -909,8 +909,8 @@ fun main() {
 
     /* ---- learning from synthetic log ---- */
     val learnEntries = mutableListOf<LogEntry>()
-    for (day in 20..24) {
-        val lunchAt = t("2026-12-${day}T13:00")
+    for (day in 5..9) {
+        val lunchAt = t("2026-01-0${day}T13:00")
         learnEntries += meal(
             "L$day", lunchAt, glucose = 120.0, foodUnits = 3.0,
             actualUnits = 4.0, finalUnits = 4.0,
@@ -942,9 +942,9 @@ fun main() {
     /* ---- time / jalali ---- */
     eq("Tehran day key", tehranDayKey(evening), "2026-01-10")
     eq("Jalali of 2026-01-11 Tehran",
-        jalaliOf(t("2026-01-11T12:00")), JalaliDate(1405, 10, 6))
+        jalaliOf(t("2026-01-11T12:00")), JalaliDate(1404, 10, 21))
     eq("Jalali roundtrip",
-        jalaliToGregorianIso(JalaliDate(1405, 10, 6)), "2026-01-11")
+        jalaliToGregorianIso(JalaliDate(1404, 10, 21)), "2026-01-11")
     check("invalid wall time refused",
         tehranWallToMs("2026-02-30T10:00") == null)
     eq("fa digits", faNum(116), "۱۱۶")

@@ -221,7 +221,9 @@ class Test34FixesTest {
         )
     }
 
-    @Test fun postMealCorrectionBlockedAtNight() {
+    @Test fun postMealCorrectionOfficialAtNightStillInjects() {
+        // test35: doctor order gives official 2h correction at night;
+        // night block is only standalone/snack.
         // Dinner 21:30 Tehran (18:00Z), reading 23:30 Tehran (20:00Z)
         val dinnerLate = LogEntry(
             id = "d1", kind = EntryKind.MEAL, status = "injected",
@@ -234,8 +236,8 @@ class Test34FixesTest {
             entries = listOf(dinnerLate),
             dose = DoseSettings(),
         )
-        assertEquals(PostMealCorrectionOutcome.BLOCKED, lateDec.outcome)
-        assertEquals(0.0, lateDec.suggestedUnits, 0.001)
+        assertEquals(PostMealCorrectionOutcome.INJECT, lateDec.outcome)
+        assertTrue(lateDec.suggestedUnits > 0.0)
 
         // Dinner 19:30 Tehran (16:00Z), reading 21:30 Tehran (18:00Z) still injects
         val dinnerEarly = LogEntry(

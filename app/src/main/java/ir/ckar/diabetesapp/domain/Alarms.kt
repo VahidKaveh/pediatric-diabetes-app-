@@ -667,6 +667,19 @@ fun upcomingAlarms(
     /* Food eaten shortly before a pre-meal slot opens its own
        two-hour cycle; the pre-meal alarm must not fire on top of it
        (evening food 18:54, before-dinner slot 20:00). */
+    /* test35: a glucose taken shortly before the slot (any label,
+       e.g. «قبل غذا» or attached to the meal) satisfies the slot;
+       exact-label-only matching re-alarmed after a logged reading. */
+    fun glucoseNearSlot(slotAtMs: Long): Boolean =
+        trusted.any { e ->
+            !e.isContextOnly && e.glucose != null &&
+                !e.unconfirmedDraft && e.status != "pending" &&
+                (e.kind == EntryKind.GLUCOSE ||
+                    e.kind == EntryKind.MEAL) &&
+                e.occurredAtMs <= nowMs + 5 * 60000L &&
+                !e.label.contains("بعد") &&
+                slotAtMs - e.occurredAtMs in -30 * 60000L..45 * 60000L
+        }
     fun recentFoodBefore(slotAtMs: Long): Boolean =
         trusted.any { e ->
             e.kind == EntryKind.MEAL && !e.isPostMealCorrection &&
@@ -687,17 +700,20 @@ fun upcomingAlarms(
                     loggedMealToday(MealKey.BREAKFAST)
                 )
             "beforeLunch" -> slotToday && (
-                loggedGlucoseLabelToday("قبل ناهار") ||
+                loggedGlucoseLabelToday("قبل ناهار", "قبل غذا") ||
+                    glucoseNearSlot(slot.atMs) ||
                     loggedMealToday(MealKey.LUNCH) ||
                     recentFoodBefore(slot.atMs)
                 )
             "beforeSnack" -> slotToday && (
-                loggedGlucoseLabelToday("قبل میان‌وعده") ||
+                loggedGlucoseLabelToday("قبل میان‌وعده", "قبل غذا") ||
+                    glucoseNearSlot(slot.atMs) ||
                     loggedMealToday(MealKey.SNACK) ||
                     recentFoodBefore(slot.atMs)
                 )
             "beforeDinner" -> slotToday && (
-                loggedGlucoseLabelToday("قبل شام") ||
+                loggedGlucoseLabelToday("قبل شام", "قبل غذا") ||
+                    glucoseNearSlot(slot.atMs) ||
                     loggedMealToday(MealKey.DINNER) ||
                     recentFoodBefore(slot.atMs)
                 )
@@ -814,6 +830,7 @@ fun dueAlarms(
         return entries.any { e ->
             ((e.kind == EntryKind.GLUCOSE ||
                 (e.kind == EntryKind.MEAL && e.glucose != null)) &&
+                !e.unconfirmedDraft && e.status != "pending" &&
                 !e.isContextOnly && inRange(e.occurredAtMs)) ||
                 e.readings.any {
                     it.glucose.isFinite() && inRange(it.atMs)
@@ -867,8 +884,53 @@ fun dueAlarms(
                 slotAt(t) - e.occurredAtMs in
                 0..twoHourMinutes * 60000L
         }
+        /* test35: a labelled reading up to 3 h before the slot, or
+           any reading up to 90 min before a pre-meal slot, already
+           satisfies it (logged pre-lunch glucose re-alarmed at the
+           slot because grace was only 30 min and labels were exact). */
+        val slotLabels = when (id) {
+            "fasting" -> setOf("ناشتا / قبل صبحانه", "ناشتا")
+            "beforeLunch" -> setOf("قبل ناهار", "قبل غذا")
+            "beforeSnack" -> setOf("قبل میان‌وعده", "قبل غذا")
+            "beforeDinner" -> setOf("قبل شام", "قبل غذا")
+            "bedtime" -> setOf("قبل خواب")
+            "night" -> setOf("۳ بامداد", "چک شب")
+            else -> emptySet()
+        }
+        val earlyLabelledDone = entries.any { e ->
+            // Exact slot label: up to 3 h early is family intent.
+            // Generic «قبل غذا»: only 90 min, so an earlier meal's
+            // reading cannot cancel this slot.
+            val windowMin = if (e.label.trim() == "قبل غذا") 90 else 180
+            e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
+                !e.unconfirmedDraft && e.status != "pending" &&
+                e.glucose != null && e.label.trim() in slotLabels &&
+                e.occurredAtMs >= slotAt(t) - windowMin * 60000 &&
+                e.occurredAtMs <= nowMs + 5 * 60000
+        }
+        val mealDone = when (id) {
+            "fasting" -> MealKey.BREAKFAST
+            "beforeLunch" -> MealKey.LUNCH
+            "beforeSnack" -> MealKey.SNACK
+            "beforeDinner" -> MealKey.DINNER
+            else -> null
+        }?.let { meal ->
+            entries.any { e ->
+                e.kind == EntryKind.MEAL && e.meal == meal &&
+                    !e.isPostMealCorrection && !e.unconfirmedDraft &&
+                    e.status != "not_injected" &&
+                    e.status != "pending" &&
+                    e.occurredAtMs >= slotAt(t) - 180 * 60000 &&
+                    e.occurredAtMs <= nowMs + 5 * 60000
+            }
+        } ?: false
         if (inWindow && !earlyBedtimeDone && !recentFood &&
-            !glucoseAfter(t, if (id == "night") 60 else 30)
+            !earlyLabelledDone && !mealDone &&
+            !glucoseAfter(t, when (id) {
+                "night" -> 60
+                "beforeLunch", "beforeSnack", "beforeDinner" -> 45
+                else -> 30
+            })
         ) {
             push(id, title, action, slotAt(t), kind = id)
         }
