@@ -18,12 +18,12 @@ data class DoctorTableRow(
     val insulinNoonAfter: Double?,
     val insulinNightBefore: Double?,
     val insulinNightAfter: Double?,
-    val glucoseMorningBefore: Double?,
-    val glucoseMorningAfter: Double?,
-    val glucoseNoonBefore: Double?,
-    val glucoseNoonAfter: Double?,
-    val glucoseNightBefore: Double?,
-    val glucoseNightAfter: Double?,
+    val glucoseMorningBefore: List<Double> = emptyList(),
+    val glucoseMorningAfter: List<Double> = emptyList(),
+    val glucoseNoonBefore: List<Double> = emptyList(),
+    val glucoseNoonAfter: List<Double> = emptyList(),
+    val glucoseNightBefore: List<Double> = emptyList(),
+    val glucoseNightAfter: List<Double> = emptyList(),
     val night3: Double?,
     val noteFa: String,
 )
@@ -76,39 +76,52 @@ fun doctorTableRows(
         fun rapidOf(entries: List<LogEntry>): Double? =
             entries.mapNotNull { givenUnits(it) }
                 .takeIf { it.isNotEmpty() }?.sum()
-        fun glucoseBefore(key: MealKey): Double? {
-            meal(key).firstOrNull { !it.isContextOnly }?.glucose
-                ?.let { return it }
-            val mealAt = meal(key).firstOrNull()?.occurredAtMs
-                ?: return null
-            return dayLogs.filter {
-                it.kind == EntryKind.GLUCOSE && it.glucose != null &&
-                    !it.isContextOnly &&
-                    (it.label.contains("ناشتا") || it.label.trim() in setOf("قبل صبحانه", "قبل ناهار", "قبل شام", "قبل غذا")) &&
-                    mealAt - it.occurredAtMs in 0..90 * 60_000L
-            }.maxByOrNull { it.occurredAtMs }?.glucose
+        // test36: every real reading, at its measured time. A meal
+        // carrying a fingerstick from minutes earlier is contextOnly
+        // by age, but the reading is real and belongs in the table.
+        data class Reading(val atMs: Long, val value: Double, val key: String, val label: String, val meal: MealKey?)
+        val readings = dayLogs.mapNotNull { e ->
+            val atMs = e.glucoseMeasuredAtMs
+                ?: if (e.isContextOnly) null else e.occurredAtMs
+            if (e.glucose != null && e.glucose.isFinite() && atMs != null &&
+                (e.kind == EntryKind.GLUCOSE || e.kind == EntryKind.MEAL))
+                Reading(atMs, e.glucose, e.key, e.label, e.meal) else null
+        }.sortedByDescending { it.meal != null }
+            .distinctBy { it.atMs to it.value }
+            .sortedBy { it.atMs }
+        val used = mutableSetOf<String>()
+        fun take(list: List<Reading>): List<Double> {
+            val fresh = list.filter { it.key !in used }
+            used += fresh.map { it.key }
+            return fresh.map { it.value }
         }
-        fun glucoseAfter(key: MealKey): Double? {
+        fun glucoseBefore(key: MealKey): List<Double> {
             val mealAt = meal(key).firstOrNull()?.occurredAtMs
-                ?: return null
-            val nextMealAt = dayLogs.filter {
+            val labels = when (key) {
+                MealKey.BREAKFAST -> setOf("ناشتا / قبل صبحانه", "ناشتا", "قبل صبحانه")
+                MealKey.LUNCH -> setOf("قبل ناهار", "قبل غذا")
+                MealKey.DINNER -> setOf("قبل شام", "قبل غذا")
+                else -> setOf("قبل غذا")
+            }
+            return take(readings.filter { r ->
+                r.meal == key && !dayLogs.first { it.key == r.key }.isPostMealCorrection ||
+                (r.label.trim() in labels &&
+                    (mealAt == null || mealAt - r.atMs in 0..180 * 60_000L))
+            })
+        }
+        fun glucoseAfter(key: MealKey): List<Double> {
+            val mealAt = meal(key).firstOrNull()?.occurredAtMs ?: return emptyList()
+            val nextMainAt = dayLogs.filter {
                 it.kind == EntryKind.MEAL && !it.isPostMealCorrection &&
-                    it.status in setOf(
-                        "injected", "no_insulin", "not_injected") &&
-                    it.occurredAtMs > mealAt
+                    it.meal != MealKey.SNACK && it.occurredAtMs > mealAt
             }.minOfOrNull { it.occurredAtMs } ?: Long.MAX_VALUE
-            val candidates = dayLogs.filter {
-                it.glucose != null && !it.isContextOnly &&
-                    it.occurredAtMs > mealAt &&
-                    it.occurredAtMs < nextMealAt &&
-                    it.occurredAtMs - mealAt in 90 * 60_000L..180 * 60_000L
-            }
-            val labelled = candidates.filter {
-                it.label.contains("دو ساعت بعد")
-            }
-            return (labelled.ifEmpty { candidates }).minByOrNull {
-                kotlin.math.abs(it.occurredAtMs - mealAt - 120 * 60_000L)
-            }?.glucose
+            return take(readings.filter { r ->
+                r.atMs > mealAt && r.atMs < nextMainAt &&
+                    (!r.label.trim().startsWith("قبل") || r.label.trim() == "قبل خواب") && (
+                    r.atMs - mealAt in 60 * 60_000L..300 * 60_000L ||
+                    r.label.contains("دو ساعت بعد") ||
+                    (key == MealKey.DINNER && r.label.trim() == "قبل خواب"))
+            })
         }
         fun correctionAfter(key: MealKey): Double? {
             val mealAt = meal(key).firstOrNull()?.occurredAtMs
@@ -124,14 +137,29 @@ fun doctorTableRows(
             it.kind == EntryKind.BASAL && it.status == "done"
         }.mapNotNull { it.basalUnits }.sum()
             .takeIf { it > 0 }
-        val night3 = dayLogs.filter {
-            tehranMinutesOfDay(it.occurredAtMs) in 120..270 &&
-                it.glucose != null
+        val night3Reading = readings.filter {
+            tehranMinutesOfDay(it.atMs) in 120..270
         }.minByOrNull {
-            kotlin.math.abs(tehranMinutesOfDay(it.occurredAtMs) - 180)
-        }?.glucose
-        val notes = dayLogs.map { it.note.trim() }
-            .filter { it.isNotEmpty() }.distinct()
+            kotlin.math.abs(tehranMinutesOfDay(it.atMs) - 180)
+        }
+        val night3 = night3Reading?.value
+        // Before cells first: a reading carried by lunch is
+        // before-lunch even if it is also 2h after breakfast.
+        val gMorningBefore = glucoseBefore(MealKey.BREAKFAST)
+        val gNoonBefore = glucoseBefore(MealKey.LUNCH)
+        val gNightBefore = glucoseBefore(MealKey.DINNER)
+        val gMorningAfter = glucoseAfter(MealKey.BREAKFAST)
+        val gNoonAfter = glucoseAfter(MealKey.LUNCH)
+        val gNightAfter = glucoseAfter(MealKey.DINNER)
+        if (night3Reading != null) used += night3Reading.key
+        val leftover = readings.filter { it.key !in used }
+        val extraFa = if (leftover.isEmpty()) "" else
+            "قندهای دیگر: " + leftover.joinToString("، ") {
+                "${faNum(it.value)} ساعت ${tehranTimeFa(it.atMs)}"
+            }
+        val notes = (dayLogs.map { it.note.trim() }
+            .filter { it.isNotEmpty() }.distinct() +
+            listOfNotNull(extraFa.ifBlank { null }))
             .joinToString("؛ ")
         DoctorTableRow(
             dateFa = formatJalaliFa(dayLogs.first().occurredAtMs),
@@ -141,12 +169,12 @@ fun doctorTableRows(
             insulinNoonAfter = correctionAfter(MealKey.LUNCH),
             insulinNightBefore = rapidOf(meal(MealKey.DINNER)),
             insulinNightAfter = correctionAfter(MealKey.DINNER),
-            glucoseMorningBefore = glucoseBefore(MealKey.BREAKFAST),
-            glucoseMorningAfter = glucoseAfter(MealKey.BREAKFAST),
-            glucoseNoonBefore = glucoseBefore(MealKey.LUNCH),
-            glucoseNoonAfter = glucoseAfter(MealKey.LUNCH),
-            glucoseNightBefore = glucoseBefore(MealKey.DINNER),
-            glucoseNightAfter = glucoseAfter(MealKey.DINNER),
+            glucoseMorningBefore = gMorningBefore,
+            glucoseMorningAfter = gMorningAfter,
+            glucoseNoonBefore = gNoonBefore,
+            glucoseNoonAfter = gNoonAfter,
+            glucoseNightBefore = gNightBefore,
+            glucoseNightAfter = gNightAfter,
             night3 = night3,
             noteFa = notes,
         )
@@ -168,11 +196,12 @@ fun doctorReportRows(
         insulinMorningFa = insulinMorning,
         insulinNoonFa = pairFaTrim(r.insulinNoonBefore, r.insulinNoonAfter),
         insulinNightFa = pairFaTrim(r.insulinNightBefore, r.insulinNightAfter),
-        glucoseMorningFa = pairFa(
-            r.glucoseMorningBefore, r.glucoseMorningAfter),
-        glucoseNoonFa = pairFa(r.glucoseNoonBefore, r.glucoseNoonAfter),
-        glucoseNightFa = pairFa(
-            r.glucoseNightBefore, r.glucoseNightAfter),
+        glucoseMorningFa = (r.glucoseMorningBefore + r.glucoseMorningAfter)
+            .joinToString(" / ") { faNum(it) }.ifEmpty { "—" },
+        glucoseNoonFa = (r.glucoseNoonBefore + r.glucoseNoonAfter)
+            .joinToString(" / ") { faNum(it) }.ifEmpty { "—" },
+        glucoseNightFa = (r.glucoseNightBefore + r.glucoseNightAfter)
+            .joinToString(" / ") { faNum(it) }.ifEmpty { "—" },
         night3Fa = r.night3?.let { faNum(it) } ?: "—",
         noteFa = r.noteFa,
     )

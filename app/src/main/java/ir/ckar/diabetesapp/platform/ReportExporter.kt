@@ -102,8 +102,12 @@ object ReportExporter {
     ): File {
         val pageWidth = 842; val pageHeight = 595; val margin = 28f
         val usable = pageWidth - margin * 2
-        val regular = Typeface.DEFAULT
-        val bold = Typeface.DEFAULT_BOLD
+        val regular = runCatching {
+            ResourcesCompat.getFont(context, R.font.vazirmatn_regular)
+        }.getOrNull() ?: Typeface.DEFAULT
+        val bold = runCatching {
+            ResourcesCompat.getFont(context, R.font.vazirmatn_bold)
+        }.getOrNull() ?: Typeface.DEFAULT_BOLD
         fun paint(size: Float, tf: Typeface, color: Int = Color.BLACK) =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = size; typeface = tf; this.color = color
@@ -324,12 +328,12 @@ object ReportExporter {
                     listOf(numCell(r.insulinNoonAfter, 1)),
                     listOf(numCell(r.insulinNightBefore, 1)),
                     listOf(numCell(r.insulinNightAfter, 1)),
-                    listOf(numCell(r.glucoseMorningBefore)),
-                    listOf(numCell(r.glucoseMorningAfter)),
-                    listOf(numCell(r.glucoseNoonBefore)),
-                    listOf(numCell(r.glucoseNoonAfter)),
-                    listOf(numCell(r.glucoseNightBefore)),
-                    listOf(numCell(r.glucoseNightAfter)),
+                    listOf(r.glucoseMorningBefore.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
+                    listOf(r.glucoseMorningAfter.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
+                    listOf(r.glucoseNoonBefore.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
+                    listOf(r.glucoseNoonAfter.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
+                    listOf(r.glucoseNightBefore.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
+                    listOf(r.glucoseNightAfter.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
                     listOf(numCell(r.night3)),
                     listOf(r.noteFa.ifBlank { "—" }),
                 )

@@ -122,9 +122,9 @@ class Test33DoctorTableTest {
         org.junit.Assert.assertEquals(5.0, r.insulinNoonBefore!!, 0.0)
         org.junit.Assert.assertEquals(2.0, r.insulinNoonAfter!!, 0.0)
         org.junit.Assert.assertNull(r.insulinNightBefore)
-        org.junit.Assert.assertEquals(297.0, r.glucoseMorningBefore!!, 0.0)
-        org.junit.Assert.assertEquals(210.0, r.glucoseMorningAfter!!, 0.0)
-        org.junit.Assert.assertEquals(205.0, r.glucoseNoonBefore!!, 0.0)
+        org.junit.Assert.assertTrue(listOf(297.0) == r.glucoseMorningBefore)
+        org.junit.Assert.assertTrue(listOf(210.0) == r.glucoseMorningAfter)
+        org.junit.Assert.assertTrue(listOf(205.0) == r.glucoseNoonBefore)
         org.junit.Assert.assertEquals(317.0, r.night3!!, 0.0)
         // Food report is separate and excludes the correction dose.
         val food = foodReportRows(logs, base - 86400000L, base + 86400000L)

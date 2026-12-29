@@ -55,7 +55,7 @@ class Test34FixesTest {
         )
         val rows = doctorTableRows(
             logs, base - 86400000L, base + 86400000L)
-        assertEquals(150.0, rows[0].glucoseMorningAfter!!, 0.001)
+        assertTrue(listOf(150.0) == rows[0].glucoseMorningAfter)
     }
 
     @Test fun standaloneCorrectionBlockedAtNightUnlabelled() {
@@ -110,12 +110,12 @@ class Test34FixesTest {
         assertFalse(s.useFixedCoefficient)
     }
 
-    @Test fun ownFamilyMessageHasNoUnreadCard() {
+    @Test fun ownFamilyMessageHasUnreadCard() {
         val msg = FamilyMessage(
             id = "m1", targetRole = FamilyDeviceRole.ALL,
             bodyFa = "test", createdAtMs = 1000, senderDeviceId = "dev1",
         )
-        assertNull(nextUnreadMessageFor(
+        assertEquals(msg, nextUnreadMessageFor(
             listOf(msg), FamilyDeviceRole.MOTHER, "dev1"))
     }
 
@@ -318,13 +318,13 @@ class Test34FixesTest {
             listOf(unlabelled, lunch),
             mealAt - 86400_000L, mealAt + 86400_000L,
         )
-        assertNull(rows[0].glucoseNoonBefore)
+        assertTrue(rows[0].glucoseNoonBefore.isEmpty())
         val preMeal = unlabelled.copy(id = "g-pre", glucose = 135.0, label = "قبل ناهار")
         val rows2 = doctorTableRows(
             listOf(preMeal, lunch),
             mealAt - 86400_000L, mealAt + 86400_000L,
         )
-        assertEquals(135.0, rows2[0].glucoseNoonBefore!!, 0.001)
+        assertTrue(listOf(135.0) == rows2[0].glucoseNoonBefore)
     }
 
     @Test fun basalStepMessageUsesConfiguredStep() {

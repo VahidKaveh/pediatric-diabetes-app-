@@ -255,12 +255,19 @@ fun checkAlarms(
        context-only) plus hypo-event readings. Future stamps clear
        nothing (5 min skew grace). */
     val readings = (
-        entries.filter {
-            (it.kind == EntryKind.GLUCOSE || it.kind == EntryKind.MEAL) &&
-                it.glucose != null && it.glucose.isFinite() &&
-                !it.isContextOnly
-        }.map {
-            AlarmReading(it.occurredAtMs, it.key, it.glucose!!, it)
+        entries.mapNotNull { e ->
+            // test36: a meal may carry a real fingerstick measured
+            // minutes before the meal (glucoseAgeMinutes > 0 makes
+            // isContextOnly). That reading is real at its measured
+            // time and must clear checks due around it; only a
+            // context value with no measured time is excluded.
+            val atMs = e.glucoseMeasuredAtMs
+                ?: if (e.isContextOnly) null else e.occurredAtMs
+            if ((e.kind == EntryKind.GLUCOSE ||
+                    e.kind == EntryKind.MEAL) &&
+                e.glucose != null && e.glucose.isFinite() &&
+                atMs != null
+            ) AlarmReading(atMs, e.key, e.glucose, e) else null
         } + entries.flatMap { e ->
             e.readings.filter { it.glucose.isFinite() }.map { r ->
                 AlarmReading(r.atMs, e.key, r.glucose, e)
@@ -672,13 +679,15 @@ fun upcomingAlarms(
        exact-label-only matching re-alarmed after a logged reading. */
     fun glucoseNearSlot(slotAtMs: Long): Boolean =
         trusted.any { e ->
-            !e.isContextOnly && e.glucose != null &&
+            val atMs = e.glucoseMeasuredAtMs
+                ?: if (e.isContextOnly) null else e.occurredAtMs
+            atMs != null && e.glucose != null &&
                 !e.unconfirmedDraft && e.status != "pending" &&
                 (e.kind == EntryKind.GLUCOSE ||
                     e.kind == EntryKind.MEAL) &&
-                e.occurredAtMs <= nowMs + 5 * 60000L &&
+                atMs <= nowMs + 5 * 60000L &&
                 !e.label.contains("بعد") &&
-                slotAtMs - e.occurredAtMs in -30 * 60000L..45 * 60000L
+                slotAtMs - atMs in -30 * 60000L..45 * 60000L
         }
     fun recentFoodBefore(slotAtMs: Long): Boolean =
         trusted.any { e ->
@@ -831,7 +840,9 @@ fun dueAlarms(
             ((e.kind == EntryKind.GLUCOSE ||
                 (e.kind == EntryKind.MEAL && e.glucose != null)) &&
                 !e.unconfirmedDraft && e.status != "pending" &&
-                !e.isContextOnly && inRange(e.occurredAtMs)) ||
+                (e.glucoseMeasuredAtMs
+                    ?: if (e.isContextOnly) null else e.occurredAtMs)
+                    ?.let { inRange(it) } == true) ||
                 e.readings.any {
                     it.glucose.isFinite() && inRange(it.atMs)
                 }
@@ -962,8 +973,10 @@ fun dueAlarms(
     val lastReadingMs = entries.maxOfOrNull { e ->
         val candidates = mutableListOf<Long>()
         if ((e.kind == EntryKind.GLUCOSE || e.kind == EntryKind.MEAL) &&
-            e.glucose != null && !e.isContextOnly
-        ) candidates += e.occurredAtMs
+            e.glucose != null
+        ) (e.glucoseMeasuredAtMs
+            ?: if (e.isContextOnly) null else e.occurredAtMs)
+            ?.let { candidates += it }
         e.readings.filter { it.glucose.isFinite() }
             .forEach { candidates += it.atMs }
         candidates.filter { it <= nowMs + 5 * 60000 }.maxOrNull() ?: 0L

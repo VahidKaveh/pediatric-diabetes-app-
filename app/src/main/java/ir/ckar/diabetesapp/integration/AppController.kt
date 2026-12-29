@@ -5232,9 +5232,11 @@ class AppController(
             if (mergedMsgs != familyMessages) {
                 familyMessages = mergedMsgs
                 persistFamilyState()
-                notifyNewFamilyMessagesIfNeeded()
                 changed = true
             }
+            // test36: notify even when the pull brought no change
+            // (message already added locally by sendFamilyMessage).
+            notifyNewFamilyMessagesIfNeeded()
             settingsMap?.let { cur ->
                 val updatedMap = LinkedHashMap(cur)
                 updatedMap["familyMessages"] = familyMessages.map(::familyMessageToMap)
@@ -5342,11 +5344,8 @@ class AppController(
         var changed = false
         for (msg in familyMessages) {
             if ((familyRoleExplicit && !msg.isForRole(familyDeviceRole)) || msg.isReadBy(familyDeviceRole)) continue
-            // Own ALL message: no notification. Explicit test
-            // message to this phone's own role: notify.
-            if (msg.senderDeviceId != null &&
-                msg.senderDeviceId == syncConfig.deviceId &&
-                msg.targetRole != familyDeviceRole) continue
+            // test36: ALL / own-role messages notify on the sender
+            // phone too; other-role messages filtered above.
             if (msg.id !in notifiedFamilyMsgIds) {
                 notifiedFamilyMsgIds += msg.id
                 changed = true
@@ -5441,6 +5440,9 @@ class AppController(
             if (sent) {
                 runCatching { pullServerState() }
             }
+            // test36: sender phone gets card + notification for
+            // ALL / own-role messages immediately after sending.
+            notifyNewFamilyMessagesIfNeeded()
             update {
                 it.copy(familyMessages = it.familyMessages.copy(
                     targetRoleWire = target.wire,
