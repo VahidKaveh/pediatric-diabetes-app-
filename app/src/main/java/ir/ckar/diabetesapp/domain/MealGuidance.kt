@@ -68,22 +68,29 @@ fun computeMealGuidance(
     val recentWindowMs = 4 * 3_600_000L
     val prevMealWindowMs = 5 * 3_600_000L
 
+    /* test40: judge freshness by the MEASURED time, not the meal
+       row's stamp — a reading taken 2 h ago and attached to a
+       meal now must not be presented as the current state. */
     val latestGlucoseEntry = trusted
-        .filter {
-            (it.kind == EntryKind.GLUCOSE || it.kind == EntryKind.MEAL) &&
-                !it.isContextOnly &&
-                it.glucose != null &&
-                nowMs - it.occurredAtMs in 0..recentWindowMs
+        .mapNotNull { e ->
+            if ((e.kind != EntryKind.GLUCOSE &&
+                    e.kind != EntryKind.MEAL) ||
+                e.glucose == null || !e.glucose.isFinite()
+            ) return@mapNotNull null
+            val measuredMs = e.glucoseMeasuredAtMs
+                ?: if (e.isContextOnly) null else e.occurredAtMs
+            measuredMs?.let { e to it }
         }
-        .maxByOrNull { it.occurredAtMs }
+        .filter { nowMs - it.second in 0..recentWindowMs }
+        .maxByOrNull { it.second }
     /* test26: a reading older than 90 minutes must not be presented
        as the current state («قند هنوز بالاست» hours later). */
     val freshGlucoseEntry = latestGlucoseEntry?.takeIf {
-        nowMs - it.occurredAtMs in 0..90 * 60_000L
+        nowMs - it.second in 0..90 * 60_000L
     }
-    val lastGlucose = freshGlucoseEntry?.glucose
+    val lastGlucose = freshGlucoseEntry?.first?.glucose
     val lastGlucoseTimeFa = freshGlucoseEntry?.let {
-        tehranTimeFa(it.occurredAtMs)
+        tehranTimeFa(it.second)
     }
 
     val recentHypo = trusted.any {
@@ -133,9 +140,10 @@ fun computeMealGuidance(
                 !it.isContextOnly &&
                 it.glucose != null &&
                 it.label.contains("دو ساعت") &&
-                nowMs - it.occurredAtMs in 0..90 * 60_000L
+                nowMs - (it.glucoseMeasuredAtMs ?: it.occurredAtMs) in
+                0..90 * 60_000L
         }
-        .maxByOrNull { it.occurredAtMs }
+        .maxByOrNull { it.glucoseMeasuredAtMs ?: it.occurredAtMs }
         ?.glucose
         ?.let { it > settings.threshold } == true
 

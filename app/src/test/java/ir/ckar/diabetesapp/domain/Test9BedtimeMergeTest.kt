@@ -319,8 +319,10 @@ class Test9BedtimeMergeTest {
         assertEquals(t("2027-01-11T01:40"), highAlarms.first().atMs)
     }
 
-    /* Food eaten AFTER the bedtime reading drives its own check. */
-    @Test fun mealAfterBedtimeKeepsItsTwoHour() {
+    /* test40: a calm snack eaten AFTER the bedtime reading folds
+       into the doctor's 03:00 night check — no separate 01:00
+       wake-up. (Danger signals keep it; see Test40.) */
+    @Test fun snackAfterBedtimeFoldsIntoNightCheck() {
         val entries = listOf(
             basal("2027-01-10T11:00"),
             meal("dinner", "2027-01-10T20:00"),
@@ -332,13 +334,10 @@ class Test9BedtimeMergeTest {
         )
         val alarms = upcoming("2027-01-10T23:05", entries)
         assertTrue(
-            "snack two-hour kept: $alarms",
-            alarms.any {
-                it.id == "twoHour:snack" &&
-                    it.atMs == t("2027-01-11T01:00")
-            },
+            "snack two-hour folded: $alarms",
+            alarms.none { it.id == "twoHour:snack" },
         )
-        assertEquals(t("2027-01-11T01:00"), alarms.first().atMs)
+        assertEquals(t("2027-01-11T03:00"), alarms.first().atMs)
     }
 
     /* A pending correction confirmation is never merged away. */

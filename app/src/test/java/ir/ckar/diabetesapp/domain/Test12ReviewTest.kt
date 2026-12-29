@@ -167,7 +167,14 @@ class Test12ReviewTest {
                 kind = EntryKind.BASAL, status = "done",
                 occurredAtMs = t("2027-01-10T11:00"), basalUnits = 21.0),
             glucose("bed", "2027-01-10T22:30", 140.0, "قبل خواب"),
-            meal("snack", "2027-01-10T23:00", 1.0, key = MealKey.SNACK),
+            // test40: a calm night snack folds into 03:00, so this
+            // fixture uses a ketone-threshold high snack glucose:
+            // its two-hour check is a real earlier alarm and the
+            // next-step card must show it, not hide it.
+            meal(
+                "snack", "2027-01-10T23:00", 1.0, key = MealKey.SNACK,
+                glucose = 300.0,
+            ),
         )
         val alarms = upcoming("2027-01-10T23:05", entries)
         val decision = decideNextStep(

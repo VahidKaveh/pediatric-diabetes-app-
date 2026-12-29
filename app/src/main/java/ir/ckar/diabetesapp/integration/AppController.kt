@@ -682,6 +682,15 @@ class AppController(
             nightCheckEnabled = settings.nightCheckEnabled,
             nightCheckTime = settings.nightCheckTime,
             remindNight = settings.remindNight,
+            /* test40: per-meal start cards respect their reminder
+               switches. Doctor-ordered due cards (basal, two-hour
+               correction check, bedtime, night) are NOT hidden by
+               a reminder toggle — the toggle only silences the
+               alarm, never the clinical step itself. */
+            remindBreakfast = settings.alarms.fasting.enabled,
+            remindLunch = settings.alarms.beforeLunch.enabled,
+            remindSnack = settings.alarms.beforeSnack.enabled,
+            remindDinner = settings.alarms.beforeDinner.enabled,
             nextAlarm = alarms.firstOrNull { it.atMs > nowMs },
             nextAlarms = alarms,
             hypoThreshold = settings.dose.hypoThreshold,
@@ -718,6 +727,20 @@ class AppController(
                     "NIGHT" -> NextStepUi.DueNow(
                         titleFa = "تست قند شب",
                         detailFa = "الان قند شب را بگیر و ثبت کن.",
+                        actionLabelFa = "ثبت قند",
+                        target = Destination.GLUCOSE,
+                    )
+                    /* test40: overdue safety recheck card. */
+                    "CHECK" -> NextStepUi.DueNow(
+                        titleFa = decision.dueTitleFa
+                            ?: "چک دوباره قند",
+                        detailFa = if (
+                            decision.dueTitleFa?.contains("کتون") == true
+                        ) {
+                            "الان قند و کتون را چک کن و ثبت کن."
+                        } else {
+                            "الان قند را بگیر و ثبت کن."
+                        },
                         actionLabelFa = "ثبت قند",
                         target = Destination.GLUCOSE,
                     )
@@ -800,7 +823,13 @@ class AppController(
         if (glucoseAdviceFa != null &&
             nowMs - glucoseAdviceAtMs > 6 * 3600_000L
         ) { glucoseAdviceFa = null; glucoseAdviceSummaryFa = null; ketonePrompt = false }
-        val bedtimeMinutes = timeToMinutes(settings.dose.bedtimeTime) ?: 1320
+        /* test40: one bedtime everywhere (learned/alarm slot),
+           never the stale dose default — same rule as test28
+           for the next-step card, now also for the stale-prompt
+           sweep and the daily-tip context. */
+        val bedtimeMinutes = timeToMinutes(
+            learnedTimes["bedtime"] ?: settings.alarms.bedtime.time,
+        ) ?: 1320
         if (staleBedtimePromptSatisfied(
                 logs, nowMs, bedtimeMinutes, glucoseAdviceFa,
             )
@@ -5501,7 +5530,13 @@ class AppController(
     private fun notifyNewFamilyMessagesIfNeeded() {
         var changed = false
         for (msg in familyMessages) {
-            if ((familyRoleExplicit && !msg.isForRole(familyDeviceRole)) || msg.isReadBy(familyDeviceRole)) continue
+            if ((familyRoleExplicit && !msg.isForRole(familyDeviceRole)) || msg.isReadBy(familyDeviceRole)) {
+                /* test40: read on another phone (or not for this
+                   phone) — the stale notification must not stay
+                   in the shade as if it were new. */
+                platform.cancelFamilyMessage(msg.id)
+                continue
+            }
             // test36: ALL / own-role messages notify on the sender
             // phone too; other-role messages filtered above.
             if (msg.id !in notifiedFamilyMsgIds) {
@@ -5619,10 +5654,13 @@ class AppController(
         // test30: «دیدم» must always close a displayed card, even
         // if it was sent from this phone or the role changed after
         // it rendered. Receipt still records this device role.
+        // test40: an ALL message sent from this phone could never
+        // be acked (target ALL != own role), so its card stayed
+        // forever; ALL and own-role messages always mark read.
         val updated = familyMessages.map { m ->
             if (m.id == messageId && !m.isReadBy(familyDeviceRole) &&
                 (m.senderDeviceId != syncConfig.deviceId ||
-                    m.targetRole == familyDeviceRole)) {
+                    m.isForRole(familyDeviceRole))) {
                 m.markRead(familyDeviceRole, nowMs)
             } else m
         }

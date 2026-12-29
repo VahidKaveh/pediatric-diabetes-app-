@@ -238,6 +238,135 @@ fun twoHourMergedIntoBedtime(
     return true
 }
 
+/* ---------- night snack merge (test40) ----------
+ * A SNACK is not a main meal: its two-hour follow-up is an
+ * app-generated check, not the doctor's official post-meal
+ * correction check (breakfast/lunch/dinner, never merged here).
+ * When that follow-up falls inside the sleep window, waking the
+ * child only for it — snack 22:57, «check at 00:57», then the
+ * doctor's 03:00 night check anyway — is a duplicate wake-up.
+ * The snack check folds into the already-scheduled night check
+ * (or, for a snack eaten around that check, into the morning
+ * fasting check). It merges ONLY when every safety signal is
+ * calm; any real risk keeps the separate check:
+ * illness/symptoms/fever, a positive ketone, a low or low-ish
+ * (<90) or ketone-threshold-high latest reading, a recent hypo,
+ * unknown carbs, a dose that was needed but not injected,
+ * evening activity, or no real reading near the snack at all.
+ * Hypo retest, ketone recheck, sick recheck, late fat/protein
+ * and high recheck keep their own rules and are never removed
+ * by this merge. Without the night check there is no scheduled
+ * wake-up to fold into, so the snack check stays. */
+fun nightSnackTwoHourMerged(
+    snack: LogEntry,
+    dueMs: Long,
+    entries: List<LogEntry>,
+    nowMs: Long,
+    bedtimeMinutes: Int,
+    nightCheckEnabled: Boolean,
+    nightMinutes: Int,
+    fastingMinutes: Int,
+    hypoThreshold: Double,
+    ketoneThreshold: Double,
+): Boolean {
+    if (snack.kind != EntryKind.MEAL || snack.meal != MealKey.SNACK ||
+        snack.isPostMealCorrection || !snack.trusted ||
+        snack.deletedAtMs != null
+    ) return false
+    /* A dose that was needed but not given, or an unconfirmed
+       dose, keeps its check; injected / deliberately no-insulin
+       snacks may fold. */
+    if (snack.status !in listOf("injected", "no_insulin")) return false
+    /* The bedtime REMINDER toggle does not matter here: the
+       configured bedtime still marks the sleep window, and the
+       covering night check is what must exist. */
+    if (!nightCheckEnabled) return false
+    if (snack.hasUnknownCarbs || snack.sickDay ||
+        snack.symptoms.isNotEmpty() || snack.snackContext.illness ||
+        snack.snackContext.fever || snack.snackContext.activity ||
+        (!snack.ketoneResult.isNullOrEmpty() &&
+            snack.ketoneResult != "negative")
+    ) return false
+    /* Sleep window: from tonight's bedtime slot until the fasting
+       window opens. A snack check due before bedtime is a waking
+       check and stays. */
+    val bedtimeSlotMs = tehranSlotMs(dueMs, bedtimeMinutes)
+    val sleepStartMs = if (bedtimeSlotMs <= dueMs) bedtimeSlotMs
+    else bedtimeSlotMs - 86400000
+    if (dueMs < sleepStartMs) return false
+    val fastingMs = nextSlotAfterMs(sleepStartMs, fastingMinutes)
+    if (dueMs >= fastingMs) return false
+    /* The night check must actually cover this snack: it is the
+       next wake-up at/after the due time, or it falls between
+       the snack and its due time (that reading already shows
+       most of the snack's effect), or the snack was eaten in
+       the two hours right after it (fold into fasting). A snack
+       long after the night check keeps its own morning check. */
+    val nightAfterSnackMs = nextSlotAfterMs(
+        snack.occurredAtMs - 1, nightMinutes,
+    )
+    /* Same sleep cycle only: tomorrow's night check never covers
+       a snack eaten after tonight's, and a snack after the night
+       check keeps its own check (folding it into fasting would
+       delay it by hours). Lateness is bounded: a due more than
+       150 min before the night check is a waking/bedtime check,
+       not a duplicate of 03:00. A night reading between snack
+       and due covers only when it is at least an hour after the
+       snack, so it actually shows the snack's effect. */
+    val coveredByNight = nightAfterSnackMs < fastingMs && (
+        (dueMs <= nightAfterSnackMs &&
+            nightAfterSnackMs - dueMs <= 150 * 60000L) ||
+            (nightAfterSnackMs in snack.occurredAtMs..dueMs &&
+                nightAfterSnackMs - snack.occurredAtMs >=
+                60 * 60000L &&
+                dueMs - nightAfterSnackMs <= 60 * 60000L)
+        )
+    if (!coveredByNight) return false
+    /* Safety scan over the trusted log around the snack. */
+    val trusted = entries.filter { it.trusted && it.deletedAtMs == null }
+    val danger = trusted.any { e ->
+        e.occurredAtMs <= nowMs + 5 * 60000 &&
+            (((e.sickDay || e.symptoms.isNotEmpty() ||
+                e.snackContext.illness || e.snackContext.fever) &&
+                e.occurredAtMs >= snack.occurredAtMs - 12 * 3600000) ||
+                (!e.ketoneResult.isNullOrEmpty() &&
+                    e.ketoneResult != "negative" &&
+                    e.occurredAtMs >= snack.occurredAtMs - 4 * 3600000))
+    }
+    if (danger) return false
+    /* Real readings near the snack (measured time, any label). */
+    val readings = trusted.flatMap { e ->
+        val topMs = if ((e.kind == EntryKind.GLUCOSE ||
+                e.kind == EntryKind.MEAL) &&
+            e.glucose != null && e.glucose.isFinite()
+        ) e.glucoseMeasuredAtMs
+            ?: if (e.isContextOnly) null else e.occurredAtMs
+        else null
+        (listOfNotNull(topMs?.let { it to e.glucose!! }) +
+            e.readings.filter { it.glucose.isFinite() }
+                .map { it.atMs to it.glucose })
+            .filter { it.first <= nowMs + 5 * 60000 }
+    }
+    /* No real reading near the snack: never fold blind. */
+    val nearSnack = readings.any {
+        it.first >= snack.occurredAtMs - 90 * 60000 &&
+            it.first <= snack.occurredAtMs + 30 * 60000
+    }
+    if (!nearSnack) return false
+    /* A recent hypo keeps the check even if glucose recovered. */
+    if (readings.any {
+            it.second < hypoThreshold &&
+                it.first >= snack.occurredAtMs - 3 * 3600000
+        }
+    ) return false
+    /* Latest reading low-ish or ketone-threshold high: keep. */
+    val latest = readings.maxByOrNull { it.first } ?: return false
+    if (latest.second < maxOf(hypoThreshold, 90.0) ||
+        latest.second >= ketoneThreshold
+    ) return false
+    return true
+}
+
 /** Follow-up check alarms derived from the log itself. */
 fun checkAlarms(
     nowMs: Long,
@@ -346,6 +475,18 @@ fun checkAlarms(
                     bedtimeAnchor, bedtimeBlocked,
                     e.occurredAtMs, dueMs, sleepBoundaryMs,
                     hypoThreshold, alarms.hypoRetestEnabled,
+                )
+            ) continue
+            /* test40: a calm night snack folds into the doctor's
+               night check instead of waking the child twice.
+               Main meals never take this path. */
+            if (nightSnackTwoHourMerged(
+                    e, dueMs, entries, nowMs,
+                    timeToMinutes(alarms.bedtime.time) ?: 22 * 60,
+                    nightCheckEnabled && alarms.night.enabled,
+                    timeToMinutes(alarms.night.time) ?: 3 * 60,
+                    timeToMinutes(alarms.fasting.time) ?: 9 * 60,
+                    hypoThreshold, ketoneThreshold,
                 )
             ) continue
             val mealFa = e.meal?.fa ?: "غذا"
@@ -510,11 +651,49 @@ fun checkAlarms(
            (illness/symptoms/large ketone keep this recheck, and a
            positive ketone keeps its own ketone recheck above).
            With no night check in settings this recheck stays. */
-        val mergedIntoNight = bedtimeAnchor != null && !bedtimeBlocked &&
+        val mergedIntoNight = (bedtimeAnchor != null && !bedtimeBlocked &&
             lastReading.key == bedtimeAnchor.key &&
             lastReading.atMs == bedtimeAnchor.occurredAtMs &&
             nightMs != null && dueMs <= nightMs &&
-            nightMs - dueMs <= 90 * 60000
+            nightMs - dueMs <= 90 * 60000) ||
+            /* test40: the same fold for a high reading taken in
+               the sleep window under another label (e.g. «دو ساعت
+               بعد غذا» at 23:40, recheck 01:40, night check
+               03:00): one wake-up, not two. Illness/symptoms or
+               a positive ketone keep the separate recheck, and
+               without the night check it always stays. */
+            run {
+                val bedtimeMin =
+                    timeToMinutes(alarms.bedtime.time) ?: 22 * 60
+                val slotMs = tehranSlotMs(lastReading.atMs, bedtimeMin)
+                val sleepStartMs = if (slotMs <= lastReading.atMs) {
+                    slotMs
+                } else slotMs - 86400000
+                val nightAfterMs = if (nightCheckEnabled &&
+                    alarms.night.enabled
+                ) {
+                    nextSlotAfterMs(
+                        lastReading.atMs,
+                        timeToMinutes(alarms.night.time) ?: 3 * 60,
+                    )
+                } else null
+                val danger = entries.any { e ->
+                    e.occurredAtMs <= nowMs + 5 * 60000 &&
+                        (((e.sickDay || e.symptoms.isNotEmpty() ||
+                            e.snackContext.illness ||
+                            e.snackContext.fever) &&
+                            e.occurredAtMs >=
+                            lastReading.atMs - 12 * 3600000) ||
+                            (!e.ketoneResult.isNullOrEmpty() &&
+                                e.ketoneResult != "negative" &&
+                                e.occurredAtMs >=
+                                lastReading.atMs - 4 * 3600000))
+                }
+                !danger && nightAfterMs != null &&
+                    lastReading.atMs >= sleepStartMs &&
+                    dueMs <= nightAfterMs &&
+                    nightAfterMs - dueMs <= 90 * 60000
+            }
         if (!mergedIntoNight && dueMs >= nowMs - 12 * 3600000) {
             out += CheckAlarm(
                 id = "highRecheck:${lastReading.key}",
