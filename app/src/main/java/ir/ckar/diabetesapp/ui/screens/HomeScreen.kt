@@ -68,6 +68,7 @@ fun HomeScreen(
     onKetoneNoStrip: () -> Unit = {},
     onOpenLesson: (String) -> Unit = {},
     onAckFamilyMessage: (String) -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
 ) {
     Page(
         bottomBar = if (!showMainAction) null else {
@@ -77,7 +78,7 @@ fun HomeScreen(
                     "ادامه افت قند", danger = true, iconRes = R.drawable.ic_warning,
                 ) { onNavigate(Destination.HYPO) }
                 state.pendingConfirmFa != null -> BigButton(
-                    "بگو زدم یا نزدم", iconRes = R.drawable.ic_check_circle,
+                    "ثبت تزریق با زمان", iconRes = R.drawable.ic_check_circle,
                 ) { onNavigate(Destination.CONFIRM_PENDING) }
                 state.nextStep is NextStepUi.DueNow -> {
                     val step = state.nextStep
@@ -106,13 +107,22 @@ fun HomeScreen(
             )
         }
 
+        state.updateAvailableFa?.let { updateFa ->
+            InfoCard(updateFa, Tone.ACCENT,
+                titleFa = "به‌روزرسانی برنامه", alwaysExpanded = true)
+            BigButton("گرفتن و نصب نسخه تازه",
+                iconRes = R.drawable.ic_check_circle) {
+                onInstallUpdate()
+            }
+        }
+
         when {
             state.hypoInProgress -> InfoCard(
                 "افت قند ناتمام است. اول همین را تمام کن.",
                 Tone.DANGER, titleFa = "ادامه افت قند", alwaysExpanded = true,
             )
             state.pendingConfirmFa != null -> InfoCard(
-                state.pendingConfirmFa, Tone.WARN, titleFa = "انسولین را زدی؟",
+                state.pendingConfirmFa, Tone.WARN, titleFa = "هنوز تزریق نشده",
                 alwaysExpanded = true,
             )
             else -> NextStepCard(state.nextStep)

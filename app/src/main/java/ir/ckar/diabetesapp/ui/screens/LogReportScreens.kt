@@ -16,6 +16,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ir.ckar.diabetesapp.R
@@ -169,14 +171,53 @@ fun ReportScreen(
         ScreenTitle("گزارش پزشک", state.rangeLabelFa.ifBlank { null })
         SecondaryButton("برگرد") { onBack() }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("۷ روز", "۱۴ روز", "۳۰ روز").forEach { range ->
-                OutlinedButton(onClick = { onRange(range) }, modifier = Modifier.heightIn(min = 56.dp)) { Text(range) }
-            }
+            listOf(7 to "۷ روز", 14 to "۱۴ روز", 30 to "۳۰ روز")
+                .forEach { (days, range) ->
+                    OutlinedButton(
+                        onClick = { onRange(range) },
+                        modifier = Modifier.heightIn(min = 56.dp)
+                            .semantics {
+                                selected = state.rangeDays == days
+                            },
+                    ) {
+                        Text(
+                            if (state.rangeDays == days)
+                                "✓ $range" else range)
+                    }
+                }
         }
         if (state.emptyFa != null) {
             InfoCard(state.emptyFa, Tone.PLAIN)
         } else {
-            state.summaryLinesFa.forEach { line -> InfoCard(line, Tone.PLAIN) }
+            // test34: three compact sections, not dozens of cards.
+            if (state.doctorLinesFa.isNotEmpty()) {
+                InfoCard(
+                    state.doctorLinesFa.joinToString("\n"),
+                    Tone.PLAIN, titleFa = "جدول پزشک",
+                    alwaysExpanded = true,
+                )
+            }
+            if (state.foodLinesFa.isNotEmpty()) {
+                InfoCard(
+                    state.foodLinesFa.joinToString("\n"),
+                    Tone.PLAIN, titleFa = "گزارش غذا",
+                    alwaysExpanded = true,
+                )
+            }
+            if (state.statsLinesFa.isNotEmpty()) {
+                InfoCard(
+                    state.statsLinesFa.joinToString("\n"),
+                    Tone.PLAIN, titleFa = "خلاصه",
+                    alwaysExpanded = true,
+                )
+            }
+            if (state.doctorLinesFa.isEmpty() &&
+                state.foodLinesFa.isEmpty() &&
+                state.statsLinesFa.isEmpty()) {
+                state.summaryLinesFa.forEach { line ->
+                    InfoCard(line, Tone.PLAIN)
+                }
+            }
         }
     }
 }

@@ -21,12 +21,20 @@ import kotlin.math.max
  * own message, never the meal message (J3). Remaining insulin from
  * the previous rapid is shown with the server's quadratic model and
  * is NOT subtracted; the text says so plainly (X2/J9). */
+/** 22:30-04:59 Tehran: no automatic correction dose (test34).
+ * Bedtime/night checks follow the doctor plan, not a formula dose. */
+fun isNightCorrectionBlockedMs(ms: Long): Boolean {
+    val m = tehranMinutesOfDay(ms)
+    return m >= 22 * 60 + 30 || m < 5 * 60
+}
+
 fun decideStandaloneCorrection(
     glucose: Double, nowMs: Long, entries: List<LogEntry>,
     dose: DoseSettings, coefficient: Double, labelFa: String,
     illnessNow: Boolean = false, ketoneNow: String? = null,
     /* test29: nowMs may be a manual past stamp; gates use wall now. */
     wallNowMs: Long = nowMs,
+    hypoInProgress: Boolean = false,
 ): PostMealCorrectionDecision {
     val wallMs = maxOf(wallNowMs, nowMs)
     fun base(outcome: PostMealCorrectionOutcome, reason: String,
@@ -67,12 +75,19 @@ fun decideStandaloneCorrection(
        (outside the ±90-minute night-label window, e.g. 00:30 or
        04:45) used to reach an automatic INJECT. Night corrections
        are a doctor/family decision, never an automatic dose. */
-    if (tehranMinutesOfDay(nowMs) in 0 until 5 * 60 ||
-        tehranMinutesOfDay(wallMs) in 0 until 5 * 60) {
+    if (isNightCorrectionBlockedMs(nowMs) ||
+        isNightCorrectionBlockedMs(wallMs)) {
         return base(
             PostMealCorrectionOutcome.BLOCKED,
             "قند ${faNum(glucose)} نیمه‌شب بالاست؛ اصلاحی خودکار نزن. طبق برنامه چک شب عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
             short = "قند نیمه‌شب بالاست؛ اصلاحی خودکار نزن.",
+        )
+    }
+    if (hypoInProgress) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            "افت قند هنوز تمام نشده؛ اصلاحی خودکار نزن. اول افت را طبق برنامه تمام کن و قند را دوباره بگیر.",
+            short = "افت قند هنوز تمام نشده؛ اصلاحی نزن.",
         )
     }
     if (!coefficient.isFinite() || coefficient <= 0 ||

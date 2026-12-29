@@ -158,6 +158,7 @@ class IntegrationTest {
         val advices = mutableListOf<Triple<String, String, String>>()
         override fun notifyAdvice(
             titleFa: String, bodyFa: String, destination: String,
+            sound: Boolean, vibrate: Boolean, bypassSilentDnd: Boolean,
         ) { advices += Triple(titleFa, bodyFa, destination) }
         override fun legacyWebViewPresent() = legacy
         override fun legacyTokenPresent() = legacyToken
@@ -264,8 +265,11 @@ class IntegrationTest {
         val decision = c.state.value.decision
         assertTrue(decision is DoseDecisionUi.Inject)
         assertEquals("۱", (decision as DoseDecisionUi.Inject).unitsFa)
-        // test29: no entry on the dose page; created on زدم.
-        assertTrue(store.rows.none { it.kind == "meal" })
+        // test34: local unconfirmed draft only, never queued.
+        assertTrue(store.rows.filter { it.kind == "meal" }.all {
+            it.status == "pending" && it.syncState == "LOCAL_ONLY" &&
+                it.payload["unconfirmedDraft"] == true
+        })
         c.injected(); settle()
         assertEquals("injected", store.rows.last().status)
         assertNull(c.state.value.home.pendingConfirmFa)
@@ -435,6 +439,7 @@ class IntegrationTest {
         val c = controller()
         c.start(); settle()
         c.unlockManager("123456", "123456"); settle() // analysis is manager-gated
+        c.setAiAnalysisEnabled(true); settle()
         c.requestAnalysis(); settle()
         assertNotNull(c.state.value.analysis.resultFa)
         assertTrue(
@@ -508,10 +513,12 @@ class IntegrationTest {
         assertEquals("۲", card.unitsFa)
         assertTrue(card.canMergeWithFood)
         assertTrue(card.summaryFa!!.contains("۲ واحد"))
-        // test29: ack creates no entry; merging consumes the
-        // in-memory correction, no pending correction row remains.
+        // test34: ack keeps the local draft; merging closes it.
         c.setWarningsAck(true); settle()
-        assertTrue(store.rows.none { it.status == "pending" })
+        assertTrue(store.rows.any {
+            it.status == "pending" &&
+                it.payload["unconfirmedDraft"] == true
+        })
         c.mergeCorrectionWithFood(); settle()
         assertEquals(Destination.MEAL, c.state.value.destination)
         assertTrue(store.rows.none {
@@ -527,8 +534,8 @@ class IntegrationTest {
         assertEquals("۵", (merged as DoseDecisionUi.Inject).unitsFa)
         assertTrue(merged.summaryFa!!.contains("جدا نزن"))
         c.setWarningsAck(true); settle()
-        assertTrue(store.rows.none { it.status == "pending" })
         c.injected(); settle()
+        assertTrue(store.rows.none { it.status == "pending" })
         assertEquals(5.0, store.rows.last().payload["finalUnits"])
         assertEquals("injected", store.rows.last().status)
     }

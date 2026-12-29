@@ -145,7 +145,7 @@ fun computeMealGuidance(
         return MealGuidance(
             titleFa = "قند بالاست",
             messageFa = if (lastGlucose != null && lastGlucoseTimeFa != null) {
-                "آخرین قند ${faNum(lastGlucose)} ساعت $lastGlucoseTimeFa بود."
+                "آخرین قند ${faNum(lastGlucose)} در ساعت $lastGlucoseTimeFa بود."
             } else "قند دو ساعت بعد غذا بالا بوده.",
             suggestionFa = "خوراکی شیرین قند را بالاتر نگه می‌دارد.",
             isLowSafety = false,

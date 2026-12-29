@@ -499,6 +499,7 @@ fun DoseResultScreen(
     manualTimeHhMm: String? = null,
     nowTimeHhMm: String = "12:00",
     onManualTimeChanged: (String?) -> Unit = {},
+    onDefer: () -> Unit = {},
 ) {
     var ack by remember(decision) { mutableStateOf(false) }
     var ketoneNoStrip by remember(decision) { mutableStateOf(false) }
@@ -534,6 +535,12 @@ fun DoseResultScreen(
                         "نزدم", enabled = !saving && canAct,
                         modifier = Modifier.weight(1f),
                     ) { onNotInjected() }
+                    SecondaryButton(
+                        "ده دقیقه دیگر می‌زنم",
+                        enabled = !saving && canAct,
+                        iconRes = R.drawable.ic_clock,
+                        modifier = Modifier.weight(1.2f),
+                    ) { onDefer() }
                 }
                 is DoseDecisionUi.NoInject -> BigButton(
                     "ثبت غذا، انسولین نمی‌خواهد", enabled = !saving && canAct,
@@ -663,6 +670,10 @@ fun ConfirmPendingScreen(
     injectionWarningFa: String? = null,
     inlineNoticeFa: String? = null,
     onDismissNotice: () -> Unit = {},
+    manualTimeHhMm: String? = null,
+    nowTimeHhMm: String = "12:00",
+    onManualTimeChanged: (String?) -> Unit = {},
+    onDefer: () -> Unit = {},
 ) {
     var actual by remember(detailFa) { mutableStateOf("") }
     var duplicateReason by remember(detailFa) { mutableStateOf("") }
@@ -687,9 +698,9 @@ fun ConfirmPendingScreen(
                     "نزدم", enabled = !saving && canAct, modifier = Modifier.weight(1f),
                 ) { onNotInjected() }
                 SecondaryButton(
-                    "هنوز نزدم", iconRes = R.drawable.ic_clock,
+                    "ده دقیقه دیگر می‌زنم", iconRes = R.drawable.ic_clock,
                     modifier = Modifier.weight(1f),
-                ) { onStillNotYet() }
+                ) { onDefer() }
             }
         },
     ) {
@@ -711,6 +722,13 @@ fun ConfirmPendingScreen(
                 Text("هشدارها را خواندم و مطمئنم")
             }
         }
+        EntryTimeSelector(
+            defaultLabelFa = "الان زدم",
+            manualTimeHhMm = manualTimeHhMm,
+            initialPickerHhMm = nowTimeHhMm,
+            pickerTitleFa = "ساعت واقعی تزریق",
+            onTimeChanged = onManualTimeChanged,
+        )
         BigNumberField(actual, { actual = it },
             "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
         OutlinedTextField(

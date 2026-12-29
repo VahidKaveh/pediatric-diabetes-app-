@@ -37,8 +37,16 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
     // shadow them in display OR calculation.
     val coeffM = m.obj("coefficients") ?: doseM.obj("coefficients")
     val fixed = m.num("fixedCoefficient") ?: doseM.num("coefficient")
+    // test34: fixedCoefficient wins ONLY when useFixedCoefficient is
+    // on; otherwise each meal keeps its own coefficient.
+    val useFixed = m.bool("useFixedCoefficient")
+        ?: doseM.bool("useFixedCoefficient") ?: true
     val coefficients = MealKey.entries.associateWith { meal ->
-        fixed ?: coeffM?.num(meal.wire) ?: DoctorDefaults.COEFFICIENT
+        if (useFixed) {
+            fixed ?: coeffM?.num(meal.wire) ?: DoctorDefaults.COEFFICIENT
+        } else {
+            coeffM?.num(meal.wire) ?: fixed ?: DoctorDefaults.COEFFICIENT
+        }
     }
     val snackM = doseM.obj("snackRule") ?: m.obj("snackRule")
     val fpM = doseM.obj("fatProtein") ?: m.obj("fatProtein")
@@ -76,8 +84,9 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         kotlin.math.abs(it - 1.2) < 1e-9
     }
     val migratedCoeff = if (titM == null &&
-        (kotlin.math.abs((fixed ?: DoctorDefaults.COEFFICIENT) - 1.2) < 1e-9 ||
-            (fixed == null && allCoeffsOld))
+        ((useFixed &&
+            kotlin.math.abs((fixed ?: DoctorDefaults.COEFFICIENT) - 1.2) < 1e-9) ||
+            allCoeffsOld)
     ) DoctorDefaults.COEFFICIENT else fixed
     val rawCorrectionCoeff = m.num("correctionCoefficient")
         ?: doseM.num("correctionCoefficient")
@@ -85,8 +94,11 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         rawCorrectionCoeff != null &&
         kotlin.math.abs(rawCorrectionCoeff - 1.2) < 1e-9
     ) DoctorDefaults.COEFFICIENT else rawCorrectionCoeff
-    val migratedCoefficients = if (migratedCoeff != fixed) {
-        MealKey.entries.associateWith { migratedCoeff!! }
+    val migratedCoefficients = if (migratedCoeff != fixed ||
+        (titM == null && allCoeffsOld && !useFixed)) {
+        MealKey.entries.associateWith {
+            migratedCoeff ?: DoctorDefaults.COEFFICIENT
+        }
     } else coefficients
     return ManagerSettings(
         childName = m.str("childName") ?: "",
@@ -154,7 +166,7 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
             ),
         ),
         penStepBasal = m.num("penStepBasal") ?: 1.0,
-        useFixedCoefficient = m.bool("useFixedCoefficient") ?: true,
+        useFixedCoefficient = useFixed,
         fixedCoefficient = migratedCoeff ?: DoctorDefaults.COEFFICIENT,
         hypoMinutes = m.num("hypoMinutes")?.toInt()
             ?: DoctorDefaults.HYPO_MINUTES,
@@ -176,7 +188,8 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
             fasting = slot("fasting", defAlarms.fasting).let {
                 /* Old 07:30 default migrates to the 09:00-09:30
                    wake window (family setting). */
-                if (it.time == "07:30") {
+                if (it.time == "07:30" &&
+                    m.bool("fastingWindowMigrated") != true) {
                     it.copy(time = DoctorDefaults.FASTING_WINDOW_START)
                 } else it
             },
@@ -282,6 +295,7 @@ fun settingsToMap(
     out["doctorQuestionsFa"] = s.doctorQuestionsFa
     out["penStepBasal"] = s.penStepBasal
     out["useFixedCoefficient"] = s.useFixedCoefficient
+    out["fastingWindowMigrated"] = true
     out["fixedCoefficient"] = s.fixedCoefficient
     out["hypoMinutes"] = s.hypoMinutes
     out["twoHourMinutes"] = s.twoHourMinutes

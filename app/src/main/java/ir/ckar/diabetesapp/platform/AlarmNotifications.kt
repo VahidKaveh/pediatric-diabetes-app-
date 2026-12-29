@@ -72,7 +72,7 @@ object AlarmNotifications {
         val openPending = openPendingIntent(context, alarm)
         val publicVersion = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("یادآوری محمد")
+            .setContentTitle("یادآوری قند")
             .setContentText("برنامه را باز کن.")
             .build()
 
@@ -136,13 +136,14 @@ object AlarmNotifications {
     fun postAdvice(
         context: Context, titleFa: String, bodyFa: String,
         destination: String,
+        sound: Boolean = true, vibrate: Boolean = true,
+        bypassSilentDnd: Boolean = true,
     ) {
         NotificationChannels.ensure(context)
-        val channel = if (destination == "HYPO") {
-            NotificationChannels.HYPO
-        } else {
-            NotificationChannels.ALARMS
-        } + "_dnd"
+        val channel = NotificationChannels.channelForKind(
+            if (destination == "HYPO") "hypoRetest" else "twoHour",
+            sound, vibrate, bypassSilentDnd,
+        )
         val openIntent = Intent(context, MainActivity::class.java)
             .apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -158,7 +159,7 @@ object AlarmNotifications {
         )
         val publicVersion = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("یادآوری محمد")
+            .setContentTitle("یادآوری قند")
             .setContentText("برنامه را باز کن.")
             .build()
         val builder = NotificationCompat.Builder(context, channel)

@@ -66,19 +66,45 @@ fun doctorTableRows(
             it.kind == EntryKind.MEAL && it.meal == key &&
                 !it.isPostMealCorrection
         }
+        // test34: only insulin actually injected counts. A
+        // not_injected/pending row keeps finalUnits as the proposal;
+        // reporting it would tell the doctor a dose was given.
+        fun givenUnits(e: LogEntry): Double? =
+            if (e.status == "injected") e.actualUnits ?: e.finalUnits
+            else null
         fun rapidOf(entries: List<LogEntry>): Double? =
-            entries.mapNotNull { it.actualUnits ?: it.finalUnits }
+            entries.mapNotNull { givenUnits(it) }
                 .takeIf { it.isNotEmpty() }?.sum()
-        fun glucoseBefore(key: MealKey): Double? =
+        fun glucoseBefore(key: MealKey): Double? {
             meal(key).firstOrNull { !it.isContextOnly }?.glucose
-        fun glucoseAfter(key: MealKey): Double? {
+                ?.let { return it }
             val mealAt = meal(key).firstOrNull()?.occurredAtMs
                 ?: return null
             return dayLogs.filter {
+                it.kind == EntryKind.GLUCOSE && it.glucose != null &&
+                    !it.isContextOnly &&
+                    mealAt - it.occurredAtMs in 0..90 * 60_000L
+            }.maxByOrNull { it.occurredAtMs }?.glucose
+        }
+        fun glucoseAfter(key: MealKey): Double? {
+            val mealAt = meal(key).firstOrNull()?.occurredAtMs
+                ?: return null
+            val nextMealAt = dayLogs.filter {
+                it.kind == EntryKind.MEAL && !it.isPostMealCorrection &&
+                    it.status in setOf(
+                        "injected", "no_insulin", "not_injected") &&
+                    it.occurredAtMs > mealAt
+            }.minOfOrNull { it.occurredAtMs } ?: Long.MAX_VALUE
+            val candidates = dayLogs.filter {
                 it.glucose != null && !it.isContextOnly &&
                     it.occurredAtMs > mealAt &&
-                    it.occurredAtMs - mealAt in 45 * 60_000L..210 * 60_000L
-            }.minByOrNull {
+                    it.occurredAtMs < nextMealAt &&
+                    it.occurredAtMs - mealAt in 90 * 60_000L..180 * 60_000L
+            }
+            val labelled = candidates.filter {
+                it.label.contains("دو ساعت بعد")
+            }
+            return (labelled.ifEmpty { candidates }).minByOrNull {
                 kotlin.math.abs(it.occurredAtMs - mealAt - 120 * 60_000L)
             }?.glucose
         }
@@ -89,11 +115,12 @@ fun doctorTableRows(
                 it.isPostMealCorrection &&
                     it.occurredAtMs > mealAt &&
                     it.occurredAtMs - mealAt <= 4 * 3600_000L
-            }.mapNotNull { it.actualUnits ?: it.finalUnits }
+            }.mapNotNull { givenUnits(it) }
                 .takeIf { it.isNotEmpty() }?.sum()
         }
-        val basal = dayLogs.filter { it.kind == EntryKind.BASAL }
-            .mapNotNull { it.basalUnits }.sum()
+        val basal = dayLogs.filter {
+            it.kind == EntryKind.BASAL && it.status == "done"
+        }.mapNotNull { it.basalUnits }.sum()
             .takeIf { it > 0 }
         val night3 = dayLogs.filter {
             tehranMinutesOfDay(it.occurredAtMs) in 120..270 &&
@@ -194,7 +221,8 @@ fun foodReportRows(
         foodUnits = e.foodUnits,
         carbsG = e.foodUnits?.times(15),
         glucose = e.glucose,
-        insulinUnits = e.actualUnits ?: e.finalUnits,
+        insulinUnits = if (e.status == "injected")
+            e.actualUnits ?: e.finalUnits else null,
         coefficient = e.coefficient,
     )
 }

@@ -204,8 +204,16 @@ fun staleAlarmNotificationTags(
 fun isStaleAlarmNotification(
     id: Int, tag: String?, channelId: String?,
     wantedIds: Set<String>, notificationId: Int,
+    postTimeMs: Long = 0L, nowMs: Long = 0L,
 ): Boolean {
     if (tag == "test-alarm") return false
+    // test34: one-shot advice (id 1002, tag advice-*) lives on an
+    // alarm channel but is not an alarm occurrence; the sweep used
+    // to cancel it on the first refresh. It expires by age only.
+    if (id == 1002 || tag?.startsWith("advice-") == true) {
+        return postTimeMs > 0 && nowMs > 0 &&
+            isStaleAdviceNotification(postTimeMs, nowMs)
+    }
     if (id == notificationId && tag != null && tag in wantedIds) {
         return false
     }

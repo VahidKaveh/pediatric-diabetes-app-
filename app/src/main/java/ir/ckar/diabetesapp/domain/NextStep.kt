@@ -334,7 +334,7 @@ fun smartGlucoseLabel(
         }
         .maxByOrNull { it.occurredAtMs } ?: return clockLabel
     val mins = (nowMs - meal.occurredAtMs) / 60000.0
-    return if (mins in 90.0..180.0) "دو ساعت بعد غذا" else clockLabel
+    return if (mins in 90.0..150.0) "دو ساعت بعد غذا" else clockLabel
 }
 
 /* ---------- «به‌زودی می‌خوابد» bedtime decision ---------- */

@@ -52,6 +52,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import ir.ckar.diabetesapp.R
 import ir.ckar.diabetesapp.ui.components.BigButton
+import ir.ckar.diabetesapp.ui.components.ProvidePageScrollKey
 import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.SecondaryButton
 import ir.ckar.diabetesapp.ui.components.Tone
@@ -147,6 +148,8 @@ class AppCallbacks(
     val saveLogEdit: (String, String) -> Unit = { _, _ -> },
     val injected: (String, String) -> Unit = { _, _ -> },
     val notInjected: () -> Unit = {},
+    val deferPendingInsulin: () -> Unit = {},
+    val installAppUpdate: () -> Unit = {},
     val setWarningsAck: (Boolean) -> Unit = {},
     val setMealContext: (Boolean, Boolean) -> Unit = { _, _ -> },
     val bedtimeSoon: () -> Unit = {},
@@ -181,6 +184,9 @@ class AppCallbacks(
     val requestAnalysis: () -> Unit = {},
     val setAiAnalysisEnabled: (Boolean) -> Unit = {},
     val revokeAndClearAnalysis: () -> Unit = {},
+    val setLearningSetting: (String, Boolean) -> Unit = { _, _ -> },
+    val decideAnalysisSuggestion: (String, Boolean) -> Unit =
+        { _, _ -> },
     val markLessonRead: (String) -> Unit = {},
     val openLesson: (String) -> Unit = {},
     val exportBackup: () -> Unit = {},
@@ -358,7 +364,15 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
                 ) { destination ->
                     // Render the target destination; state is read live
                     // so in-screen updates stay instant.
-                    DestinationContent(state.copy(destination = destination), callbacks)
+                    ProvidePageScrollKey(
+                        "page-" + destination.name +
+                            if (destination == Destination.MEAL) {
+                                "-" + state.mealStep.name
+                            } else "",
+                    ) {
+                        DestinationContent(
+                            state.copy(destination = destination), callbacks)
+                    }
                 }
             }
         }
@@ -377,6 +391,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onKetoneNoStrip = callbacks.ketoneNoStrip,
             onOpenLesson = callbacks.openLesson,
             onAckFamilyMessage = callbacks.ackFamilyMessage,
+            onInstallUpdate = callbacks.installAppUpdate,
         )
         Destination.GLUCOSE -> GlucoseScreen(
             state.glucose, callbacks.saveGlucose, callbacks.back,
@@ -410,6 +425,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 manualTimeHhMm = state.meal.manualTimeHhMm,
                 nowTimeHhMm = state.meal.nowTimeHhMm,
                 onManualTimeChanged = callbacks.setMealManualTime,
+                onDefer = callbacks.deferPendingInsulin,
             )
         }
         Destination.RESULT -> DoseResultScreen(
@@ -437,6 +453,10 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onWarningsAck = callbacks.setWarningsAck,
             inlineNoticeFa = state.noticeFa,
             onDismissNotice = callbacks.dismissNotice,
+            manualTimeHhMm = state.meal.manualTimeHhMm,
+            nowTimeHhMm = state.meal.nowTimeHhMm,
+            onManualTimeChanged = callbacks.setMealManualTime,
+            onDefer = callbacks.deferPendingInsulin,
         )
         Destination.HYPO -> HypoScreen(
             state.hypo, callbacks.hypoGlucose, callbacks.hypoTreatmentGiven,
@@ -501,6 +521,8 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             onRequest = callbacks.requestAnalysis,
             onToggleAiEnabled = callbacks.setAiAnalysisEnabled,
             onRevokeAndClear = callbacks.revokeAndClearAnalysis,
+            onLearningSetting = callbacks.setLearningSetting,
+            onSuggestionDecision = callbacks.decideAnalysisSuggestion,
             onBack = callbacks.back,
         )
         Destination.BACKUP -> BackupScreen(

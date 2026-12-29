@@ -136,8 +136,12 @@ class Test29ControllerTest {
         c.saveGlucose("316", emptyList(), null); delay(80)
         assertTrue(c.state.value.decision is DoseDecisionUi.Inject)
         c.setWarningsAck(true); delay(80)
-        // No entry before confirmation (test29 item 5).
-        assertTrue(store.rows.none { it.status == "pending" })
+        // test34: local unconfirmed draft, not a definite dose.
+        assertTrue(store.rows.any {
+            it.status == "pending" &&
+                it.payload["unconfirmedDraft"] == true &&
+                it.syncState == "LOCAL_ONLY"
+        })
         // Return home instead of the merge button, then eat.
         c.navigate(Destination.HOME); delay(40)
         c.startMeal(MealKind.SNACK); delay(40)
@@ -145,12 +149,13 @@ class Test29ControllerTest {
         c.changeQuantity(c.state.value.meal.foods.first().id, 2.0)
         c.mealContinue()
         c.continueWithoutGlucose(); delay(80)
-        assertTrue(store.rows.none {
-            it.status == "pending" && it.payload["dosePurpose"] != null
-        })
         assertTrue(c.state.value.decision is DoseDecisionUi.Inject)
         c.setWarningsAck(true); delay(40)
         c.injected(); delay(80)
+        // test34: merged correction row closes on real confirm.
+        assertTrue(store.rows.none {
+            it.status == "pending" && it.payload["dosePurpose"] != null
+        })
         assertEquals("injected", store.rows.last().status)
         assertEquals(true, store.rows.last().payload["mergedCorrection"])
     }
@@ -200,7 +205,8 @@ class Test29ControllerTest {
         )
     }
 
-    /* 7: family message failure/unpaired queues PIN-free, pending. */
+    /* test34: family message failure never queues PIN-free
+       updateSettings; honest not-delivered text. */
     @Test fun familyMessageUnpairedQueuesPending() = runBlocking {
         val sync = QueueSync()
         val c = controller(sync = sync)
@@ -209,14 +215,8 @@ class Test29ControllerTest {
         c.sendFamilyMessage("mother", "سلام"); delay(80)
         val saved = c.state.value.familyMessages.savedFa
         assertNotNull(saved)
-        assertTrue(saved!!.contains("صف ارسال"))
-        val item = sync.enqueued.last { it.first == "updateSettings" }
-        assertTrue(item.second.keys.none {
-            it in setOf("pin", "managerPin")
-        })
-        @Suppress("UNCHECKED_CAST")
-        val settings = item.second["settings"] as Map<String, Any?>
-        assertEquals(setOf("familyMessages"), settings.keys)
+        assertTrue(saved!!.contains("به سرور نرسید"))
+        assertTrue(sync.enqueued.none { it.first == "updateSettings" })
     }
 
     /* 8: simultaneous edit detected pull-before-flush, bannered,
@@ -324,9 +324,16 @@ class Test29ControllerTest {
         c.mealContinue()
         c.submitMealGlucose("116"); delay(80)
         assertTrue(c.state.value.decision is DoseDecisionUi.Inject)
-        assertTrue(store.rows.none { it.kind == "meal" })
+        // test34: draft survives Back so «زدی؟» can remind.
+        assertTrue(store.rows.any {
+            it.kind == "meal" && it.status == "pending" &&
+                it.payload["unconfirmedDraft"] == true
+        })
         c.back(); delay(40)
-        assertTrue(store.rows.none { it.kind == "meal" })
+        assertTrue(store.rows.any {
+            it.kind == "meal" && it.status == "pending"
+        })
+        assertNotNull(c.state.value.home.pendingConfirmFa)
     }
 
     @Test fun zeroDoseFoodRecordedWithReason() = runBlocking {
@@ -362,10 +369,15 @@ class Test29ControllerTest {
             val d = c.state.value.decision
             assertTrue(d is DoseDecisionUi.Inject)
             assertTrue((d as DoseDecisionUi.Inject).unitsFa.isNotBlank())
-            // No insulin entry until زدم.
-            assertTrue(store.rows.none { it.kind == "meal" })
+            // test34: only a local draft until زدم.
+            assertTrue(store.rows.filter { it.kind == "meal" }.all {
+                it.status == "pending" &&
+                    it.payload["unconfirmedDraft"] == true
+            })
             c.setWarningsAck(true); delay(40)
-            assertTrue(store.rows.none { it.kind == "meal" })
+            assertTrue(store.rows.none {
+                it.kind == "meal" && it.status == "injected"
+            })
             c.injected(); delay(80)
             val row = store.rows.last { it.kind == "meal" }
             assertEquals("injected", row.status)

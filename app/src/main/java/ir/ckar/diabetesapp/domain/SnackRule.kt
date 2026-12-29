@@ -340,7 +340,7 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
     if (input.glucose < input.hypoThreshold) {
         return make(
             SnackOutcome.RECHECK, 0.0,
-            "قند زیر حد افته؛ اول حالت افت قند، بعد میان‌وعده.",
+            "قند زیر حد افت است؛ اول حالت افت قند، بعد میان‌وعده.",
         )
     }
     /* Unknown carbohydrate is never zero. Illness likewise asks. */
@@ -348,7 +348,7 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
         return make(
             SnackOutcome.ASK, 0.0,
             "کربوهیدرات یکی از خوراکی‌ها نامشخص است؛ از $askName بپرس. " +
-                "حساب معمولی فقط برای غذاهای مشخصه.",
+                "حساب معمولی فقط برای غذاهای مشخص است.",
         )
     }
     if (input.illness) {
@@ -367,9 +367,9 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                never a bypass. Merged corrections were already gated
                when decided and keep their single injection. */
             if (!input.mergedCorrection) {
-                if (tehranMinutesOfDay(input.entryMs) in 0 until 5 * 60 ||
+                if (isNightCorrectionBlockedMs(input.entryMs) ||
                     (input.wallNowMs?.let {
-                        tehranMinutesOfDay(it) in 0 until 5 * 60
+                        isNightCorrectionBlockedMs(it)
                     } == true)) {
                     return make(
                         SnackOutcome.ASK, 0.0,
@@ -405,7 +405,7 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                 input.glucose < rule.glucoseMin + 30)
         ) {
             " قند پایین است یا دارد پایین می‌آید؛ قند را دوباره بگیر و " +
-                "نشانه افت رو زیر نظر داشته باش."
+                "نشانه افت را زیر نظر داشته باش."
         } else ""
         return make(
             SnackOutcome.NO_SEPARATE, 0.0,
@@ -431,7 +431,7 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             " حساب خام کمتر از یک واحد شد و با قلم واحدی صفر می‌شود؛ حدود " +
                 "${faNum(input.foodUnits * 15)} گرم کربوهیدرات این " +
                 "میان‌وعده پوشش انسولین جدا نمی‌گیرد. اگر این خوراکی " +
-                "تکرار می‌شه از تیم درمان بپرس."
+                "تکرار می‌شود از تیم درمان بپرس."
         } else ""
         return normal(
             (if (rule.enabled) {
@@ -439,14 +439,14 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                     "قبلی، وعده بعدی یا بازی هنوز تأیید پزشک ندارد و از " +
                     "حساب کم نشد."
             } else {
-                "حساب دستور دکتره؛ قاعده کم‌کردن میان‌وعده خاموشه."
+                "حساب دستور پزشک است؛ قاعده کم‌کردن میان‌وعده خاموش است."
             }) + uncovered,
         )
     }
     val glucoseHigh = input.glucose > glucoseMax
     if (effectiveLastRapid == null) {
         if (glucoseHigh) {
-            return normal("قند بالاست؛ حساب معمولی با بخش اصلاحی لازمه.")
+            return normal("قند بالاست؛ حساب معمولی با بخش اصلاحی لازم است.")
         }
         if (input.glucose <= exemptionCap &&
             input.foodUnits <= maxFoodUnits && input.nextMealWithin2h &&
@@ -504,7 +504,7 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             )
         }
         return normal(
-            "اثر انسولین قبلی تموم شده؛ حساب معمولی لازمه.",
+            "اثر انسولین قبلی تمام شده است؛ حساب معمولی لازم است.",
             active, minutes,
         )
     }
@@ -543,7 +543,7 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
         return make(
             SnackOutcome.NO_SEPARATE, 0.0,
             "بازی و فعالیت قند را پایین می‌آورد و حساب میان‌وعده کوچک " +
-                "هست؛ انسولین جدا لازم نیست. قند قبل وعده بعد رو بگیر.",
+                "هست؛ انسولین جدا لازم نیست. قند قبل وعده بعد را بگیر.",
             active, minutes,
         )
     }
@@ -565,10 +565,10 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                         "انسولین فعال کم نشد."
                 iobTrust < 0.9 ->
                     "از نتیجه‌های قبلی معلوم شده اثر انسولین قبلی کمتر " +
-                        "از مدل ثابته؛ با همون تجربه حساب شد."
+                        "از مدل ثابت است؛ با همان تجربه حساب شد."
                 else ->
                     "از انسولین قبلی هنوز اثر مانده و از حساب میان‌وعده " +
-                        "کم شد؛ بقیه‌اش این عدده."
+                        "کم شد؛ بقیه‌اش این عدد است."
             },
             active, minutes,
         )

@@ -174,7 +174,7 @@ object AlarmScheduler {
             when {
                 isStaleAlarmNotification(
                     n.id, n.tag, n.notification.channelId,
-                    wantedIds, NOTIFICATION_ID,
+                    wantedIds, NOTIFICATION_ID, n.postTime, nowMs,
                 ) -> manager.cancel(n.tag, n.id)
                 n.id == 1002 &&
                     isStaleAdviceNotification(n.postTime, nowMs) ->

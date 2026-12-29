@@ -162,13 +162,25 @@ interface PlatformPort {
     /** High-importance follow-up advice (correction dose due,
      *  still-low hypo, ketone step) after a value entered from
      *  the notification/watch, where no screen is being watched. */
-    fun notifyAdvice(titleFa: String, bodyFa: String, destination: String) {}
+    fun notifyAdvice(
+        titleFa: String, bodyFa: String, destination: String,
+        sound: Boolean = true, vibrate: Boolean = true,
+        bypassSilentDnd: Boolean = true,
+    ) {}
     /** Heads-up for a new family message; stays until seen. */
     fun notifyFamilyMessage(messageId: String, titleFa: String, bodyFa: String) {}
     fun cancelFamilyMessage(messageId: String) {}
     /** Legacy WebView data present on disk (detect only, never parse). */
     fun legacyWebViewPresent(): Boolean
     fun legacyTokenPresent(): Boolean
+    fun appVersionCode(): Long = 0
+    /** Download + verify (sha256, package, newer version, same
+     *  signing certificate) + open system installer. Returns an
+     *  error text, or null when installer was opened. Install
+     *  itself always needs the user's confirmation there. */
+    suspend fun downloadAndInstallUpdate(
+        url: String, sha256: String, expectedVersionCode: Long,
+    ): String? = "به‌روزرسانی روی این گوشی در دسترس نیست."
 }
 
 /** One-shot effects the Activity performs (share sheet / SAF). */

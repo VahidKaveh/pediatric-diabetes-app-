@@ -1,0 +1,223 @@
+package ir.ckar.diabetesapp.domain
+
+import ir.ckar.diabetesapp.integration.settingsFromMap
+import ir.ckar.diabetesapp.platform.isStaleAlarmNotification
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** test34 review fixes. Synthetic data only. */
+class Test34FixesTest {
+
+    private fun tehranMs(isoUtc: String): Long =
+        java.time.Instant.parse(isoUtc).toEpochMilli()
+
+    @Test fun doctorTableIgnoresMissedBasalAndNotInjected() {
+        // 09:30 Tehran
+        val base = tehranMs("2026-01-05T06:00:00Z")
+        val logs = listOf(
+            LogEntry(id = "b1", kind = EntryKind.BASAL, status = "missed",
+                occurredAtMs = base + 3600_000L, basalUnits = 20.0),
+            LogEntry(id = "m1", kind = EntryKind.MEAL,
+                status = "not_injected", occurredAtMs = base,
+                meal = MealKey.BREAKFAST, glucose = 200.0,
+                foodUnits = 2.0, finalUnits = 5.0,
+                items = listOf(EntryItem(name = "نان"))),
+            LogEntry(id = "m2", kind = EntryKind.MEAL,
+                status = "pending", occurredAtMs = base + 1800_000L,
+                meal = MealKey.BREAKFAST, foodUnits = 1.0,
+                finalUnits = 3.0),
+        )
+        val rows = doctorTableRows(
+            logs, base - 86400000L, base + 86400000L)
+        assertEquals(1, rows.size)
+        assertNull(rows[0].basalMorning)
+        assertNull(rows[0].rapidMorning)
+        val food = foodReportRows(
+            logs, base - 86400000L, base + 86400000L)
+        assertTrue(food.all { it.insulinUnits == null })
+    }
+
+    @Test fun doctorAfterGlucoseOnlyTwoHourWindow() {
+        val base = tehranMs("2026-01-05T06:00:00Z") // breakfast 09:30
+        val logs = listOf(
+            LogEntry(id = "m", kind = EntryKind.MEAL, status = "injected",
+                occurredAtMs = base, meal = MealKey.BREAKFAST,
+                glucose = 180.0, foodUnits = 2.0, actualUnits = 4.0),
+            // 30 min after: too early, must not be the 2h value
+            LogEntry(id = "g1", kind = EntryKind.GLUCOSE, status = "done",
+                occurredAtMs = base + 30 * 60000L, glucose = 260.0),
+            LogEntry(id = "g2", kind = EntryKind.GLUCOSE, status = "done",
+                occurredAtMs = base + 120 * 60000L, glucose = 150.0,
+                label = "دو ساعت بعد غذا"),
+        )
+        val rows = doctorTableRows(
+            logs, base - 86400000L, base + 86400000L)
+        assertEquals(150.0, rows[0].glucoseMorningAfter!!, 0.001)
+    }
+
+    @Test fun standaloneCorrectionBlockedAtNightUnlabelled() {
+        // 23:00 Tehran = 19:30Z
+        val night = tehranMs("2026-01-05T19:30:00Z")
+        val d = decideStandaloneCorrection(
+            glucose = 300.0, nowMs = night, entries = emptyList(),
+            dose = DoseSettings(), coefficient = 1.5, labelFa = "",
+        )
+        assertEquals(PostMealCorrectionOutcome.BLOCKED, d.outcome)
+        assertEquals(0.0, d.suggestedUnits, 0.001)
+    }
+
+    @Test fun standaloneCorrectionBlockedDuringHypo() {
+        // 15:00 Tehran = 11:30Z
+        val day = tehranMs("2026-01-05T11:30:00Z")
+        val d = decideStandaloneCorrection(
+            glucose = 300.0, nowMs = day, entries = emptyList(),
+            dose = DoseSettings(), coefficient = 1.5, labelFa = "",
+            hypoInProgress = true,
+        )
+        assertEquals(PostMealCorrectionOutcome.BLOCKED, d.outcome)
+    }
+
+    @Test fun adviceNotificationNotSweptAsStaleAlarm() {
+        val now = 10_000_000_000L
+        assertFalse(isStaleAlarmNotification(
+            id = 1002, tag = "advice-1", channelId = "alarms_dnd",
+            wantedIds = emptySet(), notificationId = 1001,
+            postTimeMs = now - 60_000L, nowMs = now,
+        ))
+        assertTrue(isStaleAlarmNotification(
+            id = 1002, tag = "advice-1", channelId = "alarms_dnd",
+            wantedIds = emptySet(), notificationId = 1001,
+            postTimeMs = now - 48 * 3600_000L, nowMs = now,
+        ))
+    }
+
+    @Test fun fixedCoefficientOnlyWhenUseFixed() {
+        val map = mapOf<String, Any?>(
+            "fixedCoefficient" to 1.2,
+            "useFixedCoefficient" to false,
+            "dose" to mapOf(
+                "coefficients" to mapOf(
+                    "breakfast" to 1.7, "lunch" to 1.5,
+                    "dinner" to 1.5, "snack" to 1.5,
+                ),
+            ),
+        )
+        val s = settingsFromMap(map)
+        assertEquals(1.7, s.dose.coefficients[MealKey.BREAKFAST]!!, 0.001)
+        assertFalse(s.useFixedCoefficient)
+    }
+
+    @Test fun ownFamilyMessageHasNoUnreadCard() {
+        val msg = FamilyMessage(
+            id = "m1", targetRole = FamilyDeviceRole.ALL,
+            bodyFa = "test", createdAtMs = 1000, senderDeviceId = "dev1",
+        )
+        assertNull(nextUnreadMessageFor(
+            listOf(msg), FamilyDeviceRole.MOTHER, "dev1"))
+    }
+
+    @Test fun nightLowReducesTodayBasal() {
+        // 03:00 Tehran = 23:30Z previous day; now 10:00 Tehran.
+        val low = LogEntry(
+            id = "g", kind = EntryKind.GLUCOSE, status = "done",
+            occurredAtMs = tehranMs("2026-01-04T23:30:00Z"),
+            glucose = 64.0, label = "۳ بامداد",
+        )
+        val now = tehranMs("2026-01-05T06:30:00Z")
+        val eff = effectiveBasalToday(
+            listOf(low), DoseSettings(basalUnits = 22.0),
+            DoctorTitrationSettings(), now,
+        )
+        assertTrue(eff.reduced)
+        assertEquals(21.0, eff.units, 0.001)
+        // Already recorded today: no retroactive change.
+        val done = LogEntry(
+            id = "b", kind = EntryKind.BASAL, status = "done",
+            occurredAtMs = tehranMs("2026-01-05T07:30:00Z"),
+            basalUnits = 22.0,
+        )
+        assertFalse(effectiveBasalToday(
+            listOf(low, done), DoseSettings(basalUnits = 22.0),
+            DoctorTitrationSettings(),
+            tehranMs("2026-01-05T08:30:00Z"),
+        ).reduced)
+        // Proposal also fires for the night low.
+        val proposals = titrationProposals(
+            listOf(low), DoseSettings(basalUnits = 22.0), 1.5,
+            DoctorTitrationSettings(), now,
+        )
+        assertTrue(proposals.any {
+            it.kind == TitrationKind.BASAL_DOWN &&
+                it.toValue == 21.0
+        })
+    }
+
+    @Test fun exactNightLow64Then89Basal22To21AndRapid240() {
+        // Live witness shape (synthetic dates): 64 at 03:10 Tehran,
+        // 89 at 03:26, basal due 11:00, configured basal 22.
+        // 03:10 Tehran = 23:40Z prev; 03:26 = 23:56Z; 11:00 = 07:30Z.
+        val low = LogEntry(
+            id = "g1", kind = EntryKind.GLUCOSE, status = "done",
+            occurredAtMs = tehranMs("2026-01-04T23:40:00Z"),
+            glucose = 64.0, label = "۳ بامداد",
+        )
+        val recovered = LogEntry(
+            id = "g2", kind = EntryKind.GLUCOSE, status = "done",
+            occurredAtMs = tehranMs("2026-01-04T23:56:00Z"),
+            glucose = 89.0, label = "۳ بامداد",
+        )
+        val now = tehranMs("2026-01-05T07:30:00Z")
+        val eff = effectiveBasalToday(
+            listOf(low, recovered),
+            DoseSettings(basalUnits = 22.0),
+            DoctorTitrationSettings(), now,
+        )
+        assertTrue(eff.reduced)
+        assertEquals(21.0, eff.units, 0.001)
+        // Rapid check: glucose 240, coefficient 1.7, correction
+        // (240-150)/100*1.7 = 1.53 -> nearest pen step 2 units.
+        val dose = calculateDose(
+            240.0, 0.0, MealKey.LUNCH,
+            DoseSettings(
+                coefficients = MealKey.entries
+                    .associateWith { 1.7 },
+                basalUnits = 22.0),
+            DoseContext(entryMs = now),
+        )
+        assertEquals(1.53, dose.correction, 0.001)
+        assertEquals(2.0, dose.normalFinalUnits, 0.001)
+    }
+
+    @Test fun alternatingRoutineIsVariable() {
+        // Lunch samples alternating 12:00 / 13:00 Tehran, 10 days.
+        val entries = (0 until 10).map { i ->
+            val day = tehranMs("2026-01-05T00:00:00Z") +
+                i * 86400000L
+            // 12:00 Tehran = 08:30Z, 13:00 = 09:30Z
+            val at = day + if (i % 2 == 0) {
+                8 * 3600_000L + 1800_000L
+            } else {
+                9 * 3600_000L + 1800_000L
+            }
+            LogEntry(
+                id = "l$i", kind = EntryKind.MEAL, status = "injected",
+                occurredAtMs = at, meal = MealKey.LUNCH,
+                foodUnits = 2.0, actualUnits = 3.0,
+            )
+        }
+        val now = tehranMs("2026-01-15T06:00:00Z")
+        val result = computeRoutineSchedule(
+            nowMs = now, entries = entries,
+            alarms = AlarmSettings(), basalTime = "11:00",
+            routineSettings = RoutineSettings(enabled = true),
+        )
+        val lunch = result.plans[RoutineEvent.LUNCH]!!
+        assertEquals(
+            RoutineStability.VARIABLE,
+            lunch.weekdayEstimate.stability,
+        )
+    }
+}

@@ -233,7 +233,7 @@ class Phase8MultiDeviceSyncTest {
         override fun updateWidget(snapshot: ir.ckar.diabetesapp.platform.WidgetSnapshot) { lastWidget = snapshot }
         override fun enqueueSyncWork() {}
         override fun notifySync(titleFa: String, bodyFa: String) {}
-        override fun notifyAdvice(titleFa: String, bodyFa: String, destination: String) {}
+        override fun notifyAdvice(titleFa: String, bodyFa: String, destination: String, sound: Boolean, vibrate: Boolean, bypassSilentDnd: Boolean) {}
         override fun legacyWebViewPresent() = false
         override fun legacyTokenPresent() = false
     }

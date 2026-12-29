@@ -7,7 +7,6 @@ import androidx.core.app.RemoteInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Fires one alarm occurrence and arms its next پیگیری.
@@ -72,26 +71,24 @@ class AlarmReceiver : BroadcastReceiver() {
             val pending = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
+                    // test34: no fake 3s timeout around a blocking
+                    // sync (runBlocking ignores cancellation).
+                    // Local refresh only; fire() enqueues the real
+                    // sync, which dismisses if completed elsewhere.
                     val controller = ir.ckar.diabetesapp.integration
                         .AppFactory.controller(
                             context.applicationContext,
                             CoroutineScope(Dispatchers.Default),
                         )
-                    val synced = withTimeoutOrNull(
-                        NON_URGENT_PRE_FIRE_SYNC_TIMEOUT_MS,
-                    ) {
-                        runCatching { controller.syncBlocking() }
-                            .getOrDefault(false)
-                    } ?: false
-                    if (synced) {
-                        runCatching { controller.refreshAlarmsBlocking() }
-                        val stillWanted = AlarmScheduler.byId(context, id)
-                        if (stillWanted == null) {
-                            AlarmScheduler.dismissNotification(context, id)
-                            return@launch
-                        }
+                    runCatching { controller.refreshAlarmsBlocking() }
+                    val stillWanted = AlarmScheduler.byId(context, id)
+                    if (stillWanted == null) {
+                        AlarmScheduler.dismissNotification(context, id)
+                        return@launch
                     }
-                    fire(context, alarm, id)
+                    // Fire the fresh registry copy, not the stale
+                    // snapshot captured before refresh.
+                    fire(context, stillWanted, id)
                 } finally {
                     pending.finish()
                 }

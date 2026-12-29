@@ -141,6 +141,8 @@ fun nextUnreadMessageFor(
         // message instead of silently hiding it behind the default.
         (!roleExplicit || it.isForRole(deviceRole)) &&
             !it.isReadBy(deviceRole) &&
+            // test34: own ALL message gets no card; a test message
+            // explicitly to this phone's own role does show.
             (deviceId == null || it.senderDeviceId != deviceId ||
-                it.isForRole(deviceRole))
+                it.targetRole == deviceRole)
     }

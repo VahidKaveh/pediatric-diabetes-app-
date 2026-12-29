@@ -278,6 +278,13 @@ fun AlarmTimesScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        slot.constraintNoteFa?.let { note ->
+                            Text(
+                                note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         if (slot.excludedSickDays > 0) {
                             Text(
                                 "روزهای بیماری کنار گذاشته‌شده: ${faDigits(slot.excludedSickDays.toString())}",

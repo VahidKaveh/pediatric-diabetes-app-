@@ -393,6 +393,139 @@ class AndroidPlatform(
 
     override fun cancelAlarm(id: String) = AlarmScheduler.cancel(context, id)
 
+    override fun appVersionCode(): Long = runCatching {
+        val info = context.packageManager.getPackageInfo(
+            context.packageName, 0)
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") info.versionCode.toLong()
+        }
+    }.getOrDefault(0)
+
+    override suspend fun downloadAndInstallUpdate(
+        url: String, sha256: String, expectedVersionCode: Long,
+    ): String? = kotlinx.coroutines.withContext(
+        kotlinx.coroutines.Dispatchers.IO,
+    ) {
+        try {
+            val uri = java.net.URI(url)
+            if (uri.scheme != "https") {
+                return@withContext "نشانی به‌روزرسانی امن نیست."
+            }
+            val dir = java.io.File(context.cacheDir, "updates")
+                .apply { mkdirs() }
+            val file = java.io.File(dir, "update.apk")
+            val conn = (uri.toURL().openConnection()
+                as java.net.HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15000; readTimeout = 60000
+            }
+            if (conn.responseCode !in 200..299) {
+                return@withContext "فایل به‌روزرسانی از سرور نیامد."
+            }
+            val digest = java.security.MessageDigest
+                .getInstance("SHA-256")
+            var total = 0L
+            conn.inputStream.use { input ->
+                file.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > 60L * 1024 * 1024) {
+                            return@withContext "فایل به‌روزرسانی بیش از حد بزرگ است."
+                        }
+                        digest.update(buf, 0, n)
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            val actualSha = digest.digest().joinToString("") {
+                "%02x".format(it)
+            }
+            if (!actualSha.equals(sha256.trim(), ignoreCase = true)) {
+                file.delete()
+                return@withContext "فایل به‌روزرسانی سالم نیست؛ نصب نشد."
+            }
+            val pm = context.packageManager
+            val flags = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                android.content.pm.PackageManager
+                    .GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                android.content.pm.PackageManager.GET_SIGNATURES
+            }
+            val archive = pm.getPackageArchiveInfo(file.path, flags)
+                ?: return@withContext "فایل به‌روزرسانی خوانده نشد."
+            val archiveCode =
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    archive.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION")
+                    archive.versionCode.toLong()
+                }
+            if (archive.packageName != context.packageName ||
+                archiveCode != expectedVersionCode ||
+                archiveCode <= appVersionCode()) {
+                file.delete()
+                return@withContext "این فایل نسخه تازه همین برنامه نیست؛ نصب نشد."
+            }
+            fun certs(info: android.content.pm.PackageInfo):
+                Set<String> {
+                val signatures =
+                    if (android.os.Build.VERSION.SDK_INT >= 28) {
+                        info.signingInfo?.apkContentsSigners
+                            ?.toList() ?: emptyList()
+                    } else {
+                        @Suppress("DEPRECATION")
+                        info.signatures?.toList() ?: emptyList()
+                    }
+                return signatures.map {
+                    java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(it.toByteArray())
+                        .joinToString("") { b -> "%02x".format(b) }
+                }.toSet()
+            }
+            val current = pm.getPackageInfo(context.packageName, flags)
+            if (certs(archive).isEmpty() ||
+                certs(archive) != certs(current)) {
+                file.delete()
+                return@withContext "امضای فایل با برنامه فعلی یکی نیست؛ نصب نشد."
+            }
+            if (!pm.canRequestPackageInstalls()) {
+                val settingsIntent = android.content.Intent(
+                    android.provider.Settings
+                        .ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse(
+                        "package:" + context.packageName),
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(settingsIntent)
+                return@withContext "اول اجازه نصب از این برنامه را بده، بعد دوباره دکمه به‌روزرسانی را بزن."
+            }
+            val apkUri = androidx.core.content.FileProvider
+                .getUriForFile(
+                    context,
+                    context.packageName + ".fileprovider", file,
+                )
+            val install = android.content.Intent(
+                android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(
+                    apkUri,
+                    "application/vnd.android.package-archive")
+                addFlags(
+                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                        android.content.Intent
+                            .FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(install)
+            null
+        } catch (e: Throwable) {
+            "به‌روزرسانی انجام نشد؛ اینترنت را بررسی کن و دوباره بزن."
+        }
+    }
+
     override fun updateWidget(snapshot: WidgetSnapshot) =
         NextStepWidget.update(context, snapshot)
 
@@ -422,8 +555,10 @@ class AndroidPlatform(
 
     override fun notifyAdvice(
         titleFa: String, bodyFa: String, destination: String,
+        sound: Boolean, vibrate: Boolean, bypassSilentDnd: Boolean,
     ) = ir.ckar.diabetesapp.platform.AlarmNotifications.postAdvice(
-        context, titleFa, bodyFa, destination)
+        context, titleFa, bodyFa, destination,
+        sound, vibrate, bypassSilentDnd)
 
     override fun notifyFamilyMessage(
         messageId: String, titleFa: String, bodyFa: String,

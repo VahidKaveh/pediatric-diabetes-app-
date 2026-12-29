@@ -726,7 +726,7 @@ fun upcomingAlarms(
        platform fires overdue occurrences immediately and keeps
        پیگیری until the domain stops wanting them. */
     val checks = checkAlarms(
-        nowMs, alarms, twoHourMinutes, entries, hypoMinutes,
+        nowMs, effAlarms, twoHourMinutes, entries, hypoMinutes,
         hypoThreshold, fatProtein, hypoStartedAtMs, ketoneThreshold,
         ketonePersistenceMinutes, nightCheckEnabled, hypoRetestDueMs,
     ).map {
@@ -745,10 +745,12 @@ fun upcomingAlarms(
     }.maxByOrNull { it.occurredAtMs }?.let { e ->
         TimedAlarm(
             "confirm-${e.clientMutationId ?: e.id}",
-            "انسولین را زدی؟ تأییدش کن.",
-            /* Fixed due time: maxOf(now+1min) postponed the
-               alarm on every refresh and reset its identity. */
-            e.occurredAtMs + 15 * 60000L,
+            if (e.dosePurpose != null)
+                "اصلاحی هنوز تزریق نشده؛ بزن و ثبتش کن."
+            else "انسولین را زدی؟ تأییدش کن.",
+            /* Deferred correction reminds at the chosen time;
+               otherwise 15 min after the decision. */
+            e.pendingRemindAtMs ?: (e.occurredAtMs + 15 * 60000L),
             urgent = true, kind = "confirmInsulin",
         )
     }
@@ -920,7 +922,7 @@ fun dueAlarms(
     }
 
     for (alarm in checkAlarms(
-        nowMs, alarms, twoHourMinutes, entries, hypoMinutes,
+        nowMs, effAlarms, twoHourMinutes, entries, hypoMinutes,
         hypoThreshold, fatProtein, hypoStartedAtMs, ketoneThreshold,
         ketonePersistenceMinutes, nightCheckEnabled, hypoRetestDueMs,
     )) {

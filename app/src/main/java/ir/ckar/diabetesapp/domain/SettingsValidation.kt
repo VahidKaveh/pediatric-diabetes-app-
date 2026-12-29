@@ -225,7 +225,7 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
         err("basalUnits", "مقدار پایه (واحد)",
             "«مقدار پایه» الان ${faValue(d.basalUnits)} واحد است و با " +
                 "گام قلم پایه (${faValue(s.penStepBasal)} واحد) قابل " +
-                "عدد رو مضرب گام قلم وارد کن، نه هر عددی.")
+                "عدد را مضرب گام قلم وارد کن، نه هر عددی.")
     }
 
     val rule = d.snackRule
@@ -254,7 +254,7 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
     if (fp.doseAdjustmentEnabled && !fp.doctorConfirmed) {
         err("fatDoseAdjustment", "انسولین اضافه اثر دیررس",
             "انسولین اضافه غذای چرب فقط با تأیید پزشک ذخیره می‌شود؛ " +
-                "تیک تأیید دکتر رو بزن یا انسولین اضافه رو خاموش کن.")
+                "تیک تأیید پزشک را بزن یا انسولین اضافه را خاموش کن.")
     }
     if (fp.doseAdjustmentEnabled && !fp.enabled) {
         err("fatDoseAdjustment", "انسولین اضافه اثر دیررس",
@@ -279,7 +279,7 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
         err("threshold", "مرز اصلاحی",
             "«مرز اصلاحی» الان ${faValue(d.threshold)} است و باید از " +
                 "«حد افت قند» (${faValue(d.hypoThreshold)}) بیشتر باشد؛ " +
-                "وگرنه یک قند هم افت حساب می‌شه هم اصلاحی می‌گیره.")
+                "وگرنه یک قند هم افت حساب می‌شود هم اصلاحی می‌گیرد.")
     }
     range("hypoMinutes", "چند دقیقه تا تست دوباره افت",
         s.hypoMinutes.toDouble(), 5.0, 60.0, integer = true)
@@ -341,7 +341,7 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
     if (d.exactThresholdUp && !d.exactThresholdDoctorConfirmed) {
         err("exactThresholdBehavior", "اصلاحی در قند دقیقاً روی مرز",
             "اصلاحی در قند دقیقاً روی مرز فقط با تأیید پزشک ذخیره " +
-                "می‌شه؛ دستور فعلی اصلاحی رو فقط بالای مرز می‌ده.")
+                "می‌شود؛ دستور فعلی اصلاحی را فقط بالای مرز می‌دهد.")
     }
     if (s.learning.applyToDose && !s.learning.enabled) {
         err("learningApplyToDose", "اعمال یادگیری روی دوز",

@@ -12,14 +12,20 @@ import org.junit.Test
 class Test27RemainingFixesTest {
     private fun at(wall: String): Long = tehranWallToMs(wall)!!
 
-    @Test fun lateTwoHourGlucoseStillLabelled() {
+    @Test fun lateTwoHourGlucoseNotLabelledAfter150() {
         val lunch = LogEntry(
             id = "l", clientMutationId = "l", kind = EntryKind.MEAL, meal = MealKey.LUNCH,
             status = "injected", occurredAtMs = at("2026-01-05T13:00"),
             foodUnits = 2.0,
         )
+        // test34: label window matches the official 90-150 min
+        // correction window; 160 min is not a two-hour check.
         assertEquals(
             "دو ساعت بعد غذا",
+            smartGlucoseLabel(at("2026-01-05T15:20"), listOf(lunch), "قبل میان‌وعده"),
+        )
+        assertEquals(
+            "قبل میان‌وعده",
             smartGlucoseLabel(at("2026-01-05T15:40"), listOf(lunch), "قبل میان‌وعده"),
         )
     }

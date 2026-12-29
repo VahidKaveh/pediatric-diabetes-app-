@@ -73,8 +73,17 @@ fun coefficientWatch(
                 reading.occurredAtMs - it.occurredAtMs in
                 45L * 60000..210L * 60000
         }.maxByOrNull { it.occurredAtMs }
-    fun mealCoefficientOf(reading: LogEntry): Double? =
-        linkedMealOf(reading)?.coefficient
+    fun mealCoefficientOf(reading: LogEntry): Double? {
+        val meal = linkedMealOf(reading)
+        // test34: a linked meal that was not injected is not a
+        // complete meal; no linked meal row at all (legacy reading)
+        // still counts at the current coefficient.
+        return when {
+            meal == null -> null
+            meal.status == "injected" -> meal.coefficient
+            else -> null
+        }
+    }
     // One reading per meal (rechecks within 90 min replace, not add;
     // distinct meals' two-hour checks can be under 3 h apart);
     // only the latest evidence may raise a card, the streak itself
@@ -185,6 +194,69 @@ private fun readings(entries: List<LogEntry>, labels: Set<String>) =
             it.glucose.isFinite() && it.label in labels
     }.sortedBy { it.occurredAtMs }
 
+/** test34: doctor rule «glucose below 80 -> today's basal one
+ *  step less». The 03:00 night check is NOT labelled fasting, so
+ *  the old fasting-only trigger missed it and the app showed the
+ *  full basal. Any trusted low reading today, before today's
+ *  basal is recorded, lowers today's effective basal. Never
+ *  double-applies: an applied basal-down key for today, or a
+ *  basal already recorded today, stops it. */
+data class EffectiveBasal(
+    val units: Double,
+    val reduced: Boolean,
+    val lowGlucose: Double? = null,
+    val lowAtMs: Long? = null,
+)
+
+fun effectiveBasalToday(
+    entries: List<LogEntry>,
+    dose: DoseSettings,
+    rule: DoctorTitrationSettings,
+    nowMs: Long,
+): EffectiveBasal {
+    val base = dose.basalUnits
+    if (!rule.enabled || base <= rule.basalStepUnits) {
+        return EffectiveBasal(base, false)
+    }
+    val today = dayOf(nowMs)
+    val basalDoneToday = entries.any {
+        it.trusted && it.deletedAtMs == null &&
+            it.kind == EntryKind.BASAL && it.status == "done" &&
+            dayOf(it.occurredAtMs) == today
+    }
+    if (basalDoneToday) return EffectiveBasal(base, false)
+    val appliedToday = rule.appliedKeys.any {
+        it.startsWith("basal-down:") &&
+            it.split(":").getOrNull(2) == today.toString()
+    }
+    if (appliedToday) return EffectiveBasal(base, false)
+    val lows = entries.flatMap { e ->
+        if (!e.trusted || e.deletedAtMs != null ||
+            e.occurredAtMs > nowMs ||
+            dayOf(e.occurredAtMs) != today) {
+            emptyList()
+        } else {
+            val own = if (e.glucose != null && e.glucose.isFinite() &&
+                !e.isContextOnly &&
+                e.kind in setOf(
+                    EntryKind.GLUCOSE, EntryKind.MEAL, EntryKind.HYPO)
+            ) listOf(e.occurredAtMs to e.glucose) else emptyList()
+            own + e.readings.filter {
+                it.glucose.isFinite() && dayOf(it.atMs) == today &&
+                    it.atMs <= nowMs
+            }.map { it.atMs to it.glucose }
+        }
+    }.filter { it.second < rule.targetLow }
+        .sortedBy { it.first }
+    val low = lows.firstOrNull() ?: return EffectiveBasal(base, false)
+    return EffectiveBasal(
+        units = base - rule.basalStepUnits,
+        reduced = true,
+        lowGlucose = low.second,
+        lowAtMs = low.first,
+    )
+}
+
 fun titrationProposals(
     entries: List<LogEntry>,
     dose: DoseSettings,
@@ -199,17 +271,26 @@ fun titrationProposals(
         .groupBy { dayOf(it.occurredAtMs) }.values.map { it.last() }
         .sortedBy { it.occurredAtMs }
     val latestFasting = fasting.lastOrNull()
-    if (latestFasting != null && dayOf(latestFasting.occurredAtMs) == dayOf(nowMs) &&
-        latestFasting.glucose!! < rule.targetLow &&
-        dose.basalUnits > rule.basalStepUnits
-    ) {
-        val key = "basal-down:${latestFasting.key}:${dayOf(latestFasting.occurredAtMs)}:${dose.basalUnits}->${dose.basalUnits - rule.basalStepUnits}"
+    val effBasal = effectiveBasalToday(entries, dose, rule, nowMs)
+    val lowToday = entries.any { e ->
+        e.trusted && e.deletedAtMs == null &&
+            dayOf(e.occurredAtMs) == dayOf(nowMs) &&
+            e.occurredAtMs <= nowMs && !e.isContextOnly &&
+            ((e.glucose ?: Double.POSITIVE_INFINITY) < rule.targetLow ||
+                e.readings.any {
+                    it.glucose < rule.targetLow &&
+                        dayOf(it.atMs) == dayOf(nowMs)
+                })
+    }
+    if (effBasal.reduced) {
+        val key = "basal-down:low:${dayOf(nowMs)}:" +
+            "${dose.basalUnits}->${effBasal.units}"
         if (key !in rule.appliedKeys) out += TitrationProposal(
             TitrationKind.BASAL_DOWN, key, dose.basalUnits,
-            dose.basalUnits - rule.basalStepUnits,
-            "قند ناشتا ${faNum(latestFasting.glucose)} و زیر ${faNum(rule.targetLow)} است؛ طبق دستور پزشک انسولین پایه فقط همان روز یک واحد کمتر شود و روز بعد مدیر آن را به مقدار قبلی برگرداند مگر پزشک خلافش را گفته باشد؛ کاهش شود: از ${faNum(dose.basalUnits)} به ${faNum(dose.basalUnits - rule.basalStepUnits)} واحد.",
+            effBasal.units,
+            "قند امروز ${faNum(effBasal.lowGlucose ?: 0.0)} و زیر ${faNum(rule.targetLow)} بوده است؛ طبق دستور پزشک انسولین پایه امروز یک واحد کمتر است: ${faNum(effBasal.units)} واحد به‌جای ${faNum(dose.basalUnits)} واحد. برنامه همین مقدار کمتر را نشان می‌دهد و ثبت می‌کند.",
         )
-    } else if (fasting.size >= 2) {
+    } else if (!lowToday && fasting.size >= 2) {
         val prev = fasting[fasting.size - 2]
         val last = fasting.last()
         if (dayOf(last.occurredAtMs) == dayOf(prev.occurredAtMs).plusDays(1) &&

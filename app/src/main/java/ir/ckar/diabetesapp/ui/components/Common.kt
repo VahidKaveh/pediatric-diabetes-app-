@@ -50,6 +50,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +79,17 @@ import ir.ckar.diabetesapp.ui.cardSummaryFa
 import ir.ckar.diabetesapp.ui.isLongCardText
 import ir.ckar.diabetesapp.ui.normalizeDigits
 
+/** Unique scroll identity of the current destination, provided by
+ * the app shell. AnimatedContent composes the outgoing and incoming
+ * pages together, so a shared rememberSaveable key crashes with
+ * "Key page was used multiple times" (test33 review U33-02). */
+val LocalPageScrollKey = compositionLocalOf { "page" }
+
+@Composable
+fun ProvidePageScrollKey(key: String, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalPageScrollKey provides key) { content() }
+}
+
 /**
  * Scrollable page with an optional sticky action bar pinned to the
  * bottom (above the navigation bar). Content always scrolls, so no
@@ -90,7 +103,7 @@ fun Page(
     // key, screens composed in the same slot share one saved scroll
     // state and a quantity change / return navigation can restore
     // another screen's offset (page appears to jump).
-    scrollKey: String = "page",
+    scrollKey: String? = null,
     // True only outside the app Scaffold (widget config), where no
     // Scaffold padding already lifts content above the navigation bar.
     consumeNavigationBarInsets: Boolean = false,
@@ -118,7 +131,7 @@ fun Page(
                 .weight(1f)
 
                 .fillMaxWidth()
-                .verticalScroll(androidx.compose.runtime.saveable.rememberSaveable(key = scrollKey, saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) })
+                .verticalScroll(androidx.compose.runtime.saveable.rememberSaveable(key = scrollKey ?: LocalPageScrollKey.current, saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) })
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) { content() }

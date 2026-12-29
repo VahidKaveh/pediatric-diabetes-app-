@@ -903,7 +903,7 @@ fun main() {
         ).copy(note = "=SUM(A1:A2)"),
     )
     check("CSV has BOM + header", csv.startsWith("\uFEFFتاریخ شمسی"))
-    check("CSV flags pending", csv.contains("تأییدنشده (pending)"))
+    check("CSV flags pending", csv.contains("تأییدنشده؛ در مجموع‌ها نیست"))
     check("CSV formula injection neutralized",
         csv.contains("'=SUM(A1:A2)"))
 
@@ -1015,31 +1015,46 @@ fun main() {
     val p1 = glucoseEntry("p1", t("2026-12-27T14:00"), 151.0, "دو ساعت بعد غذا")
     val p2 = glucoseEntry("p2", t("2026-12-27T21:00"), 180.0, "دو ساعت بعد غذا")
     val p3 = glucoseEntry("p3", t("2026-12-28T14:00"), 200.0, "دو ساعت بعد غذا")
+    // test34: titration evidence needs complete injected meals.
+    val pm1 = meal("pm1", t("2026-12-27T12:00"))
+        .copy(coefficient = 1.5)
+    val pm2 = meal("pm2", t("2026-12-27T19:00"),
+        meal = MealKey.DINNER).copy(coefficient = 1.5)
+    val pm3 = meal("pm3", t("2026-12-28T12:00"))
+        .copy(coefficient = 1.5)
     val watch2 = coefficientWatch(
-        listOf(p1, p2), titDose, 1.5, DoctorTitrationSettings(),
+        listOf(pm1, p1, pm2, p2), titDose, 1.5, DoctorTitrationSettings(),
         t("2026-12-27T21:05"),
     )
     check("postmeal >150 twice: watch only, no proposal yet",
         watch2?.streak == 2 && !watch2.proposalReady &&
-            tit(listOf(p1, p2)).none {
+            tit(listOf(pm1, p1, pm2, p2)).none {
                 it.kind == TitrationKind.COEFFICIENT_UP
             })
     check("watch text says next meal decides to 1.7",
         watch2!!.shortFa.contains("دو نوبت پشت سر هم") &&
             watch2.shortFa.contains("۱٫۷"))
-    val coeffProposal = tit(listOf(p1, p2, p3))
+    val coeffProposal = tit(listOf(pm1, p1, pm2, p2, pm3, p3))
         .firstOrNull { it.kind == TitrationKind.COEFFICIENT_UP }
     check("postmeal >150 three times coefficient 1.5 to 1.7 proposal",
         coeffProposal?.toValue == 1.7)
     check("applied key prevents double apply",
-        tit(listOf(p1, p2, p3), rule = DoctorTitrationSettings(
+        tit(listOf(pm1, p1, pm2, p2, pm3, p3), rule = DoctorTitrationSettings(
             appliedKeys = listOf(coeffProposal!!.key),
         )).none { it.kind == TitrationKind.COEFFICIENT_UP })
     check("coefficient steps 1.7-2-2.2-2.5 and stop",
         listOf(1.7 to 2.0, 2.0 to 2.2, 2.2 to 2.5).all { (from, to) ->
-            tit(listOf(p1, p2, p3), coeff = from)
+            tit(listOf(
+                pm1.copy(coefficient = from), p1,
+                pm2.copy(coefficient = from), p2,
+                pm3.copy(coefficient = from), p3,
+            ), coeff = from)
                 .any { it.kind == TitrationKind.COEFFICIENT_UP && it.toValue == to }
-        } && tit(listOf(p1, p2, p3), coeff = 2.5)
+        } && tit(listOf(
+            pm1.copy(coefficient = 2.5), p1,
+            pm2.copy(coefficient = 2.5), p2,
+            pm3.copy(coefficient = 2.5), p3,
+        ), coeff = 2.5)
             .none { it.kind == TitrationKind.COEFFICIENT_UP })
     val corr = calculateDose(300.0, 0.0, MealKey.LUNCH, titDose,
         DoseContext(entryMs = t("2026-12-27T13:00")))

@@ -49,6 +49,7 @@ data class HomeUiState(
     val basalTodayFa: String? = null,
     /** Non-null only when an insulin confirmation is still pending. */
     val pendingConfirmFa: String? = null,
+    val updateAvailableFa: String? = null,
     val hypoInProgress: Boolean = false,
     val alarmWarningFa: String? = null,
     val dailyTipFa: String? = null,
@@ -218,6 +219,10 @@ data class ReportUiState(
     val summaryLinesFa: List<String> = emptyList(),
     val emptyFa: String? = null,
     val exporting: Boolean = false,
+    val rangeDays: Int = 14,
+    val doctorLinesFa: List<String> = emptyList(),
+    val foodLinesFa: List<String> = emptyList(),
+    val statsLinesFa: List<String> = emptyList(),
 )
 
 data class ManagerUiState(
@@ -269,6 +274,12 @@ data class PairingUiState(
     val failedItems: List<FailedSyncItemUi> = emptyList(),
 )
 
+data class AnalysisSuggestionUi(
+    val id: String,
+    val textFa: String,
+    val status: String = "pending",
+)
+
 data class AnalysisUiState(
     val statusFa: String = "هنوز تحلیلی درخواست نشده است.",
     val resultFa: String? = null,
@@ -278,6 +289,10 @@ data class AnalysisUiState(
     val aiPending: Boolean = false,
     val messageFa: String? = null,
     val errorFa: String? = null,
+    val suggestions: List<AnalysisSuggestionUi> = emptyList(),
+    val learningEnabled: Boolean = true,
+    val learningDoctorConfirmed: Boolean = false,
+    val learningApplyToDose: Boolean = false,
 )
 
 data class EducationUiState(
@@ -320,6 +335,7 @@ data class RoutineSlotUi(
     val excludedSickDays: Int,
     val pinned: Boolean,
     val usesLearnedTime: Boolean,
+    val constraintNoteFa: String? = null,
 )
 
 data class AlarmTimesUiState(

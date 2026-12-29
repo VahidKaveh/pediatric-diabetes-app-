@@ -202,18 +202,18 @@ fun WidgetGuideScreen(onBack: () -> Unit) {
     ) {
         ScreenTitle("ویجت و ساعت هوشمند", "قدم‌ها را به ترتیب برو.")
         InfoCard(
-            "۱. روی صفحه اصلی گوشی، جای خالی را نگه دار." +
-                "۲. «ویجت‌ها» را بزن." +
-                "۳. در فهرست، برنامه دیابت را پیدا کن و ویجت «قدم بعدی» را نگه دار و روی صفحه بگذار." +
+            "۱. روی صفحه اصلی گوشی، جای خالی را نگه دار.\n" +
+                "۲. «ویجت‌ها» را بزن.\n" +
+                "۳. در فهرست، برنامه دیابت را پیدا کن و ویجت «قدم بعدی» را نگه دار و روی صفحه بگذار.\n" +
                 "۴. اگر اندازه یا رنگ خواست، انتخاب کن و تأیید بزن.",
             Tone.PLAIN, titleFa = "ویجت روی صفحه اصلی گوشی",
             alwaysExpanded = true,
         )
         InfoCard(
-            "ساعت برنامه جدا ندارد؛ اعلان‌های همین گوشی را نشان می‌دهد." +
-                "۱. برنامه ساعت روی گوشی را باز کن." +
-                "۲. بخش اعلان‌ها را باز کن." +
-                "۳. برنامه دیابت را روشن کن تا آلارم‌ها روی ساعت هم بیایند." +
+            "ساعت برنامه جدا ندارد؛ اعلان‌های همین گوشی را نشان می‌دهد.\n" +
+                "۱. برنامه ساعت روی گوشی را باز کن.\n" +
+                "۲. بخش اعلان‌ها را باز کن.\n" +
+                "۳. برنامه دیابت را روشن کن تا آلارم‌ها روی ساعت هم بیایند.\n" +
                 "۴. در تنظیمات گوشی هم اجازه اعلان برنامه دیابت باید روشن باشد.",
             Tone.PLAIN, titleFa = "آلارم روی ساعت هوشمند",
             alwaysExpanded = true,
@@ -599,12 +599,40 @@ fun PairingScreen(
 /** Manager «یادگیری و تحلیل» screen with explicit consent toggle,
  * transparent data explanation, and confirmed revoke/clear flow. */
 @Composable
+private fun LearningSwitchRow(
+    labelFa: String, checked: Boolean, enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            labelFa, style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
+        Switch(
+            checked = checked, onCheckedChange = onChange,
+            enabled = enabled,
+            modifier = Modifier.semantics {
+                contentDescription = labelFa
+            },
+        )
+    }
+}
+
+@Composable
 fun AnalysisScreen(
     state: AnalysisUiState,
     onRequest: () -> Unit,
     onBack: () -> Unit,
     onToggleAiEnabled: (Boolean) -> Unit = {},
     onRevokeAndClear: () -> Unit = {},
+    onLearningSetting: (String, Boolean) -> Unit = { _, _ -> },
+    onSuggestionDecision: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     var confirmRevoke by remember { mutableStateOf(false) }
 
@@ -650,7 +678,8 @@ fun AnalysisScreen(
             ) {
                 BigButton(
                     if (state.busy) "در حال آماده‌سازی…" else "درخواست تحلیل تازه",
-                    enabled = !state.busy, iconRes = R.drawable.ic_info,
+                    enabled = !state.busy && state.aiEnabled,
+                    iconRes = R.drawable.ic_info,
                     modifier = Modifier.weight(1.6f),
                 ) { onRequest() }
                 SecondaryButton(
@@ -662,9 +691,12 @@ fun AnalysisScreen(
     ) {
         ScreenTitle("یادگیری و تحلیل", "تنظیمات و رضایت مدیر")
         InfoCard(
-            "چه داده‌ای و به کجا می‌رود؟ فقط خلاصه ناشناس حداکثر ۳۰ روز اخیر " +
-                "(بدون نام یا مشخصات شخصی) و فقط با روشن کردن کلید زیر برای سرور خانواده " +
-                "فرستاده می‌شود. هرگز دوز انسولین را خودکار تغییر نمی‌دهد.",
+            "چه داده‌ای و به کجا می‌رود؟ فقط با روشن کردن کلید زیر، سرور خانواده " +
+                "خلاصه ناشناس حداکثر ۳۰ روز اخیر را برای تحلیل به یک ارائه‌دهنده " +
+                "هوش مصنوعی بیرونی می‌فرستد. داده‌ها: میانگین و پراکندگی قند، " +
+                "تعداد افت‌ها، وعده‌ها و واحدهای غذا و انسولین ثبت‌شده و زمان‌ها. " +
+                "نام، مشخصات شخصی، شماره تماس و متن پیام‌های خانواده فرستاده نمی‌شود. " +
+                "تحلیل هرگز دوز انسولین را خودکار تغییر نمی‌دهد.",
             Tone.PLAIN,
             titleFa = "حریم خصوصی و نحوه کار",
             alwaysExpanded = true,
@@ -728,6 +760,53 @@ fun AnalysisScreen(
         state.resultFa?.let {
             InfoCard(it, Tone.ACCENT, titleFa = "نتیجه تحلیل", alwaysExpanded = true)
         }
+        // test34: structured suggestions with manager decision.
+        state.suggestions.forEach { suggestion ->
+            InfoCard(
+                suggestion.textFa +
+                    when (suggestion.status) {
+                        "accepted" -> "\nثبت شده: با پزشک مطرح می‌کنم."
+                        "rejected" -> "\nرد شده است."
+                        else -> ""
+                    },
+                Tone.PLAIN, titleFa = "پیشنهاد تحلیل",
+                alwaysExpanded = true,
+            )
+            if (suggestion.status == "pending") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SecondaryButton(
+                        "با پزشک مطرح می‌کنم",
+                        modifier = Modifier.weight(1f),
+                    ) { onSuggestionDecision(suggestion.id, true) }
+                    SecondaryButton(
+                        "رد", modifier = Modifier.weight(1f),
+                    ) { onSuggestionDecision(suggestion.id, false) }
+                }
+            }
+        }
+        // test34: learning switches (manager only screen).
+        InfoCard(
+            "یادگیری فقط پیشنهاد می‌دهد. اعمال روی دوز میان‌وعده فقط " +
+                "با تأیید پزشک ممکن است و دستور پزشک همیشه حاکم است.",
+            Tone.PLAIN, titleFa = "تنظیم یادگیری",
+            alwaysExpanded = true,
+        )
+        LearningSwitchRow(
+            "یادگیری روشن است", state.learningEnabled, !state.busy,
+        ) { onLearningSetting("enabled", it) }
+        LearningSwitchRow(
+            "پزشک یادگیری را تأیید کرده است",
+            state.learningDoctorConfirmed, !state.busy,
+        ) { onLearningSetting("doctorConfirmed", it) }
+        LearningSwitchRow(
+            "پیشنهاد یادگیری روی دوز میان‌وعده اعمال شود",
+            state.learningApplyToDose,
+            !state.busy && state.learningEnabled &&
+                state.learningDoctorConfirmed,
+        ) { onLearningSetting("applyToDose", it) }
         SecondaryButton(
             "قطع رضایت و پاک کردن تحلیل",
             iconRes = R.drawable.ic_warning,

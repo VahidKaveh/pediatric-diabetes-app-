@@ -92,6 +92,7 @@ data class LogEntry(
        It is stored as a meal-kind dose for protocol compatibility, but
        it is not food and must not drive meal/alarm/titration logic. */
     val dosePurpose: String? = null,
+    val pendingRemindAtMs: Long? = null,
     val correctionForEntryKey: String? = null,
     val previousRapidUnits: Double? = null,
     val previousRapidAtMs: Long? = null,

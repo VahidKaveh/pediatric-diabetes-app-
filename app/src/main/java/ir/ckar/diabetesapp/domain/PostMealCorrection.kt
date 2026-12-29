@@ -40,6 +40,7 @@ fun decidePostMealCorrection(
     ketoneNow: String? = null,
     /* test29: nowMs may be a manual past stamp; gates use wall now. */
     wallNowMs: Long = nowMs,
+    hypoInProgress: Boolean = false,
 ): PostMealCorrectionDecision {
     val wallMs = maxOf(wallNowMs, nowMs)
     if (!glucose.isFinite() || glucose <= dose.threshold) {
@@ -100,6 +101,13 @@ fun decidePostMealCorrection(
         )
     }
 
+    if (hypoInProgress) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            reason = "افت قند هنوز تمام نشده؛ اصلاحی دو ساعت بعد غذا خودکار داده نمی‌شود. اول افت را طبق برنامه تمام کن و قند را دوباره بگیر.",
+            short = "افت قند هنوز تمام نشده؛ اصلاحی نزن.",
+        )
+    }
     val illRecent = illnessNow || ketoneNow == "large" || entries.any { e ->
         e.trusted && e.deletedAtMs == null &&
             e.occurredAtMs <= nowMs + 5 * 60000L &&

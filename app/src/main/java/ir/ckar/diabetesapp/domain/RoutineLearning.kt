@@ -66,7 +66,7 @@ enum class RoutineSource(val labelFa: String) {
     PINNED("قفل دستی"),
     LEARNED_WEEKDAY("یادگرفته‌شده (روز عادی)"),
     LEARNED_WEEKEND("یادگرفته‌شده (آخر هفته)"),
-    LEARNED_WEEKDAY_FALLBACK("یادگرفته‌شده (پشتیبان روز عادی"),
+    LEARNED_WEEKDAY_FALLBACK("یادگرفته‌شده (پشتیبان روز عادی)"),
 }
 
 /**
@@ -125,6 +125,7 @@ data class RoutineEventPlan(
     val weekdayEstimate: RoutineBucketEstimate,
     val weekendEstimate: RoutineBucketEstimate,
     val excludedSickDaySamples: Int,
+    val constraintNoteFa: String? = null,
 ) {
     val usesLearnedTime: Boolean
         get() = source == RoutineSource.LEARNED_WEEKDAY ||
@@ -278,9 +279,17 @@ private fun estimateBucket(
         absDevs.sumOf { it.first * it.second } / totalWeight
     } else 0.0
     val spread = maxOf(mad, meanDev / 2.0)
+    // test34: alternating clusters (e.g. 12:00/13:00) have small
+    // MAD but no single routine time. Share of samples within
+    // ±30 min of the median exposes that.
+    val shareNear = if (totalWeight > 0) {
+        absDevs.filter { it.first <= 30.0 }.sumOf { it.second } /
+            totalWeight
+    } else 0.0
     val stability = when {
-        spread <= RoutineConstants.STABLE_MAD_MINUTES ->
-            RoutineStability.STABLE
+        shareNear < 0.6 -> RoutineStability.VARIABLE
+        spread <= RoutineConstants.STABLE_MAD_MINUTES &&
+            shareNear >= 0.7 -> RoutineStability.STABLE
         spread <= RoutineConstants.MODERATE_MAD_MINUTES ->
             RoutineStability.MODERATE
         else -> RoutineStability.VARIABLE
@@ -319,7 +328,10 @@ private fun eventOfEntry(
             val m = tehranMinutesOfDay(e.occurredAtMs)
             when (e.label.trim()) {
                 "ناشتا / قبل صبحانه", "ناشتا" -> RoutineEvent.FASTING
-                "قبل ناهار", "قبل شام" -> null
+                // test34: the before-meal check time is a real
+                // sample for the lunch/dinner reminder.
+                "قبل ناهار" -> RoutineEvent.LUNCH
+                "قبل شام" -> RoutineEvent.DINNER
                 "قبل خواب" -> RoutineEvent.BEDTIME
                 "۳ بامداد", "چک شب" -> RoutineEvent.NIGHT
                 else -> {
@@ -416,12 +428,25 @@ fun computeRoutineSchedule(
         }
     }
 
+    val labelSampleEvents = dedupMap.values
+        .filter {
+            it.kind == EntryKind.GLUCOSE &&
+                it.label.trim() in setOf("قبل ناهار", "قبل شام")
+        }
+        .mapNotNull { eventOfEntry(it, managerMinutes) }.toSet()
     for ((pair, e) in dedupMap) {
         val ev = pair.first
         val ageDays = ((nowMs - e.occurredAtMs).coerceAtLeast(0L)).toDouble() /
             RoutineConstants.MS_PER_DAY.toDouble()
         val weight = 0.5.pow(ageDays / RoutineConstants.HALF_LIFE_DAYS)
-        val minutes = tehranMinutesOfDay(e.occurredAtMs)
+        // Before-meal label sample IS check time; a meal-time
+        // sample converts to check time (-15) before the median,
+        // so mixed buckets are not shifted late.
+        val minutes = if ((ev == RoutineEvent.LUNCH ||
+                ev == RoutineEvent.DINNER) &&
+            e.kind == EntryKind.MEAL) {
+            normalizeMinutesOfDay(tehranMinutesOfDay(e.occurredAtMs) - 15)
+        } else tehranMinutesOfDay(e.occurredAtMs)
         val logicalMs = if (ev == RoutineEvent.BEDTIME) {
             e.occurredAtMs - 4 * 3_600_000L
         } else {
@@ -481,10 +506,7 @@ fun computeRoutineSchedule(
         }
 
         val targetMin = if (chosenEst?.medianMinutes != null) {
-            val learnedMin = if (ev == RoutineEvent.LUNCH ||
-                ev == RoutineEvent.DINNER) {
-                normalizeMinutesOfDay(chosenEst.medianMinutes - 15)
-            } else chosenEst.medianMinutes
+            val learnedMin = chosenEst.medianMinutes
             val rawOffset = circularDiffMinutes(baseMin, learnedMin)
             val dampedOffset = if (chosenEst.stability == RoutineStability.VARIABLE) {
                 (rawOffset * RoutineConstants.VARIABLE_DAMPING).roundToInt()
@@ -561,6 +583,54 @@ fun computeRoutineSchedule(
             weekendEstimate = weekendEst,
             excludedSickDaySamples = sickExcludedCount[ev] ?: 0,
         )
+    }
+
+    // test34: minimum gaps between learned events, so drift can
+    // never collapse the day (dinner before lunch, bedtime on top
+    // of dinner). Manager/pinned times are never moved.
+    run {
+        val gaps = listOf(
+            RoutineEvent.FASTING to RoutineEvent.BREAKFAST to 30,
+            RoutineEvent.BREAKFAST to RoutineEvent.LUNCH to 120,
+            RoutineEvent.LUNCH to RoutineEvent.DINNER to 240,
+            RoutineEvent.DINNER to RoutineEvent.BEDTIME to 90,
+        )
+        for ((pair, gap) in gaps) {
+            val (earlier, later) = pair
+            val a = plans[earlier] ?: continue
+            val b = plans[later] ?: continue
+            val diff = circularDiffMinutes(
+                a.appliedMinutes, b.appliedMinutes)
+            if (!b.usesLearnedTime && a.usesLearnedTime &&
+                diff < gap && diff > -720) {
+                val moved = normalizeMinutesOfDay(
+                    b.appliedMinutes - gap)
+                plans[earlier] = a.copy(
+                    appliedMinutes = moved,
+                    appliedTime = minutesToHhMm(moved),
+                    shiftFromManagerMinutes = circularDiffMinutes(
+                        a.managerMinutes, moved),
+                    constraintNoteFa =
+                        "برای حفظ فاصله از رویداد بعدی، این زمان کمی جابه‌جا شد.",
+                )
+                nextAppliedMap[
+                    "${earlier.wire}:${todayDayType.wire}"] = moved
+                continue
+            }
+            if (!b.usesLearnedTime) continue
+            if (diff < gap && diff > -720) {
+                val moved = normalizeMinutesOfDay(a.appliedMinutes + gap)
+                plans[later] = b.copy(
+                    appliedMinutes = moved,
+                    appliedTime = minutesToHhMm(moved),
+                    shiftFromManagerMinutes = circularDiffMinutes(
+                        b.managerMinutes, moved),
+                    constraintNoteFa =
+                        "برای حفظ فاصله از رویداد قبلی، این زمان کمی جابه‌جا شد.",
+                )
+                nextAppliedMap["${later.wire}:${todayDayType.wire}"] = moved
+            }
+        }
     }
 
     val updatedSettings = routineSettings.copy(
