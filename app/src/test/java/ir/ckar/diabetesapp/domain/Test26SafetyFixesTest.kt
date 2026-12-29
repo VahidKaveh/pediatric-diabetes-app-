@@ -24,8 +24,8 @@ class Test26SafetyFixesTest {
 
     @Test fun manualMealTimeFreshGlucoseNeverNegativeAge() {
         // Meal eaten 13:00, recorded 15:00 with glucose typed now.
-        val mealAt = at("2026-12-28T13:00")
-        val typedAt = at("2026-12-28T15:00")
+        val mealAt = at("2026-01-12T13:00")
+        val typedAt = at("2026-01-12T15:00")
         val measured = mealGlucoseMeasuredAtMs(typedAt, mealAt)
         assertEquals(mealAt, measured)
         assertEquals(0.0, glucoseAgeMinutes(measured, mealAt), 1e-9)
@@ -33,8 +33,8 @@ class Test26SafetyFixesTest {
     }
 
     @Test fun genuinelyEarlierReadingKeepsRealTime() {
-        val mealAt = at("2026-12-28T13:00")
-        val earlier = at("2026-12-28T12:40")
+        val mealAt = at("2026-01-12T13:00")
+        val earlier = at("2026-01-12T12:40")
         assertEquals(earlier, mealGlucoseMeasuredAtMs(earlier, mealAt))
         assertEquals(20.0, glucoseAgeMinutes(earlier, mealAt), 1e-9)
     }
@@ -42,26 +42,26 @@ class Test26SafetyFixesTest {
     /* ---------- C03: basal before schedule ---------- */
 
     @Test fun basalTappedBeforeScheduleIsNeverFuture() {
-        val tap = at("2026-12-28T10:50")
+        val tap = at("2026-01-12T10:50")
         assertEquals(tap, resolveBasalTimeMs("11:00", null, tap))
-        val early = at("2026-12-28T07:00")
+        val early = at("2026-01-12T07:00")
         assertEquals(early, resolveBasalTimeMs("11:00", null, early))
     }
 
     @Test fun basalTappedAfterScheduleKeepsDoctorTime() {
-        val tap = at("2026-12-28T13:45")
+        val tap = at("2026-01-12T13:45")
         assertEquals(
-            at("2026-12-28T11:00"),
+            at("2026-01-12T11:00"),
             resolveBasalTimeMs("11:00", null, tap),
         )
     }
 
     @Test fun basalManualPickOfScheduledHourBeforeItMeansNow() {
-        val tap = at("2026-12-28T10:00")
+        val tap = at("2026-01-12T10:00")
         assertEquals(tap, resolveBasalTimeMs("11:00", "11:00", tap))
         // A real manual past time is honoured.
         assertEquals(
-            at("2026-12-28T09:30"),
+            at("2026-01-12T09:30"),
             resolveBasalTimeMs("11:00", "09:30", tap),
         )
     }
@@ -76,7 +76,7 @@ class Test26SafetyFixesTest {
         trend: Trend? = null,
         foodUnits: Double = 1.0,
     ): DoseResult {
-        val entryMs = at("2026-12-28T16:00")
+        val entryMs = at("2026-01-12T16:00")
         val rapid = RapidDose(4.0, entryMs - 2 * 3600_000L)
         return calculateDose(
             glucose = glucose, foodUnits = foodUnits,
@@ -130,7 +130,7 @@ class Test26SafetyFixesTest {
     /* ---------- K01: routine never moves basal / night ---------- */
 
     @Test fun routineLearningLocksBasalAndNightEvenWhenUnpinned() {
-        val now = at("2026-12-28T12:00")
+        val now = at("2026-01-12T12:00")
         // Ten days of night checks logged at 04:00 and basal at 12:00:
         // learning must still not move either doctor time.
         val entries = (1..10).flatMap { d ->
@@ -217,10 +217,10 @@ class Test26SafetyFixesTest {
     }
 
     @Test fun adviceNotificationExpires() {
-        val posted = at("2026-12-28T14:35")
+        val posted = at("2026-01-12T14:35")
         assertFalse(isStaleAdviceNotification(posted, posted + 60_000L))
         assertTrue(
-            isStaleAdviceNotification(posted, at("2026-12-28T19:41")),
+            isStaleAdviceNotification(posted, at("2026-01-12T19:41")),
         )
     }
 
@@ -228,8 +228,8 @@ class Test26SafetyFixesTest {
 
     @Test fun standaloneCorrectionBlockedAllNightUnlabelled() {
         for (wall in listOf(
-            "2026-12-28T00:00", "2026-12-28T00:30",
-            "2026-12-28T04:45", "2026-12-28T04:59",
+            "2026-01-12T00:00", "2026-01-12T00:30",
+            "2026-01-12T04:45", "2026-01-12T04:59",
         )) {
             val d = decideStandaloneCorrection(
                 glucose = 300.0, nowMs = at(wall),
@@ -245,7 +245,7 @@ class Test26SafetyFixesTest {
 
     @Test fun standaloneCorrectionDaytimeUnchanged() {
         val d = decideStandaloneCorrection(
-            glucose = 300.0, nowMs = at("2026-12-28T16:00"),
+            glucose = 300.0, nowMs = at("2026-01-12T16:00"),
             entries = emptyList(), dose = DoseSettings(),
             coefficient = 1.5, labelFa = "",
         )
@@ -255,7 +255,7 @@ class Test26SafetyFixesTest {
     /* ---------- mother copy / guidance ---------- */
 
     @Test fun mealGuidanceUsesQuadraticIobAndFreshGlucoseOnly() {
-        val now = at("2026-12-28T16:00")
+        val now = at("2026-01-12T16:00")
         // 4 units 2 h ago over 4 h: quadratic remaining = 1.0,
         // linear would claim 2.0.
         val meal = LogEntry(
@@ -301,15 +301,15 @@ class Test26SafetyFixesTest {
             label = "ناشتا / قبل صبحانه",
         )
         val entries = listOf(
-            fasting("f1", "2026-12-27T09:00"),
-            fasting("f2", "2026-12-28T09:00"),
+            fasting("f1", "2026-01-11T09:00"),
+            fasting("f2", "2026-01-12T09:00"),
         )
-        val now = at("2026-12-28T10:00")
+        val now = at("2026-01-12T10:00")
         val proposals = titrationProposals(
             entries, DoseSettings(), 1.5, DoctorTitrationSettings(), now,
         )
         val up = proposals.first { it.kind == TitrationKind.BASAL_UP }
-        assertTrue(up.key.contains("2026-12-28"))
+        assertTrue(up.key.contains("2026-01-12"))
         val applied = titrationProposals(
             entries, DoseSettings(), 1.5,
             DoctorTitrationSettings(

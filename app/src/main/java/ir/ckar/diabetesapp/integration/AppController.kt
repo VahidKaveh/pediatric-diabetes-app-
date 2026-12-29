@@ -264,8 +264,10 @@ class AppController(
     private var warningsAck = false
     private var decisionWarnings: List<String> = emptyList()
     private var decisionEntryId: String? = null
+    private var lastMealDraftId: String? = null
     private var glucoseManualTimeHhMm: String? = null
     private var mealManualTimeHhMm: String? = null
+    private var shownBasalSnapshot: Triple<String, Double, ir.ckar.diabetesapp.domain.EffectiveBasal>? = null
     private var familyDeviceRole: FamilyDeviceRole = FamilyDeviceRole.MOTHER
     private var familyRoleExplicit: Boolean = false
     private var familyMessages: List<FamilyMessage> = emptyList()
@@ -904,17 +906,9 @@ class AppController(
                 "${faNum(it.basalUnits ?: settings.dose.basalUnits)} واحد — ساعت ${tehranTimeFa(it.occurredAtMs)}"
             },
             pendingConfirmFa = pending?.let { pendingDetail(it) },
-            updateAvailableFa = run {
-                val upd = settingsMap?.obj("appUpdate")
-                val code = upd?.num("versionCode")?.toLong() ?: 0
-                if (code > platform.appVersionCode() &&
-                    code > 0) {
-                    "نسخه تازه برنامه آماده است" +
-                        (upd?.str("versionName")?.let { " ($it)" }
-                            ?: "") +
-                        ". برای گرفتن و نصبش بزن؛ نصب با تأیید خودت انجام می‌شود."
-                } else null
-            },
+            // B34-01/C34-07: Hidden until a signed server source for
+            // appUpdate is decided (Phase 0).
+            updateAvailableFa = null,
             hypoInProgress = hypoStartedAtMs != null,
             dailyTipFa = if (ir.ckar.diabetesapp.domain.tipVisible(
                     tipNextAtMs, nowMs, tipSessionFresh,
@@ -1051,7 +1045,7 @@ class AppController(
                         .ifBlank { faDigits(trimNum(settings.dose.basalUnits)) },
                     basalTimeFa = st.doctorOrder.basalTimeFa
                         .ifBlank { faDigits(settings.dose.basalTime) },
-                    ruleFa = "هدف ${faNum(settings.doctorTitration.targetLow)} تا ${faNum(settings.doctorTitration.targetHigh)}؛ ضریب غذا و اصلاحی ${faNum(settings.fixedCoefficient, 1)}؛ اصلاحی فقط بالای ${faNum(settings.dose.threshold)} با فرمول (قند−۱۵۰)÷۱۰۰×ضریب، همراه انسولین همان غذا و بعد غذا؛ اگر قند دو ساعت بعد صبحانه/ناهار/شام بالای ${faNum(settings.dose.threshold)} بود، اصلاحی با همان فرمول دوباره با انسولین سریع تزریق شود، ولی برای همان وعده فقط یک بار و نه پشت سر هم. پایه ${faNum(settings.dose.basalUnits)} واحد ساعت ${faDigits(settings.dose.basalTime)}. ناشتای بالای ${faNum(settings.doctorTitration.targetHigh)} دو روز پشت سر هم: پایه +۱؛ ناشتای زیر ${faNum(settings.doctorTitration.targetLow)}: همان روز پایه −۱؛ قند دو ساعت بعد غذا بالای ${faNum(settings.doctorTitration.targetHigh)} دو نوبت پشت سر هم: برنامه هشدار می‌دهد و اگر وعده بعد هم بالای مرز ماند، افزایش ضریب پلکانی ${settings.doctorTitration.coefficientSteps.joinToString(" ← ") { faNum(it, 1) }} را برای تأیید خانواده پیشنهاد می‌کند؛ شمارش از تغییر ضریب است و وعده‌های ضریب قبلی شمرده نمی‌شوند و هیچ تغییری خودکار نیست. گرد کردن دوز به نزدیک‌ترین واحد است: کسر کمتر از نیم به پایین و بیشتر از نیم به بالا (دستور پزشک)؛ کسر دقیقاً نیم طبق قاعده خانواده است (نه پزشک): قند بالای ۱۸۰ به بالا و وگرنه به پایین. اصلاحی مستقل بیرون از وعده و چک دو ساعت بعد در متن دستور پزشک نیست و نیاز به تصمیم خانواده/تیم درمان دارد. اگر قند پایین رفت، یک چیز شیرین داده شود. توالی چک: ناشتا، قبل غذا، دو ساعت بعد غذا، قبل خواب و ساعت ۰۳:۰۰. غذا محدود نمی‌شود؛ غذای عادی خورده شود و کربوهیدراتش حساب و انسولینش تزریق شود.",
+                    ruleFa = "هدف ${faNum(settings.doctorTitration.targetLow)} تا ${faNum(settings.doctorTitration.targetHigh)}؛ ضریب غذا و اصلاحی ${faNum(settings.fixedCoefficient, 1)}؛ اصلاحی فقط بالای ${faNum(settings.dose.threshold)} با فرمول (قند−۱۵۰)÷۱۰۰×ضریب، همراه انسولین همان غذا و بعد غذا؛ اگر قند دو ساعت بعد صبحانه/ناهار/شام بالای ${faNum(settings.dose.threshold)} بود، اصلاحی با همان فرمول دوباره با انسولین سریع تزریق شود، ولی برای همان وعده فقط یک بار و نه پشت سر هم. پایه ${faNum(settings.dose.basalUnits)} واحد ساعت ${faDigits(settings.dose.basalTime)}. ناشتای بالای ${faNum(settings.doctorTitration.targetHigh)} دو روز پشت سر هم: پایه +${faNum(settings.doctorTitration.basalStepUnits)}؛ هر قند ثبت‌شده امروز زیر ${faNum(settings.doctorTitration.targetLow)} پیش از ثبت پایه: همان روز پایه −${faNum(settings.doctorTitration.basalStepUnits)} (گستره فعلی منتظر تصمیم پزشک است؛ متن قبلی فقط ناشتا بود)؛ قند دو ساعت بعد غذا بالای ${faNum(settings.doctorTitration.targetHigh)} دو نوبت پشت سر هم: برنامه هشدار می‌دهد و اگر وعده بعد هم بالای مرز ماند، افزایش ضریب پلکانی ${settings.doctorTitration.coefficientSteps.joinToString(" ← ") { faNum(it, 1) }} را برای تأیید خانواده پیشنهاد می‌کند؛ شمارش از تغییر ضریب است و وعده‌های ضریب قبلی شمرده نمی‌شوند و هیچ تغییری خودکار نیست. گرد کردن دوز به نزدیک‌ترین واحد است: کسر کمتر از نیم به پایین و بیشتر از نیم به بالا (دستور پزشک)؛ کسر دقیقاً نیم طبق قاعده خانواده است (نه پزشک): قند بالای ۱۸۰ به بالا و وگرنه به پایین. اصلاحی مستقل بیرون از وعده و چک دو ساعت بعد در متن دستور پزشک نیست و نیاز به تصمیم خانواده/تیم درمان دارد. اگر قند پایین رفت، یک چیز شیرین داده شود. توالی چک: ناشتا، قبل غذا، دو ساعت بعد غذا، قبل خواب و ساعت ۰۳:۰۰. غذا محدود نمی‌شود؛ غذای عادی خورده شود و کربوهیدراتش حساب و انسولینش تزریق شود.",
                     proposals = proposals.map {
                         TitrationProposalUi(it.key, it.reasonFa, when (it.kind) {
                             TitrationKind.BASAL_DOWN -> "کاهش پایه همان روز"
@@ -1408,6 +1402,7 @@ class AppController(
             }
             pendingPayload = null
             decisionEntryId = null; pendingMealEntryId = null
+            lastMealDraftId = null
             update { it.copy(
                 destination = Destination.HOME,
                 mealStep = MealStep.FOOD,
@@ -1877,6 +1872,7 @@ class AppController(
         }
         if (dest == Destination.HOME) {
             decisionEntryId = null; pendingMealEntryId = null
+            lastMealDraftId = null
             pendingPayload = null
         }
         if (dest == Destination.HOME && managerPin != null &&
@@ -1996,14 +1992,21 @@ class AppController(
      *  confirm turns the same row into the final addEntry. */
     private suspend fun savePendingDraft(
         payload: Map<String, Any?>, atMs: Long,
+        reuseLastMealDraft: Boolean = false,
     ): StoredEntry {
+        val reuseId = decisionEntryId ?: if (reuseLastMealDraft) lastMealDraftId else null
         val existing = entries.firstOrNull {
             (it.clientMutationId ?: "local-${it.localId}") ==
-                decisionEntryId && it.status == "pending" &&
+                reuseId && it.status == "pending" &&
                 it.payload["unconfirmedDraft"] == true
         }
+        val decidedAt = maxOf(atMs, now())
+        val existingRemind = (existing?.payload?.get("pendingRemindAtMs") as? Number)
+            ?.toLong()?.takeIf { it > now() }
         val draftPayload = LinkedHashMap(payload).apply {
             put("unconfirmedDraft", true)
+            put("decidedAtMs", decidedAt)
+            put("pendingRemindAtMs", existingRemind ?: (decidedAt + 15 * 60_000L))
         }
         val draft = if (existing != null) {
             existing.copy(
@@ -2021,18 +2024,21 @@ class AppController(
         decisionEntryId = stored.clientMutationId
             ?: "local-${stored.localId}"
         pendingMealEntryId = decisionEntryId
+        if (reuseLastMealDraft) lastMealDraftId = decisionEntryId
         return stored
     }
 
     private suspend fun deletePendingDraft() {
+        val draftId = decisionEntryId ?: lastMealDraftId
         val draft = entries.firstOrNull {
             (it.clientMutationId ?: "local-${it.localId}") ==
-                decisionEntryId && it.status == "pending" &&
+                draftId && it.status == "pending" &&
                 it.payload["unconfirmedDraft"] == true
         } ?: return
         draft.clientMutationId?.let { store.deleteLocalEntry(it) }
         entries = entries.filter { it.localId != draft.localId }
         decisionEntryId = null; pendingMealEntryId = null
+        lastMealDraftId = null
     }
 
     private suspend fun saveEntryAndQueue(
@@ -2616,12 +2622,20 @@ class AppController(
         )
 
     private fun basalDetailText(nowMs: Long): String {
-        val eff = effectiveBasal(nowMs)
+        val day = tehranDayKey(nowMs)
+        val cached = shownBasalSnapshot?.takeIf {
+            _state.value.destination == Destination.BASAL &&
+                it.first == day &&
+                it.second == settings.dose.basalUnits
+        }?.third
+        val eff = cached ?: effectiveBasal(nowMs).also {
+            shownBasalSnapshot = Triple(day, settings.dose.basalUnits, it)
+        }
         return if (eff.reduced) {
             "${faNum(eff.units)} واحد انسولین پایه ساعت " +
                 "${faDigits(settings.dose.basalTime)} طبق دستور پزشک. " +
                 "چون قند امروز زیر ${faNum(settings.doctorTitration.targetLow)} بوده، " +
-                "پایه امروز یک واحد کمتر از ${faNum(settings.dose.basalUnits)} واحد است."
+                "پایه امروز ${faNum(settings.doctorTitration.basalStepUnits)} واحد کمتر از ${faNum(settings.dose.basalUnits)} واحد است."
         } else {
             "${faNum(settings.dose.basalUnits)} واحد انسولین پایه ساعت " +
                 "${faDigits(settings.dose.basalTime)} طبق دستور پزشک."
@@ -2703,7 +2717,12 @@ class AppController(
             val basalMs = resolveBasalTimeMs(
                 settings.dose.basalTime, manualTimeHhMm, now(),
             )
-            val effBasal = effectiveBasal()
+            val basalDay = tehranDayKey(basalMs)
+            val effBasal = shownBasalSnapshot?.takeIf {
+                it.first == basalDay &&
+                    it.second == settings.dose.basalUnits
+            }?.third ?: effectiveBasal(basalMs)
+            if (done) shownBasalSnapshot = null
             val basalEntry = newStoredEntry(
                 "basal", if (done) "done" else "missed", basalMs,
                 mapOf(
@@ -2962,22 +2981,22 @@ class AppController(
                             ?: settings.fixedCoefficient,
                     ),
                     pendingInsulin = entries.any {
+                        val rowId = it.clientMutationId
+                            ?: "local-${it.localId}"
                         it.kind == "meal" && it.status == "pending" &&
                             it.deletedAtIso == null &&
                             it.toLogEntry().trusted &&
                             it.occurredAtMs <= wallNowMs + 5 * 60000L &&
-                            (it.clientMutationId
-                                ?: "local-${it.localId}") !=
-                                decisionEntryId &&
-                            (it.clientMutationId
-                                ?: "local-${it.localId}") !=
-                                mergedEntryIdAtStart
+                            rowId != decisionEntryId &&
+                            rowId != lastMealDraftId &&
+                            rowId != mergedEntryIdAtStart
                     },
                     pendingInsulinAtMs = pendingEntry()
                         ?.takeIf {
-                            (it.clientMutationId
-                                ?: "local-${it.localId}") !=
-                                decisionEntryId
+                            val rowId = it.clientMutationId
+                                ?: "local-${it.localId}"
+                            rowId != decisionEntryId &&
+                                rowId != lastMealDraftId
                         }?.occurredAtMs,
                     wallNowMs = wallNowMs,
                     hypoInProgress = hypoStartedAtMs != null,
@@ -3162,7 +3181,7 @@ class AppController(
             if (decisionUi is DoseDecisionUi.Inject) {
                 pendingPayload = payload
                 pendingMealAtMs = nowMs
-                savePendingDraft(payload, nowMs)
+                savePendingDraft(payload, nowMs, reuseLastMealDraft = true)
             } else if (decisionUi is DoseDecisionUi.NoInject) {
                 deletePendingDraft()
                 pendingPayload = payload
@@ -3223,6 +3242,8 @@ class AppController(
             payload["note"] =
                 "اصلاحی جدا تزریق نشد؛ با غذای بعدی یکجا حساب شد."
             payload.remove("unconfirmedDraft")
+            payload.remove("pendingRemindAtMs")
+            payload.remove("decidedAtMs")
             val updated = target.copy(
                 status = "not_injected", payload = payload,
             )
@@ -3360,8 +3381,11 @@ class AppController(
                 refreshAll(); return
             }
             val log = target.toLogEntry()
+            lastMealDraftId = null
             val payload = LinkedHashMap(target.payload)
             payload.remove("unconfirmedDraft")
+            payload.remove("pendingRemindAtMs")
+            payload.remove("decidedAtMs")
             if (injected) {
                 val proposed = log.finalUnits ?: 0.0
                 val actual = if (actualText.isBlank()) proposed else
@@ -3702,19 +3726,28 @@ class AppController(
         return false
     }
 
+    private fun isManagerOnlySyncedDose(e: StoredEntry): Boolean {
+        if (e.serverId == null) return false
+        if (e.kind == "basal") return true
+        if (e.kind == "meal") {
+            if (e.status == "injected" || e.status == "pending") return true
+            val outcome = (e.payload["snackRule"] as? Map<*, *>)
+                ?.get("outcome") as? String
+            if (outcome == "ask" || outcome == "recheck") return true
+        }
+        return false
+    }
+
     fun deleteEntryFromLog(id: String) {
         if (busyGuard.get()) return
         val target0 = entries.firstOrNull {
             (it.clientMutationId ?: "local-${it.localId}") == id
         }
-        // test34: deleting a synced injected/basal row needs the
-        // manager session (server owner rule); never tombstone
-        // locally on a phone the server will refuse.
-        if (target0 != null && target0.serverId != null &&
-            ((target0.kind == "meal" &&
-                target0.status == "injected") ||
-                (target0.kind == "basal" &&
-                    target0.status == "done")) &&
+        // test34/B34-05: deleting a synced dose row (injected/pending
+        // meal, ask/recheck snack, or basal) needs the manager session
+        // (server owner rule); never tombstone locally on a phone the
+        // server will refuse.
+        if (target0 != null && isManagerOnlySyncedDose(target0) &&
             !managerSessionValid()) {
             pendingEntryAction = "delete" to id
             pendingAfterUnlock = Destination.LOG
@@ -3732,6 +3765,11 @@ class AppController(
             (it.clientMutationId ?: "local-${it.localId}") == id
         } ?: return
         launchBusy {
+            deleteEntryFromLogInternal(e)
+        }
+    }
+
+    private suspend fun deleteEntryFromLogInternal(e: StoredEntry) {
             if (e.serverId == null) {
                 val mutationId = e.clientMutationId
                 if (mutationId != null) {
@@ -3777,9 +3815,7 @@ class AppController(
                 )
                 glucoseAdviceFa = null; glucoseAdviceSummaryFa = null
                 ketonePrompt = false
-                val needsServerConfirm =
-                    (e.kind == "meal" && e.status == "injected") ||
-                        (e.kind == "basal" && e.status == "done")
+                val needsServerConfirm = isManagerOnlySyncedDose(e)
                 if (needsServerConfirm) {
                     // Flush now; if the server refuses (non-owner
                     // phone / offline), undo the local tombstone
@@ -3806,7 +3842,7 @@ class AppController(
                         update { it.copy(noticeFa =
                             "سرور حذف این ثبت تزریق‌شده را قبول نکرد؛ ثبت سر جایش ماند. حذف باید از گوشی مدیر و با اینترنت انجام شود.") }
                         refreshAll()
-                        return@launchBusy
+                        return
                     }
                 }
                 update {
@@ -3815,7 +3851,6 @@ class AppController(
                 }
                 refreshAll()
             }
-        }
     }
     private var editingEntryId: String? = null
     fun editEntry(id: String) {
@@ -4009,7 +4044,10 @@ class AppController(
                         pendingEntryAction?.let { (action, entryId) ->
                             pendingEntryAction = null
                             if (action == "delete") {
-                                deleteEntryFromLog(entryId)
+                                val target = entries.firstOrNull {
+                                    (it.clientMutationId ?: "local-${it.localId}") == entryId
+                                }
+                                if (target != null) deleteEntryFromLogInternal(target)
                             } else editEntry(entryId)
                         }
                         if (migrationImportAfterUnlock) {
@@ -4049,6 +4087,19 @@ class AppController(
                                 manager = ManagerUiState(unlocked = true),
                                 noticeFa = "رمز مدیر روی این گوشی ثبت شد؛ آن را نگه دار.",
                             )
+                        }
+                        pendingEntryAction?.let { (action, entryId) ->
+                            pendingEntryAction = null
+                            if (action == "delete") {
+                                val target = entries.firstOrNull {
+                                    (it.clientMutationId ?: "local-${it.localId}") == entryId
+                                }
+                                if (target != null) deleteEntryFromLogInternal(target)
+                            } else editEntry(entryId)
+                        }
+                        if (migrationImportAfterUnlock) {
+                            migrationImportAfterUnlock = false
+                            _effects.tryEmit(AppEffect.PickBackupFile)
                         }
                     } else {
                         update {
@@ -4675,6 +4726,7 @@ class AppController(
         val errorFa: String? = null,
         val editConflicts: Int = 0,
         val reconciled: Int = 0,
+        val changed: Boolean = false,
     )
 
     /** Meaningful-field fingerprint for simultaneous-edit detection.
@@ -4864,6 +4916,8 @@ class AppController(
         syncConfig = prefs.syncConfig()
         entries = store.allEntries().sortedByDescending { it.occurredAtMs }
         val counts = runCatching { sync.queueCounts() }.getOrDefault(0 to 0)
+        val prevQueuePending = queuePending
+        val prevQueueFailed = queueFailed
         queuePending = counts.first; queueFailed = counts.second
         cachedFailedItems = runCatching { sync.failedItems() }.getOrDefault(emptyList())
         // Entry syncState is set per-entry by pull/merge; a blanket
@@ -4879,7 +4933,14 @@ class AppController(
                     else ".",
             )) }
         }
-        refreshAll()
+        val anyChanged = !quiet ||
+            pullResult.changed ||
+            pullResult.reconciled > 0 ||
+            (report?.acceptedIds?.isNotEmpty() == true) ||
+            (report?.parkedIds?.isNotEmpty() == true) ||
+            queuePending != prevQueuePending ||
+            queueFailed != prevQueueFailed
+        if (anyChanged) refreshAll()
         return ok && queuePending == 0
     }
 
@@ -4953,6 +5014,7 @@ class AppController(
         val failedIds = runCatching { sync.queueFailedIds() }
             .getOrDefault(emptySet())
         var editConflicts = 0
+        var changed = false
         for (m in serverEntries) {
             val parsed = storedEntryFromWire(m) ?: continue
             val existing = parsed.clientMutationId?.let { byMutation[it] }
@@ -4989,16 +5051,29 @@ class AppController(
                     serverId = existing.serverId ?: parsed.serverId,
                     syncState = "FAILED",
                 )
-                if (updated != existing) store.upsert(updated)
+                if (updated != existing) {
+                    store.upsert(updated)
+                    changed = true
+                }
                 continue
             }
-            store.upsert(
-                if (existing != null) parsed.copy(
-                    localId = existing.localId,
-                    history = existing.history.ifEmpty { parsed.history },
-                    syncState = "SYNCED",
-                ) else parsed.copy(syncState = "SYNCED"),
-            )
+            val nextEntry = if (existing != null) parsed.copy(
+                localId = existing.localId,
+                history = existing.history.ifEmpty { parsed.history },
+                syncState = "SYNCED",
+            ) else parsed.copy(syncState = "SYNCED")
+            if (existing == null ||
+                existing.syncState != "SYNCED" ||
+                existing.serverId != nextEntry.serverId ||
+                existing.status != nextEntry.status ||
+                existing.deletedAtIso != nextEntry.deletedAtIso ||
+                existing.occurredAtIso != nextEntry.occurredAtIso ||
+                existing.payload != nextEntry.payload ||
+                existing.baseUpdatedAtIso != nextEntry.baseUpdatedAtIso
+            ) {
+                store.upsert(nextEntry)
+                changed = true
+            }
         }
         // Local rows whose queue item parked and which the server
         // does not have: FAILED (excluded from dose/learning via
@@ -5080,11 +5155,15 @@ class AppController(
                 // local state on pull.
                 for (key in listOf(
                     "routineLearning", "familyMessages",
-                    "educationProgress",
+                    "educationProgress", "fastingWindowMigrated",
                 )) {
                     if (merged[key] == null) {
                         settingsMap?.get(key)?.let { merged[key] = it }
                     }
+                }
+                if (merged["fastingWindowMigrated"] == null &&
+                    settingsMap != null) {
+                    merged["fastingWindowMigrated"] = true
                 }
                 val mergedAlarms = merged["alarms"].asObject()
                 val localAlarms = settingsMap?.get("alarms").asObject()
@@ -5118,6 +5197,7 @@ class AppController(
                 settingsMap = merged
                 settingsUpdatedAt = serverUpdatedAt
                 settings = settingsFromMap(merged)
+                changed = true
             }
         }
         remoteEditConflictCount = editConflicts
@@ -5131,6 +5211,7 @@ class AppController(
                 familyMessages = mergedMsgs
                 persistFamilyState()
                 notifyNewFamilyMessagesIfNeeded()
+                changed = true
             }
             settingsMap?.let { cur ->
                 val updatedMap = LinkedHashMap(cur)
@@ -5148,15 +5229,17 @@ class AppController(
                 educationProfiles = mergedEdu
                 persistEducationProfiles()
                 applyActiveEducationProfile()
+                changed = true
             }
         }
         return if (incompleteFa != null) PullResult(
             false, recordCount = serverEntries.size,
             errorFa = incompleteFa, editConflicts = editConflicts,
-            reconciled = reconciled,
+            reconciled = reconciled, changed = changed,
         ) else PullResult(
             true, recordCount = serverEntries.size,
             editConflicts = editConflicts, reconciled = reconciled,
+            changed = changed,
         )
     }
 
@@ -5169,7 +5252,7 @@ class AppController(
             local.payload["actualUnits"] != server.payload["actualUnits"] ||
             local.payload["basalUnits"] != server.payload["basalUnits"]
 
-    /** Quiet live foreground refresh (called on resume, reconnect & every ~15s while open). */
+    /** Quiet live foreground refresh (called on resume, reconnect & every ~120s while open). */
     fun refreshFromServerQuietly() {
         if (quietSyncInFlight) return
         if (syncConfig.endpoint.isBlank() || secrets.readToken() !is SecretRead.Present) return
@@ -5555,13 +5638,13 @@ class AppController(
                 doctorConfirmed = enabled,
                 applyToDose = if (enabled) cur.applyToDose else false)
             "applyToDose" -> {
-                if (enabled && !(cur.enabled && cur.doctorConfirmed)) {
+                if (enabled) {
                     update { it.copy(analysis = it.analysis.copy(
-                        errorFa = "اعمال یادگیری روی دوز فقط وقتی ممکن است که یادگیری روشن و تأیید پزشک ثبت شده باشد.",
+                        errorFa = "اعمال یادگیری روی دوز تا تأیید کامل هماهنگی محاسبات با سرور موقتاً قفل است.",
                     )) }
                     return
                 }
-                cur.copy(applyToDose = enabled)
+                cur.copy(applyToDose = false)
             }
             else -> return
         }
@@ -5873,8 +5956,24 @@ class AppController(
                 return@launchBusy
             }
             val merged = LinkedHashMap(candidate)
-            settingsMap?.get("doctorTitration")?.let {
-                if (merged["doctorTitration"] == null) merged["doctorTitration"] = it
+            for (key in listOf(
+                "doctorTitration", "standards",
+                "routineLearning", "familyMessages",
+                "educationProgress", "fastingWindowMigrated",
+            )) {
+                if (merged[key] == null) {
+                    settingsMap?.get(key)?.let { merged[key] = it }
+                }
+            }
+            val mergedAlarms = merged["alarms"].asObject()
+            val localAlarms = settingsMap?.get("alarms").asObject()
+            if (mergedAlarms != null && localAlarms != null &&
+                mergedAlarms["bypassSilentDnd"] == null &&
+                localAlarms["bypassSilentDnd"] != null
+            ) {
+                merged["alarms"] = LinkedHashMap(mergedAlarms).apply {
+                    put("bypassSilentDnd", localAlarms["bypassSilentDnd"])
+                }
             }
             store.saveSettings(merged, isoOf(now()),
                 "اعمال تنظیمات فایل پشتیبان با تأیید مدیر",

@@ -311,7 +311,7 @@ private fun eventOfEntry(
     e: LogEntry,
     managerMinutesByEvent: Map<RoutineEvent, Int>,
 ): RoutineEvent? {
-    if (e.isPostMealCorrection) return null
+    if (e.isPostMealCorrection || e.unconfirmedDraft || e.status == "pending") return null
     return when (e.kind) {
         EntryKind.BASAL -> if (e.status == "done") RoutineEvent.BASAL else null
         EntryKind.MEAL -> {
@@ -428,12 +428,6 @@ fun computeRoutineSchedule(
         }
     }
 
-    val labelSampleEvents = dedupMap.values
-        .filter {
-            it.kind == EntryKind.GLUCOSE &&
-                it.label.trim() in setOf("قبل ناهار", "قبل شام")
-        }
-        .mapNotNull { eventOfEntry(it, managerMinutes) }.toSet()
     for ((pair, e) in dedupMap) {
         val ev = pair.first
         val ageDays = ((nowMs - e.occurredAtMs).coerceAtLeast(0L)).toDouble() /
@@ -533,16 +527,25 @@ fun computeRoutineSchedule(
                 normalizeMinutesOfDay(baseMin + deltaFromBase)
             }
             isNewDay -> {
-                val step = circularDiffMinutes(prevApplied, targetMin).coerceIn(
-                    -RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
-                    RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
-                )
-                val stepped = normalizeMinutesOfDay(prevApplied + step)
-                val totalFromBase = circularDiffMinutes(baseMin, stepped).coerceIn(
-                    -RoutineConstants.MAX_DRIFT_FROM_MANAGER_MINUTES,
-                    RoutineConstants.MAX_DRIFT_FROM_MANAGER_MINUTES,
-                )
-                normalizeMinutesOfDay(baseMin + totalFromBase)
+                val rawDelta = circularDiffMinutes(prevApplied, targetMin)
+                // S34-05: small deadband hysteresis for variable/bimodal
+                // routines prevents day-to-day ping-pong oscillation.
+                if (chosenEst.stability == RoutineStability.VARIABLE &&
+                    abs(rawDelta) <= 12
+                ) {
+                    prevApplied
+                } else {
+                    val step = rawDelta.coerceIn(
+                        -RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
+                        RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
+                    )
+                    val stepped = normalizeMinutesOfDay(prevApplied + step)
+                    val totalFromBase = circularDiffMinutes(baseMin, stepped).coerceIn(
+                        -RoutineConstants.MAX_DRIFT_FROM_MANAGER_MINUTES,
+                        RoutineConstants.MAX_DRIFT_FROM_MANAGER_MINUTES,
+                    )
+                    normalizeMinutesOfDay(baseMin + totalFromBase)
+                }
             }
             else -> {
                 // Same day: hold previous applied time clamped inside Manager ±60 min bound.
@@ -585,51 +588,80 @@ fun computeRoutineSchedule(
         )
     }
 
-    // test34: minimum gaps between learned events, so drift can
-    // never collapse the day (dinner before lunch, bedtime on top
-    // of dinner). Manager/pinned times are never moved.
+    // test34/S34-04/C34-09: minimum gaps between learned events, so drift
+    // can never collapse the day (dinner before lunch, bedtime on top of
+    // dinner, or bedtime too close to the night check). Manager/pinned times
+    // are never moved. Removed the phantom FASTING->BREAKFAST constraint
+    // because BREAKFAST defaults to fasting+30 without its own alarm slot.
+    // Up to 3 passes settle chained adjustments and keep values clamped to
+    // ±MAX_DRIFT_FROM_MANAGER_MINUTES.
     run {
         val gaps = listOf(
-            RoutineEvent.FASTING to RoutineEvent.BREAKFAST to 30,
             RoutineEvent.BREAKFAST to RoutineEvent.LUNCH to 120,
             RoutineEvent.LUNCH to RoutineEvent.DINNER to 240,
             RoutineEvent.DINNER to RoutineEvent.BEDTIME to 90,
+            RoutineEvent.BEDTIME to RoutineEvent.NIGHT to 120,
+            RoutineEvent.NIGHT to RoutineEvent.FASTING to 240,
         )
-        for ((pair, gap) in gaps) {
-            val (earlier, later) = pair
-            val a = plans[earlier] ?: continue
-            val b = plans[later] ?: continue
-            val diff = circularDiffMinutes(
-                a.appliedMinutes, b.appliedMinutes)
-            if (!b.usesLearnedTime && a.usesLearnedTime &&
-                diff < gap && diff > -720) {
-                val moved = normalizeMinutesOfDay(
-                    b.appliedMinutes - gap)
-                plans[earlier] = a.copy(
-                    appliedMinutes = moved,
-                    appliedTime = minutesToHhMm(moved),
-                    shiftFromManagerMinutes = circularDiffMinutes(
-                        a.managerMinutes, moved),
-                    constraintNoteFa =
-                        "برای حفظ فاصله از رویداد بعدی، این زمان کمی جابه‌جا شد.",
+        fun clampToManager(managerMin: Int, candidateMin: Int): Int {
+            val offset = circularDiffMinutes(managerMin, candidateMin).coerceIn(
+                -RoutineConstants.MAX_DRIFT_FROM_MANAGER_MINUTES,
+                RoutineConstants.MAX_DRIFT_FROM_MANAGER_MINUTES,
+            )
+            return normalizeMinutesOfDay(managerMin + offset)
+        }
+        repeat(3) {
+            var anyMoved = false
+            for ((pair, gap) in gaps) {
+                val (earlier, later) = pair
+                val a = plans[earlier] ?: continue
+                val b = plans[later] ?: continue
+                val diff = circularDiffMinutes(
+                    a.appliedMinutes, b.appliedMinutes)
+                if (diff >= gap || diff <= -720) continue
+                if (!b.usesLearnedTime && a.usesLearnedTime) {
+                    val moved = clampToManager(
+                        a.managerMinutes,
+                        normalizeMinutesOfDay(b.appliedMinutes - gap),
+                    )
+                    if (moved != a.appliedMinutes) {
+                        plans[earlier] = a.copy(
+                            appliedMinutes = moved,
+                            appliedTime = minutesToHhMm(moved),
+                            targetMinutes = moved,
+                            targetTime = minutesToHhMm(moved),
+                            shiftFromManagerMinutes = circularDiffMinutes(
+                                a.managerMinutes, moved),
+                            constraintNoteFa =
+                                "برای حفظ فاصله از رویداد بعدی، این زمان کمی جابه‌جا شد.",
+                        )
+                        nextAppliedMap[
+                            "${earlier.wire}:${todayDayType.wire}"] = moved
+                        anyMoved = true
+                    }
+                    continue
+                }
+                if (!b.usesLearnedTime) continue
+                val moved = clampToManager(
+                    b.managerMinutes,
+                    normalizeMinutesOfDay(a.appliedMinutes + gap),
                 )
-                nextAppliedMap[
-                    "${earlier.wire}:${todayDayType.wire}"] = moved
-                continue
+                if (moved != b.appliedMinutes) {
+                    plans[later] = b.copy(
+                        appliedMinutes = moved,
+                        appliedTime = minutesToHhMm(moved),
+                        targetMinutes = moved,
+                        targetTime = minutesToHhMm(moved),
+                        shiftFromManagerMinutes = circularDiffMinutes(
+                            b.managerMinutes, moved),
+                        constraintNoteFa =
+                            "برای حفظ فاصله از رویداد قبلی، این زمان کمی جابه‌جا شد.",
+                    )
+                    nextAppliedMap["${later.wire}:${todayDayType.wire}"] = moved
+                    anyMoved = true
+                }
             }
-            if (!b.usesLearnedTime) continue
-            if (diff < gap && diff > -720) {
-                val moved = normalizeMinutesOfDay(a.appliedMinutes + gap)
-                plans[later] = b.copy(
-                    appliedMinutes = moved,
-                    appliedTime = minutesToHhMm(moved),
-                    shiftFromManagerMinutes = circularDiffMinutes(
-                        b.managerMinutes, moved),
-                    constraintNoteFa =
-                        "برای حفظ فاصله از رویداد قبلی، این زمان کمی جابه‌جا شد.",
-                )
-                nextAppliedMap["${later.wire}:${todayDayType.wire}"] = moved
-            }
+            if (!anyMoved) return@run
         }
     }
 

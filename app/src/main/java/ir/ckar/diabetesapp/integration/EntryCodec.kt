@@ -52,6 +52,7 @@ fun StoredEntry.toLogEntry(): LogEntry {
         deletedAtMs = deletedAtIso?.let { parseIsoMs(it) },
         unverifiedImport = p.bool("unverifiedImport") == true || corrupt,
         queueFailed = syncState == "FAILED",
+        unconfirmedDraft = p.bool("unconfirmedDraft") == true,
         meal = MealKey.fromWire(p.str("meal")),
         /* Server/legacy rows may carry a machine context instead of
            the Persian label; without this a synced bedtime reading

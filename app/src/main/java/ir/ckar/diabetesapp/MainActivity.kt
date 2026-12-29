@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    delay(15_000L)
+                    delay(120_000L)
                     viewModel.controller.refreshFromServerQuietly()
                 }
             }
@@ -198,13 +198,17 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private var lastNetworkOnline: Boolean? = null
+
     private fun updateCurrentNetworkState() {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         val online = runCatching {
             val active = cm.activeNetwork ?: return@runCatching false
             val caps = cm.getNetworkCapabilities(active) ?: return@runCatching false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        }.getOrDefault(true)
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(false)
+        lastNetworkOnline = online
         viewModel.controller.setNetworkOnline(online)
     }
 
@@ -213,7 +217,34 @@ class MainActivity : ComponentActivity() {
         updateCurrentNetworkState()
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                runOnUiThread { viewModel.controller.onNetworkRestored() }
+                runOnUiThread {
+                    val caps = cm.getNetworkCapabilities(network)
+                    val validated = caps != null &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    if (validated && lastNetworkOnline != true) {
+                        lastNetworkOnline = true
+                        viewModel.controller.onNetworkRestored()
+                    }
+                }
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities,
+            ) {
+                runOnUiThread {
+                    val validated =
+                        networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    val wasOnline = lastNetworkOnline
+                    lastNetworkOnline = validated
+                    if (validated && wasOnline != true) {
+                        viewModel.controller.onNetworkRestored()
+                    } else if (!validated && wasOnline == true) {
+                        viewModel.controller.setNetworkOnline(false)
+                    }
+                }
             }
 
             override fun onLost(network: Network) {

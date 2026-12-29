@@ -1129,6 +1129,10 @@ fun snackBiasUnits(
 ): Double {
     if (certainSnackEpisodes < 2) return 0.0
     val perUnit = correctionDivisor /
+        // S34-03: Known parity mismatch awaiting Phase 0 verification —
+        // Kotlin falls back to 1.0 here when snackCoefficient == 0.0,
+        // while server learning.ts uses 1.2. Do not enable applyToDose
+        // until shared fixtures confirm exact Kotlin <-> TS parity.
         (if (snackCoefficient != 0.0) snackCoefficient else 1.0)
     return min(1.0, max(-0.5, snackMealBias / perUnit))
 }

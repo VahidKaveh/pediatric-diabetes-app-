@@ -442,6 +442,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             manualTimeHhMm = state.meal.manualTimeHhMm,
             nowTimeHhMm = state.meal.nowTimeHhMm,
             onManualTimeChanged = callbacks.setMealManualTime,
+            onDefer = callbacks.deferPendingInsulin,
         )
         Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
             state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,

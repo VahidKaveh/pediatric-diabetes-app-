@@ -279,7 +279,8 @@ fun titrationProposals(
             ((e.glucose ?: Double.POSITIVE_INFINITY) < rule.targetLow ||
                 e.readings.any {
                     it.glucose < rule.targetLow &&
-                        dayOf(it.atMs) == dayOf(nowMs)
+                        dayOf(it.atMs) == dayOf(nowMs) &&
+                        it.atMs <= nowMs
                 })
     }
     if (effBasal.reduced) {
@@ -288,7 +289,7 @@ fun titrationProposals(
         if (key !in rule.appliedKeys) out += TitrationProposal(
             TitrationKind.BASAL_DOWN, key, dose.basalUnits,
             effBasal.units,
-            "قند امروز ${faNum(effBasal.lowGlucose ?: 0.0)} و زیر ${faNum(rule.targetLow)} بوده است؛ طبق دستور پزشک انسولین پایه امروز یک واحد کمتر است: ${faNum(effBasal.units)} واحد به‌جای ${faNum(dose.basalUnits)} واحد. برنامه همین مقدار کمتر را نشان می‌دهد و ثبت می‌کند.",
+            "قند امروز ${faNum(effBasal.lowGlucose ?: 0.0)} و زیر ${faNum(rule.targetLow)} بوده است؛ طبق دستور پزشک انسولین پایه امروز ${faNum(rule.basalStepUnits)} واحد کمتر است: ${faNum(effBasal.units)} واحد به‌جای ${faNum(dose.basalUnits)} واحد. برنامه همین مقدار کمتر را نشان می‌دهد و ثبت می‌کند.",
         )
     } else if (!lowToday && fasting.size >= 2) {
         val prev = fasting[fasting.size - 2]
@@ -307,7 +308,7 @@ fun titrationProposals(
             ) out += TitrationProposal(
                 TitrationKind.BASAL_UP, key, dose.basalUnits,
                 dose.basalUnits + rule.basalStepUnits,
-                "قند ناشتا دو روز پشت سر هم بالای ${faNum(rule.targetHigh)} بوده (${faNum(prev.glucose)} و ${faNum(last.glucose)})؛ طبق دستور پزشک انسولین پایه یک واحد بیشتر شود: از ${faNum(dose.basalUnits)} به ${faNum(dose.basalUnits + rule.basalStepUnits)} واحد.",
+                "قند ناشتا دو روز پشت سر هم بالای ${faNum(rule.targetHigh)} بوده (${faNum(prev.glucose)} و ${faNum(last.glucose)})؛ طبق دستور پزشک انسولین پایه ${faNum(rule.basalStepUnits)} واحد بیشتر شود: از ${faNum(dose.basalUnits)} به ${faNum(dose.basalUnits + rule.basalStepUnits)} واحد.",
             )
         }
     }

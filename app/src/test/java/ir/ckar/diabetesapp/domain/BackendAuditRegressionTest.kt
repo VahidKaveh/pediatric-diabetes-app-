@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Regression tests from the 2026-12-28 backend/medical logic audit.
+ * Regression tests from the 2026-01-12 backend/medical logic audit.
  * Synthetic data only — no real patient/family records.
  */
 class BackendAuditRegressionTest {
@@ -60,58 +60,58 @@ class BackendAuditRegressionTest {
     )
 
     @Test
-    fun food16PlusGlucose316Is489RoundsTo5SingleInjection() {
+    fun food16PlusGlucose310Is480RoundsTo5SingleInjection() {
         val result = calculateDose(
-            glucose = 316.0,
+            glucose = 310.0,
             foodUnits = 1.6,
             meal = MealKey.LUNCH,
             s = DoseSettings(),
-            ctx = DoseContext(entryMs = t("2026-12-28T13:00")),
+            ctx = DoseContext(entryMs = t("2026-01-12T13:00")),
         )
         assertEquals(DoseOutcome.NORMAL, result.outcome)
         assertEquals(2.4, result.foodInsulin, 0.001)
-        assertEquals(2.49, result.correction, 0.001)
-        assertEquals(4.89, result.raw, 0.001)
+        assertEquals(2.40, result.correction, 0.001)
+        assertEquals(4.80, result.raw, 0.001)
         assertEquals(5.0, result.suggestedUnits, 0.001)
         assertTrue(result.roundedUp)
 
         // Merged correction with snack food also rounds once together to 5.
         val merged = calculateDose(
-            glucose = 316.0,
+            glucose = 310.0,
             foodUnits = 1.6,
             meal = MealKey.SNACK,
             s = DoseSettings(),
             ctx = DoseContext(
-                entryMs = t("2026-12-28T13:00"),
-                lastRapid = RapidDose(4.0, t("2026-12-28T10:30")),
-                recentRapids = listOf(RapidDose(4.0, t("2026-12-28T10:30"))),
+                entryMs = t("2026-01-12T13:00"),
+                lastRapid = RapidDose(4.0, t("2026-01-12T10:30")),
+                recentRapids = listOf(RapidDose(4.0, t("2026-01-12T10:30"))),
                 mergedCorrection = true,
             ),
         )
         assertEquals(DoseOutcome.NORMAL, merged.outcome)
-        assertEquals(4.89, merged.raw, 0.001)
+        assertEquals(4.80, merged.raw, 0.001)
         assertEquals(5.0, merged.suggestedUnits, 0.001)
     }
 
     @Test
     fun unifiedCorrectionFormulaParityAcrossAllPaths() {
         val dose = DoseSettings()
-        val expectedRaw = computeCorrectionRaw(316.0, 150.0, 100.0, 1.5)
-        assertEquals(2.49, expectedRaw, 0.001)
+        val expectedRaw = computeCorrectionRaw(310.0, 150.0, 100.0, 1.5)
+        assertEquals(2.40, expectedRaw, 0.001)
         assertEquals(0.0, computeCorrectionRaw(150.0, 150.0, 100.0, 1.5), 0.0)
         assertEquals(0.0, computeCorrectionRaw(120.0, 150.0, 100.0, 1.5), 0.0)
-        assertEquals(0.0, computeCorrectionRaw(316.0, 150.0, 0.0, 1.5), 0.0)
+        assertEquals(0.0, computeCorrectionRaw(310.0, 150.0, 0.0, 1.5), 0.0)
 
         val mealRes = calculateDose(
-            316.0, 0.0, MealKey.DINNER, dose,
-            DoseContext(entryMs = t("2026-12-28T19:00")),
+            310.0, 0.0, MealKey.DINNER, dose,
+            DoseContext(entryMs = t("2026-01-12T19:00")),
         )
-        val bf = meal("bf-1", "2026-12-28T10:00", MealKey.BREAKFAST, 1.5)
+        val bf = meal("bf-1", "2026-01-12T10:00", MealKey.BREAKFAST, 1.5)
         val postMeal = decidePostMealCorrection(
-            316.0, t("2026-12-28T12:00"), listOf(bf), dose,
+            310.0, t("2026-01-12T12:00"), listOf(bf), dose,
         )
         val standalone = decideStandaloneCorrection(
-            316.0, t("2026-12-28T15:00"), emptyList(), dose, 1.5, "",
+            310.0, t("2026-01-12T15:00"), emptyList(), dose, 1.5, "",
         )
         assertEquals(expectedRaw, mealRes.correction, 0.001)
         assertEquals(expectedRaw, postMeal.rawCorrection, 0.001)
@@ -127,39 +127,39 @@ class BackendAuditRegressionTest {
 
     @Test
     fun postMealCorrectionBlockedByIllnessSymptomsOrLargeKetone() {
-        val bf = meal("bf-ill", "2026-12-28T10:00", MealKey.BREAKFAST, 1.5)
-        val now = t("2026-12-28T12:00")
+        val bf = meal("bf-ill", "2026-01-12T10:00", MealKey.BREAKFAST, 1.5)
+        val now = t("2026-01-12T12:00")
         val dose = DoseSettings()
 
         // Current symptoms/illness passed directly
         val illNow = decidePostMealCorrection(
-            316.0, now, listOf(bf), dose, illnessNow = true,
+            310.0, now, listOf(bf), dose, illnessNow = true,
         )
         assertEquals(PostMealCorrectionOutcome.BLOCKED, illNow.outcome)
         assertTrue(illNow.reasonFa.contains("تب، بیماری"))
 
         // Current large ketone passed directly
         val ketoneNow = decidePostMealCorrection(
-            316.0, now, listOf(bf), dose, ketoneNow = "large",
+            310.0, now, listOf(bf), dose, ketoneNow = "large",
         )
         assertEquals(PostMealCorrectionOutcome.BLOCKED, ketoneNow.outcome)
         assertTrue(ketoneNow.reasonFa.contains("کتون"))
 
         // Recent fever entry within 12h
         val feverMeal = meal(
-            "bf-fev", "2026-12-28T10:00", MealKey.BREAKFAST, 1.5, fever = true,
+            "bf-fev", "2026-01-12T10:00", MealKey.BREAKFAST, 1.5, fever = true,
         )
         val feverRecent = decidePostMealCorrection(
-            316.0, now, listOf(feverMeal), dose,
+            310.0, now, listOf(feverMeal), dose,
         )
         assertEquals(PostMealCorrectionOutcome.BLOCKED, feverRecent.outcome)
 
         // Recent large ketone entry within 4h
         val oldKetone = glucose(
-            "ket-1", "2026-12-28T10:30", 290.0, ketone = "large",
+            "ket-1", "2026-01-12T10:30", 290.0, ketone = "large",
         )
         val ketoneRecent = decidePostMealCorrection(
-            316.0, now, listOf(bf, oldKetone), dose,
+            310.0, now, listOf(bf, oldKetone), dose,
         )
         assertEquals(PostMealCorrectionOutcome.BLOCKED, ketoneRecent.outcome)
     }
@@ -167,19 +167,19 @@ class BackendAuditRegressionTest {
     @Test
     fun coefficientWatchHeldForFeverOnlyOrBasalChangeOnly() {
         val baseEntries = listOf(
-            meal("d1", "2026-12-27T19:30", MealKey.DINNER, 1.5),
-            glucose("p1", "2026-12-27T21:30", 260.0, "دو ساعت بعد غذا"),
-            meal("b1", "2026-12-28T10:00", MealKey.BREAKFAST, 1.5),
-            glucose("p2", "2026-12-28T12:00", 280.0, "دو ساعت بعد غذا"),
-            meal("l1", "2026-12-28T13:30", MealKey.LUNCH, 1.5),
-            glucose("p3", "2026-12-28T15:30", 240.0, "دو ساعت بعد غذا"),
+            meal("d1", "2026-01-11T19:30", MealKey.DINNER, 1.5),
+            glucose("p1", "2026-01-11T21:30", 260.0, "دو ساعت بعد غذا"),
+            meal("b1", "2026-01-12T10:00", MealKey.BREAKFAST, 1.5),
+            glucose("p2", "2026-01-12T12:00", 280.0, "دو ساعت بعد غذا"),
+            meal("l1", "2026-01-12T13:30", MealKey.LUNCH, 1.5),
+            glucose("p3", "2026-01-12T15:30", 240.0, "دو ساعت بعد غذا"),
         )
-        val now = t("2026-12-28T15:31")
+        val now = t("2026-01-12T15:31")
         val rule = DoctorTitrationSettings()
 
         // Fever ONLY (no basal change today) -> held
         val feverOnly = baseEntries + glucose(
-            "sym", "2026-12-28T14:00", 210.0,
+            "sym", "2026-01-12T14:00", 210.0,
             sick = true, symptoms = listOf("fever"),
         )
         val wFever = coefficientWatch(
@@ -199,12 +199,12 @@ class BackendAuditRegressionTest {
             LogEntry(
                 id = "basal-y", clientMutationId = "basal-y",
                 kind = EntryKind.BASAL, status = "done",
-                occurredAtMs = t("2026-12-27T11:00"), basalUnits = 21.0,
+                occurredAtMs = t("2026-01-11T11:00"), basalUnits = 21.0,
             ),
             LogEntry(
                 id = "basal-t", clientMutationId = "basal-t",
                 kind = EntryKind.BASAL, status = "done",
-                occurredAtMs = t("2026-12-28T11:00"), basalUnits = 22.0,
+                occurredAtMs = t("2026-01-12T11:00"), basalUnits = 22.0,
             ),
         )
         val dose22 = DoseSettings().copy(basalUnits = 22.0)
@@ -223,18 +223,18 @@ class BackendAuditRegressionTest {
     fun coefficientWatchIgnoresUnlinkedOrNullCoefficientMeals() {
         val entries = listOf(
             // No linked meal at all
-            glucose("p0", "2026-12-26T21:30", 300.0, "دو ساعت بعد غذا"),
+            glucose("p0", "2026-01-10T21:30", 300.0, "دو ساعت بعد غذا"),
             // Linked meal with null coefficient
-            meal("d1", "2026-12-27T19:30", MealKey.DINNER, coeff = null),
-            glucose("p1", "2026-12-27T21:30", 290.0, "دو ساعت بعد غذا"),
+            meal("d1", "2026-01-11T19:30", MealKey.DINNER, coeff = null),
+            glucose("p1", "2026-01-11T21:30", 290.0, "دو ساعت بعد غذا"),
             // Only ONE reading under current coefficient 1.5
-            meal("b1", "2026-12-28T10:00", MealKey.BREAKFAST, coeff = 1.5),
-            glucose("p2", "2026-12-28T12:00", 316.0, "دو ساعت بعد غذا"),
+            meal("b1", "2026-01-12T10:00", MealKey.BREAKFAST, coeff = 1.5),
+            glucose("p2", "2026-01-12T12:00", 310.0, "دو ساعت بعد غذا"),
         )
         assertNull(
             coefficientWatch(
                 entries, DoseSettings(), 1.5,
-                DoctorTitrationSettings(), t("2026-12-28T12:01"),
+                DoctorTitrationSettings(), t("2026-01-12T12:01"),
             ),
         )
     }
@@ -242,22 +242,22 @@ class BackendAuditRegressionTest {
     @Test
     fun nextStepClearsTwoHourCheckAfterHypoEventReading() {
         val lunch = meal(
-            "lunch-1", "2026-12-28T13:00", MealKey.LUNCH, 1.5,
+            "lunch-1", "2026-01-12T13:00", MealKey.LUNCH, 1.5,
         )
         val hypoAfterLunch = LogEntry(
             id = "hypo-1",
             clientMutationId = "hypo-1",
             kind = EntryKind.HYPO,
             status = "done",
-            occurredAtMs = t("2026-12-28T14:40"),
+            occurredAtMs = t("2026-01-12T14:40"),
             readings = listOf(
-                HypoReading(64.0, t("2026-12-28T14:40")),
-                HypoReading(96.0, t("2026-12-28T14:55")),
+                HypoReading(64.0, t("2026-01-12T14:40")),
+                HypoReading(96.0, t("2026-01-12T14:55")),
             ),
         )
         val decision = decideNextStep(
             NextStepInput(
-                nowMs = t("2026-12-28T15:10"),
+                nowMs = t("2026-01-12T15:10"),
                 entries = listOf(lunch, hypoAfterLunch),
                 basalTime = "11:00",
                 bedtimeTime = "22:00",
@@ -271,9 +271,9 @@ class BackendAuditRegressionTest {
 
     @Test
     fun nextStepSameTimestampMealAndGlucoseDoNotCollide() {
-        val sameTime = t("2026-12-28T13:00")
+        val sameTime = t("2026-01-12T13:00")
         val lunch1 = meal(
-            "meal-a", "2026-12-28T13:00", MealKey.LUNCH, 1.5,
+            "meal-a", "2026-01-12T13:00", MealKey.LUNCH, 1.5,
         )
         val mealB = LogEntry(
             id = "meal-b",
@@ -307,7 +307,7 @@ class BackendAuditRegressionTest {
             120.0, 0.0, MealKey.LUNCH, DoseSettings(),
             DoseContext(
                 hasUnknownCarbs = true,
-                entryMs = t("2026-12-28T13:00"),
+                entryMs = t("2026-01-12T13:00"),
             ),
         )
         assertEquals(DoseOutcome.ASK, res.outcome)

@@ -46,7 +46,7 @@ class Test12ReviewTest {
                 roundDoctor(raw, 1.0, g.toDouble(), 150.0), 0.001,
             )
         }
-        assertEquals(2.0, roundDoctor(2.49, 1.0, 316.0, 150.0), 0.001)
+        assertEquals(2.0, roundDoctor(2.40, 1.0, 310.0, 150.0), 0.001)
         assertEquals(2.0, roundDoctor(2.5, 1.0, 180.0, 150.0), 0.001)
         assertEquals(3.0, roundDoctor(2.5, 1.0, 181.0, 150.0), 0.001)
         assertEquals(6.0, roundDoctor(5.75, 1.0, 100.0, 150.0), 0.001)

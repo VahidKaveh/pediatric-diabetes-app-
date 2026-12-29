@@ -658,7 +658,9 @@ fun upcomingAlarms(
         trusted.any { e ->
             e.kind == EntryKind.MEAL && e.meal == meal &&
                 !e.isPostMealCorrection &&
+                !e.unconfirmedDraft &&
                 e.status != "not_injected" &&
+                e.status != "pending" &&
                 e.occurredAtMs <= nowMs + 5 * 60000L &&
                 tehranDateKey(e.occurredAtMs) == todayKey
         }
@@ -668,7 +670,9 @@ fun upcomingAlarms(
     fun recentFoodBefore(slotAtMs: Long): Boolean =
         trusted.any { e ->
             e.kind == EntryKind.MEAL && !e.isPostMealCorrection &&
+                !e.unconfirmedDraft &&
                 e.status != "not_injected" &&
+                e.status != "pending" &&
                 e.occurredAtMs <= nowMs + 5 * 60000L &&
                 slotAtMs - e.occurredAtMs in
                 0..twoHourMinutes * 60000L

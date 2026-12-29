@@ -416,38 +416,67 @@ class AndroidPlatform(
             val dir = java.io.File(context.cacheDir, "updates")
                 .apply { mkdirs() }
             val file = java.io.File(dir, "update.apk")
-            val conn = (uri.toURL().openConnection()
-                as java.net.HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 15000; readTimeout = 60000
-            }
-            if (conn.responseCode !in 200..299) {
-                return@withContext "فایل به‌روزرسانی از سرور نیامد."
-            }
-            val digest = java.security.MessageDigest
-                .getInstance("SHA-256")
-            var total = 0L
-            conn.inputStream.use { input ->
-                file.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        total += n
-                        if (total > 60L * 1024 * 1024) {
-                            return@withContext "فایل به‌روزرسانی بیش از حد بزرگ است."
+            var currentUri = uri
+            var conn: java.net.HttpURLConnection? = null
+            try {
+                var hops = 0
+                while (true) {
+                    conn?.disconnect()
+                    val c = (currentUri.toURL().openConnection()
+                        as java.net.HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15000; readTimeout = 60000
+                    }
+                    conn = c
+                    val code = c.responseCode
+                    if (code in setOf(301, 302, 303, 307, 308)) {
+                        if (hops >= 3) {
+                            return@withContext "تعداد تغییر مسیرهای به‌روزرسانی زیاد است."
                         }
-                        digest.update(buf, 0, n)
-                        out.write(buf, 0, n)
+                        val loc = c.getHeaderField("Location")
+                            ?: return@withContext "نشانی جدید به‌روزرسانی خالی است."
+                        val nextUri = runCatching { currentUri.resolve(loc) }.getOrNull()
+                            ?: return@withContext "نشانی جدید به‌روزرسانی معتبر نیست."
+                        if (!nextUri.scheme.equals("https", ignoreCase = true)) {
+                            return@withContext "نشانی به‌روزرسانی امن نیست."
+                        }
+                        currentUri = nextUri
+                        hops++
+                        continue
+                    }
+                    if (code !in 200..299) {
+                        return@withContext "فایل به‌روزرسانی از سرور نیامد."
+                    }
+                    break
+                }
+                val digest = java.security.MessageDigest
+                    .getInstance("SHA-256")
+                var total = 0L
+                conn!!.inputStream.use { input ->
+                    file.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > 60L * 1024 * 1024) {
+                                file.delete()
+                                return@withContext "فایل به‌روزرسانی بیش از حد بزرگ است."
+                            }
+                            digest.update(buf, 0, n)
+                            out.write(buf, 0, n)
+                        }
                     }
                 }
-            }
-            val actualSha = digest.digest().joinToString("") {
-                "%02x".format(it)
-            }
-            if (!actualSha.equals(sha256.trim(), ignoreCase = true)) {
-                file.delete()
-                return@withContext "فایل به‌روزرسانی سالم نیست؛ نصب نشد."
+                val actualSha = digest.digest().joinToString("") {
+                    "%02x".format(it)
+                }
+                if (!actualSha.equals(sha256.trim(), ignoreCase = true)) {
+                    file.delete()
+                    return@withContext "فایل به‌روزرسانی سالم نیست؛ نصب نشد."
+                }
+            } finally {
+                conn?.disconnect()
             }
             val pm = context.packageManager
             val flags = if (android.os.Build.VERSION.SDK_INT >= 28) {
@@ -458,7 +487,10 @@ class AndroidPlatform(
                 android.content.pm.PackageManager.GET_SIGNATURES
             }
             val archive = pm.getPackageArchiveInfo(file.path, flags)
-                ?: return@withContext "فایل به‌روزرسانی خوانده نشد."
+                ?: run {
+                    file.delete()
+                    return@withContext "فایل به‌روزرسانی خوانده نشد."
+                }
             val archiveCode =
                 if (android.os.Build.VERSION.SDK_INT >= 28) {
                     archive.longVersionCode

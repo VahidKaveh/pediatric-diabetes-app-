@@ -183,6 +183,8 @@ fun nextMealUnlogged(entries: List<LogEntry>, entryMs: Long): Boolean {
         m - nowMin in 1..120 && entries.none {
             it.kind == EntryKind.MEAL && it.trusted &&
                 it.deletedAtMs == null &&
+                !it.unconfirmedDraft &&
+                it.status != "pending" &&
                 !it.isPostMealCorrection && it.meal == meal &&
                 tehranDayKey(it.occurredAtMs) == today
         }

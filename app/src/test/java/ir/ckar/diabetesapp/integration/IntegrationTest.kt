@@ -482,31 +482,34 @@ class IntegrationTest {
         assertTrue(c2.state.value.decision is DoseDecisionUi.Ask)
     }
 
-    @Test fun correction316MergesIntoNextFood() = runBlocking {
+    @Test fun correction310MergesIntoNextFood() = runBlocking {
         // Real scenario shape: breakfast 2h ago (coeff 1.5), glucose
-        // 316 -> correction card 2 units (raw 2.49, nearest), then
+        // 310 -> correction card 2 units (raw 2.40, nearest), then
         // «غذا می‌خواهد بخورد» closes the separate card and the food
-        // dose rounds food+correction once: 2 food units x1.5 + 2.49
-        // = 5.49 -> 5, one injection only.
-        val store = FakeStore()
-        store.rows += StoredEntry(
-            localId = 1, clientMutationId = "seed-breakfast",
-            kind = "meal", status = "injected",
-            occurredAtIso = "2026-01-01T00:00:00Z",
-            occurredAtMs = clock - 2 * 3600_000L,
-            payload = mapOf(
-                "meal" to "breakfast", "glucose" to 249.0,
-                "foodUnits" to 4.0, "coefficient" to 1.5,
-                "finalUnits" to 6.0, "actualUnits" to 6.0,
-                "items" to listOf(mapOf<String, Any?>(
-                    "name" to "نان", "foodId" to "barley-bread",
-                    "factor" to 1.0,
-                )),
-            ),
-        )
-        val c = controller(store = store)
-        c.start(); settle()
-        c.saveGlucose("316", emptyList(), null); settle()
+        // dose rounds food+correction once: 2 food units x1.5 + 2.40
+        // = 5.40 -> 5, one injection only.
+        val prevClock = clock
+        clock = 1767258000000L // 12:30 Tehran
+        try {
+            val store = FakeStore()
+            store.rows += StoredEntry(
+                localId = 1, clientMutationId = "seed-breakfast",
+                kind = "meal", status = "injected",
+                occurredAtIso = "2026-01-01T07:00:00Z",
+                occurredAtMs = clock - 2 * 3600_000L,
+                payload = mapOf(
+                    "meal" to "breakfast", "glucose" to 249.0,
+                    "foodUnits" to 4.0, "coefficient" to 1.5,
+                    "finalUnits" to 6.0, "actualUnits" to 6.0,
+                    "items" to listOf(mapOf<String, Any?>(
+                        "name" to "نان", "foodId" to "barley-bread",
+                        "factor" to 1.0,
+                    )),
+                ),
+            )
+            val c = controller(store = store)
+            c.start(); settle()
+            c.saveGlucose("310", emptyList(), null); settle()
         val card = c.state.value.decision
         assertTrue(card is DoseDecisionUi.Inject)
         card as DoseDecisionUi.Inject
@@ -538,6 +541,9 @@ class IntegrationTest {
         assertTrue(store.rows.none { it.status == "pending" })
         assertEquals(5.0, store.rows.last().payload["finalUnits"])
         assertEquals("injected", store.rows.last().status)
+        } finally {
+            clock = prevClock
+        }
     }
 
     @Test fun ketoneSymptomsRecorded() = runBlocking {

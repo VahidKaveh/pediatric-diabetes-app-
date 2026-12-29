@@ -72,6 +72,7 @@ data class LogEntry(
     val deletedAtMs: Long? = null,
     val unverifiedImport: Boolean = false,
     val queueFailed: Boolean = false,
+    val unconfirmedDraft: Boolean = false,
     /* meal / glucose payload */
     val meal: MealKey? = null,
     val label: String = "",

@@ -77,8 +77,8 @@ class Phase5Test {
 
     @Test
     fun highGlucoseProducesLowCarbGuidance() {
-        val nowMs = tehran("2026-12-28T16:00")
-        val entries = listOf(glucoseEntry("g1", "2026-12-28T15:00", 210.0, "دو ساعت بعد غذا"))
+        val nowMs = tehran("2026-01-12T16:00")
+        val entries = listOf(glucoseEntry("g1", "2026-01-12T15:00", 210.0, "دو ساعت بعد غذا"))
         val g = computeMealGuidance(nowMs, MealKey.SNACK, entries, settings)
         assertNotNull(g)
         assertFalse(g!!.isLowSafety)
@@ -89,10 +89,10 @@ class Phase5Test {
 
     @Test
     fun previousHighCarbMealWithUpperNormalGlucoseSuggestsLighterMeal() {
-        val nowMs = tehran("2026-12-28T16:00")
+        val nowMs = tehran("2026-01-12T16:00")
         val entries = listOf(
-            mealEntry("m1", "2026-12-28T12:30", MealKey.LUNCH, foodUnits = 5.0, actualUnits = 1.0),
-            glucoseEntry("g1", "2026-12-28T14:40", 140.0),
+            mealEntry("m1", "2026-01-12T12:30", MealKey.LUNCH, foodUnits = 5.0, actualUnits = 1.0),
+            glucoseEntry("g1", "2026-01-12T14:40", 140.0),
         )
         val g = computeMealGuidance(nowMs, MealKey.SNACK, entries, settings)
         assertNotNull(g)
@@ -102,8 +102,8 @@ class Phase5Test {
 
     @Test
     fun lowGlucoseProducesOppositeSafeGuidance() {
-        val nowMs = tehran("2026-12-28T16:00")
-        val entries = listOf(glucoseEntry("g1", "2026-12-28T15:45", 78.0))
+        val nowMs = tehran("2026-01-12T16:00")
+        val entries = listOf(glucoseEntry("g1", "2026-01-12T15:45", 78.0))
         val g = computeMealGuidance(nowMs, MealKey.SNACK, entries, settings)
         assertNotNull(g)
         assertTrue(g!!.isLowSafety)
@@ -113,12 +113,12 @@ class Phase5Test {
 
     @Test
     fun recentHypoTriggersSafetyGuidanceEvenWithoutNewGlucose() {
-        val nowMs = tehran("2026-12-28T16:00")
+        val nowMs = tehran("2026-01-12T16:00")
         val entries = listOf(
             LogEntry(
                 id = "h1",
                 kind = EntryKind.HYPO,
-                occurredAtMs = tehran("2026-12-28T15:10"),
+                occurredAtMs = tehran("2026-01-12T15:10"),
                 glucose = 62.0,
                 status = "recorded",
             ),
@@ -130,11 +130,11 @@ class Phase5Test {
 
     @Test
     fun highActiveInsulinProducesCautionGuidance() {
-        val nowMs = tehran("2026-12-28T14:00")
+        val nowMs = tehran("2026-01-12T14:00")
         // 4 units 1 h ago, quadratic decay (same as dose engine):
         // 4 * (1 - 1/4)^2 = 2.25 units still active
         val entries = listOf(
-            mealEntry("m1", "2026-12-28T13:00", actualUnits = 4.0, glucose = 115.0),
+            mealEntry("m1", "2026-01-12T13:00", actualUnits = 4.0, glucose = 115.0),
         )
         val iob = activeRapidInsulinUnits(entries, nowMs, durationHours = 4.0)
         assertEquals(2.25, iob, 0.01)
@@ -148,7 +148,7 @@ class Phase5Test {
 
     @Test
     fun nearBedtimeSnackGetsGentleBedtimeSuggestion() {
-        val nowMs = tehran("2026-12-28T21:40")
+        val nowMs = tehran("2026-01-12T21:40")
         val g = computeMealGuidance(nowMs, MealKey.SNACK, emptyList(), settings, bedtimeTime = "22:00")
         assertNotNull(g)
         assertFalse(g!!.isLowSafety)
@@ -157,19 +157,19 @@ class Phase5Test {
 
     @Test
     fun normalDaytimeStateReturnsNullGuidance() {
-        val nowMs = tehran("2026-12-28T16:00")
-        val entries = listOf(glucoseEntry("g1", "2026-12-28T15:30", 110.0))
+        val nowMs = tehran("2026-01-12T16:00")
+        val entries = listOf(glucoseEntry("g1", "2026-01-12T15:30", 110.0))
         val g = computeMealGuidance(nowMs, MealKey.SNACK, entries, settings, bedtimeTime = "22:00")
         assertNull(g)
     }
 
     @Test
     fun mealGuidanceNeverChangesDoseCalculation() {
-        val nowMs = tehran("2026-12-28T16:00")
+        val nowMs = tehran("2026-01-12T16:00")
         val ctx = DoseContext(entryMs = nowMs)
 
         // Scenario A: high glucose (triggers low-carb guidance) vs clean direct call
-        val highEntries = listOf(glucoseEntry("g1", "2026-12-28T15:40", 220.0))
+        val highEntries = listOf(glucoseEntry("g1", "2026-01-12T15:40", 220.0))
         val gHigh = computeMealGuidance(nowMs, MealKey.SNACK, highEntries, settings)
         assertNotNull(gHigh)
         val doseHigh = calculateDose(220.0, 2.0, MealKey.SNACK, settings, ctx)
@@ -179,7 +179,7 @@ class Phase5Test {
         assertEquals(doseHighBaseline.raw, doseHigh.raw, 0.0)
 
         // Scenario B: low glucose (triggers hypo safety guidance)
-        val lowEntries = listOf(glucoseEntry("g2", "2026-12-28T15:50", 78.0))
+        val lowEntries = listOf(glucoseEntry("g2", "2026-01-12T15:50", 78.0))
         val gLow = computeMealGuidance(nowMs, MealKey.SNACK, lowEntries, settings)
         assertNotNull(gLow)
         assertTrue(gLow!!.isLowSafety)
@@ -195,20 +195,20 @@ class Phase5Test {
 
     @Test
     fun manualTimeResolvesSameDayAndRollsBackPastMidnight() {
-        val afternoon = tehran("2026-12-28T15:30")
+        val afternoon = tehran("2026-01-12T15:30")
         val sameDay = resolveManualTimeMs("14:15", afternoon)
         assertNotNull(sameDay)
         val p1 = tehranParts(sameDay!!)
-        assertEquals(28, p1.day)
+        assertEquals(12, p1.day)
         assertEquals(14, p1.hour)
         assertEquals(15, p1.minute)
 
-        // Entering 23:30 at 00:20 must roll back to Dec 27 23:30
-        val afterMidnight = tehran("2026-12-28T00:20")
+        // Entering 23:30 at 00:20 must roll back to Jan 11 23:30
+        val afterMidnight = tehran("2026-01-12T00:20")
         val yesterday = resolveManualTimeMs("23:30", afterMidnight)
         assertNotNull(yesterday)
         val p2 = tehranParts(yesterday!!)
-        assertEquals(27, p2.day)
+        assertEquals(11, p2.day)
         assertEquals(23, p2.hour)
         assertEquals(30, p2.minute)
 
@@ -219,24 +219,24 @@ class Phase5Test {
     @Test
     fun basalDefaultsToDoctorScheduledTimeAndManualOverrides() {
         // Logged at 13:45 when doctor-ordered basal time is 11:00
-        val tapNow = tehran("2026-12-28T13:45")
+        val tapNow = tehran("2026-01-12T13:45")
         val defaultMs = resolveBasalTimeMs("11:00", manualHhMm = null, nowMs = tapNow)
         val pd = tehranParts(defaultMs)
-        assertEquals(28, pd.day)
+        assertEquals(12, pd.day)
         assertEquals(11, pd.hour)
         assertEquals(0, pd.minute)
 
         // Explicitly choosing 11:30 overrides the default
         val manualMs = resolveBasalTimeMs("11:00", manualHhMm = "11:30", nowMs = tapNow)
         val pm = tehranParts(manualMs)
-        assertEquals(28, pm.day)
+        assertEquals(12, pm.day)
         assertEquals(11, pm.hour)
         assertEquals(30, pm.minute)
     }
 
     @Test
     fun twoHourAlarmAndActiveInsulinAnchorToManualOccurredAtMs() {
-        val tapNow = tehran("2026-12-28T14:00")
+        val tapNow = tehran("2026-01-12T14:00")
         // Meal was actually eaten at 12:30 (90 min ago), entered at 14:00
         val mealAtMs = resolveManualTimeMs("12:30", tapNow)!!
         val meal = LogEntry(
@@ -271,8 +271,8 @@ class Phase5Test {
 
     @Test
     fun targetedFamilyMessageOnlyVisibleToTargetRoleAndReceiptsMerge() {
-        val sentAt = tehran("2026-12-28T15:00")
-        val seenAt = tehran("2026-12-28T15:05")
+        val sentAt = tehran("2026-01-12T15:00")
+        val seenAt = tehran("2026-01-12T15:05")
         val msgForMother = FamilyMessage(
             id = "msg-1",
             targetRole = FamilyDeviceRole.MOTHER,

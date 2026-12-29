@@ -102,12 +102,8 @@ object ReportExporter {
     ): File {
         val pageWidth = 842; val pageHeight = 595; val margin = 28f
         val usable = pageWidth - margin * 2
-        val regular = runCatching {
-            ResourcesCompat.getFont(context, R.font.vazirmatn_regular)
-        }.getOrNull() ?: Typeface.DEFAULT
-        val bold = runCatching {
-            ResourcesCompat.getFont(context, R.font.vazirmatn_bold)
-        }.getOrNull() ?: Typeface.DEFAULT_BOLD
+        val regular = Typeface.DEFAULT
+        val bold = Typeface.DEFAULT_BOLD
         fun paint(size: Float, tf: Typeface, color: Int = Color.BLACK) =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = size; typeface = tf; this.color = color

@@ -57,6 +57,7 @@ fun doctorTableRows(
 ): List<DoctorTableRow> {
     val usable = logs.filter {
         it.deletedAtMs == null && it.trusted &&
+            !it.unconfirmedDraft && it.status != "pending" &&
             it.occurredAtMs in fromMs..toMs
     }.sortedBy { it.occurredAtMs }
     val byDay = usable.groupBy { tehranDayKey(it.occurredAtMs) }
@@ -83,6 +84,7 @@ fun doctorTableRows(
             return dayLogs.filter {
                 it.kind == EntryKind.GLUCOSE && it.glucose != null &&
                     !it.isContextOnly &&
+                    (it.label.contains("ناشتا") || it.label.startsWith("قبل")) &&
                     mealAt - it.occurredAtMs in 0..90 * 60_000L
             }.maxByOrNull { it.occurredAtMs }?.glucose
         }

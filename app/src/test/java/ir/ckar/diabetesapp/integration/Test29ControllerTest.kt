@@ -133,7 +133,7 @@ class Test29ControllerTest {
         )
         val c = controller(store = store, clockMs = clock)
         c.start(); delay(80)
-        c.saveGlucose("316", emptyList(), null); delay(80)
+        c.saveGlucose("310", emptyList(), null); delay(80)
         assertTrue(c.state.value.decision is DoseDecisionUi.Inject)
         c.setWarningsAck(true); delay(80)
         // test34: local unconfirmed draft, not a definite dose.
@@ -284,7 +284,7 @@ class Test29ControllerTest {
         assertEquals("bedtime", glucoseRows.single().payload["alarmKind"])
     }
 
-    /* Additional test29 round (Vahab): 1 analysis status, 3 zeroed
+    /* Additional test29 round: 1 analysis status, 3 zeroed
        food, 4 carbs total, 5 back creates no entry, 6 zero-dose
        food recorded with reason, 7 glucose correction زدم flow. */
     @Test fun analysisToggleStatusConsistent() = runBlocking {
@@ -365,7 +365,7 @@ class Test29ControllerTest {
                 clockMs = tehranWallToMs("2027-01-10T21:00")!!,
             )
             c.start(); delay(80)
-            c.saveGlucose("316", emptyList(), null); delay(80)
+            c.saveGlucose("310", emptyList(), null); delay(80)
             val d = c.state.value.decision
             assertTrue(d is DoseDecisionUi.Inject)
             assertTrue((d as DoseDecisionUi.Inject).unitsFa.isNotBlank())

@@ -802,10 +802,9 @@ fun AnalysisScreen(
             state.learningDoctorConfirmed, !state.busy,
         ) { onLearningSetting("doctorConfirmed", it) }
         LearningSwitchRow(
-            "پیشنهاد یادگیری روی دوز میان‌وعده اعمال شود",
+            "پیشنهاد یادگیری روی دوز میان‌وعده اعمال شود (فعلاً قفل تا تأیید هماهنگی با سرور)",
             state.learningApplyToDose,
-            !state.busy && state.learningEnabled &&
-                state.learningDoctorConfirmed,
+            enabled = false,
         ) { onLearningSetting("applyToDose", it) }
         SecondaryButton(
             "قطع رضایت و پاک کردن تحلیل",

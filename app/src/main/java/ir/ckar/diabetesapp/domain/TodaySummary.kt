@@ -18,7 +18,8 @@ fun todaySummary(entries: List<LogEntry>, nowMs: Long): TodaySummary {
        the glucose row's own label wins. */
     val glucoseRows = mutableListOf<LogEntry>()
     for (e in rows.filter {
-        it.glucose != null && !it.isContextOnly &&
+        !it.unconfirmedDraft && it.status != "pending" &&
+            it.glucose != null && !it.isContextOnly &&
             (it.kind == EntryKind.GLUCOSE || it.kind == EntryKind.MEAL)
     }) {
         val dupIdx = glucoseRows.indexOfFirst { prev ->
@@ -38,7 +39,8 @@ fun todaySummary(entries: List<LogEntry>, nowMs: Long): TodaySummary {
     }
     val foods = rows.filter {
         it.kind == EntryKind.MEAL && !it.isPostMealCorrection &&
-            it.status in listOf("injected", "no_insulin", "not_injected", "pending")
+            !it.unconfirmedDraft &&
+            it.status in listOf("injected", "no_insulin", "not_injected")
     }.map { e ->
         val names = e.items.joinToString("، ") { it.name }
             .ifBlank { e.meal?.fa ?: "خوراکی" }

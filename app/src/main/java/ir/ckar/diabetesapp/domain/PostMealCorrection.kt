@@ -101,6 +101,15 @@ fun decidePostMealCorrection(
         )
     }
 
+    if (isNightCorrectionBlockedMs(nowMs) ||
+        isNightCorrectionBlockedMs(wallMs)) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            reason = "قند ${faNum(glucose)} نیمه‌شب بالاست؛ اصلاحی خودکار دو ساعت بعد غذا بین ۲۲:۳۰ تا ۰۴:۵۹ داده نمی‌شود. طبق برنامه چک شب عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
+            short = "قند نیمه‌شب بالاست؛ اصلاحی خودکار نزن.",
+        )
+    }
+
     if (hypoInProgress) {
         return base(
             PostMealCorrectionOutcome.BLOCKED,

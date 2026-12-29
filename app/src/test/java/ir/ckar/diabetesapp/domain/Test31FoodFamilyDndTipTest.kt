@@ -43,9 +43,9 @@ class Test31FoodFamilyDndTipTest {
     @Test fun advanceRecordsReadTipForDay() {
         val p = emptyEducationProgress(FamilyDeviceRole.MOTHER, "dev1")
         val next = advanceProfileDailyTip(
-            p, 1000L, 500L, readTipIndex = 2, dayKey = "2026-12-29")
+            p, 1000L, 500L, readTipIndex = 2, dayKey = "2026-01-13")
         assertEquals(setOf(2), next.tipReadIndices)
-        assertEquals("2026-12-29", next.tipReadDayKey)
+        assertEquals("2026-01-13", next.tipReadDayKey)
         val merged = mergeSingleEducationProgress(p, next)
         assertEquals(setOf(2), merged.tipReadIndices)
     }
@@ -64,7 +64,7 @@ class Test31EditPolicyReportTest {
     }
 
     @org.junit.Test fun doctorTableAndFoodReport() {
-        val base = java.time.Instant.parse("2026-12-28T06:00:00Z")
+        val base = java.time.Instant.parse("2026-01-12T06:00:00Z")
             .toEpochMilli() // 09:30 Tehran
         val logs = listOf(
             LogEntry(id = "b", kind = EntryKind.BASAL, status = "done",
@@ -89,7 +89,7 @@ class Test31EditPolicyReportTest {
 
 class Test33DoctorTableTest {
     @org.junit.Test fun structuredCellsStaySeparate() {
-        val base = java.time.Instant.parse("2026-12-28T06:00:00Z")
+        val base = java.time.Instant.parse("2026-01-12T06:00:00Z")
             .toEpochMilli() // 09:30 Tehran, breakfast
         val logs = listOf(
             LogEntry(id = "n3", kind = EntryKind.GLUCOSE, status = "done",

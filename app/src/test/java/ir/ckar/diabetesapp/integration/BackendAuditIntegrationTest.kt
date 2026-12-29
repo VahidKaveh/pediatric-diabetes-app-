@@ -23,7 +23,7 @@ import org.junit.Test
  * in-memory update, and enqueue failure notice. Synthetic data only.
  */
 class BackendAuditIntegrationTest {
-    private val clock = 1767225600000L // synthetic instant
+    private val clock = 1767258000000L // synthetic daytime instant (12:30 Tehran)
 
     private class QueueAwareSync(
         var pendingIds: Set<String> = emptySet(),
@@ -269,7 +269,7 @@ class BackendAuditIntegrationTest {
             )
             val c = controller(store = store)
             c.start(); settle()
-            assertTrue(c.saveGlucose("316", emptyList(), null))
+            assertTrue(c.saveGlucose("310", emptyList(), null))
             settle()
             assertEquals(Destination.RESULT, c.state.value.destination)
             assertTrue(c.state.value.decision is DoseDecisionUi.Inject)
@@ -312,7 +312,7 @@ class BackendAuditIntegrationTest {
             )
             val c = controller(store = store)
             c.start(); settle()
-            assertTrue(c.saveGlucose("316", listOf("تب"), "large"))
+            assertTrue(c.saveGlucose("310", listOf("تب"), "large"))
             settle()
             // Must NOT open an automatic correction inject card.
             assertEquals(Destination.HOME, c.state.value.destination)

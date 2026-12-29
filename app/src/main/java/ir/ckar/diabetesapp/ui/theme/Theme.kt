@@ -120,12 +120,7 @@ private val AppShapes = Shapes(
  * scroll instead of trapping buttons. Glucose/dose numbers use
  * display styles so they are readable at a glance.
  */
-val Vazirmatn = FontFamily(
-    Font(R.font.vazirmatn_regular, FontWeight.Normal),
-    Font(R.font.vazirmatn_medium, FontWeight.Medium),
-    Font(R.font.vazirmatn_medium, FontWeight.SemiBold),
-    Font(R.font.vazirmatn_bold, FontWeight.Bold),
-)
+val Vazirmatn: FontFamily = FontFamily.SansSerif
 
 private val AppTypography = Typography(
     displayLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight.Bold, fontSize = 56.sp, lineHeight = 64.sp),

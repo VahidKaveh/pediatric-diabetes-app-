@@ -60,7 +60,7 @@ private fun glucoseEntry(
 )
 
 fun main() {
-    val evening = t("2026-12-26T21:04")
+    val evening = t("2026-01-10T21:04")
     // Synthetic clinician order for golden math only; public defaults
     // are neutral placeholders and carry no child's regimen.
     val defaults = DoseSettings(
@@ -109,12 +109,12 @@ fun main() {
     check("nextMealWithin2h false at 21:04 (bedtime is not a meal)",
         !nextMealWithin2h(evening))
     check("nextMealWithin2h true at 11:30 (lunch 13:00)",
-        nextMealWithin2h(t("2026-12-26T11:30")))
+        nextMealWithin2h(t("2026-01-10T11:30")))
 
     /* ---- boundary 150 ---- */
     val at150 = calculateDose(
         150.0, 2.0, MealKey.LUNCH, defaults,
-        DoseContext(entryMs = t("2026-12-26T13:00")),
+        DoseContext(entryMs = t("2026-01-10T13:00")),
     )
     eq("150: correction 0", at150.correction, 0.0)
     check("150: exact threshold flagged", at150.exactThreshold)
@@ -122,26 +122,26 @@ fun main() {
     eq("150: 2 units food x1.2=2.4 -> 2", at150.suggestedUnits, 2.0)
     val at151 = calculateDose(
         151.0, 1.0, MealKey.LUNCH, defaults,
-        DoseContext(entryMs = t("2026-12-26T13:00")),
+        DoseContext(entryMs = t("2026-01-10T13:00")),
     )
     check("151: 1.212 rounds to nearest, not up", !at151.roundedUp)
     check("151: correction > 0", at151.correction > 0)
     eq("151: 1.212 -> 1", at151.suggestedUnits, 1.0)
     val at149 = calculateDose(
         149.0, 2.0, MealKey.LUNCH, defaults,
-        DoseContext(entryMs = t("2026-12-26T13:00")),
+        DoseContext(entryMs = t("2026-01-10T13:00")),
     )
     eq("149: correction 0", at149.correction, 0.0)
     eq("149: 2.4 -> 2", at149.suggestedUnits, 2.0)
     val corr250 = calculateDose(
         250.0, 0.0, MealKey.LUNCH, defaults,
-        DoseContext(entryMs = t("2026-12-26T13:00")),
+        DoseContext(entryMs = t("2026-01-10T13:00")),
     )
     eq("250 correction (100/100)*1.2=1.2", corr250.correction, 1.2)
     eq("250 correction 1.2 rounds to nearest 1", corr250.suggestedUnits, 1.0)
 
     /* ---- stale glucose > 30 min ---- */
-    val now = t("2026-12-26T16:00")
+    val now = t("2026-01-10T16:00")
     val age31 = assessGlucoseAge(now - 31 * MIN, now, foodUnits = 1.0)
     check("31 min carb: stale", age31.stale)
     check("31 min carb: needs fresh", age31.needsFresh)
@@ -223,7 +223,7 @@ fun main() {
         glucose = 116.0, foodUnits = 1.0, meal = MealKey.LUNCH,
         s = defaults,
         ctx = DoseContext(
-            entryMs = t("2026-12-26T13:00"), hasUnknownCarbs = true,
+            entryMs = t("2026-01-10T13:00"), hasUnknownCarbs = true,
         ),
     )
     check("unknown carbs meal: warning present",
@@ -241,9 +241,9 @@ fun main() {
         glucose = 116.0, foodUnits = 1.0, meal = MealKey.SNACK,
         s = confirmedRule,
         ctx = DoseContext(
-            entryMs = t("2026-12-26T15:00"),
-            lastRapid = RapidDose(3.0, t("2026-12-26T13:00")),
-            recentRapids = listOf(RapidDose(3.0, t("2026-12-26T13:00"))),
+            entryMs = t("2026-01-10T15:00"),
+            lastRapid = RapidDose(3.0, t("2026-01-10T13:00")),
+            recentRapids = listOf(RapidDose(3.0, t("2026-01-10T13:00"))),
         ),
     )
     eq("IOB 3u@2h/4h = 0.75", activeSnack.activeInsulin!!, 0.75)
@@ -253,8 +253,8 @@ fun main() {
         glucose = 116.0, foodUnits = 1.0, meal = MealKey.SNACK,
         s = confirmedRule,
         ctx = DoseContext(
-            entryMs = t("2026-12-26T15:00"), pendingInsulin = true,
-            lastRapid = RapidDose(3.0, t("2026-12-26T13:00")),
+            entryMs = t("2026-01-10T15:00"), pendingInsulin = true,
+            lastRapid = RapidDose(3.0, t("2026-01-10T13:00")),
         ),
     )
     eq("pending insulin: ASK", pendingSnack.outcome, DoseOutcome.ASK)
@@ -265,8 +265,8 @@ fun main() {
         glucose = 116.0, foodUnits = 2.0, meal = MealKey.DINNER,
         s = defaults,
         ctx = DoseContext(
-            entryMs = t("2026-12-26T19:00"),
-            recentRapids = listOf(RapidDose(2.0, t("2026-12-26T18:00"))),
+            entryMs = t("2026-01-10T19:00"),
+            recentRapids = listOf(RapidDose(2.0, t("2026-01-10T18:00"))),
         ),
     )
     check("meal with active insulin: warning, dose not reduced",
@@ -292,9 +292,9 @@ fun main() {
 
     /* ---- learning suggestion-only ---- */
     val learnCtx = DoseContext(
-        entryMs = t("2026-12-26T15:00"),
-        lastRapid = RapidDose(4.0, t("2026-12-26T13:00")),
-        recentRapids = listOf(RapidDose(4.0, t("2026-12-26T13:00"))),
+        entryMs = t("2026-01-10T15:00"),
+        lastRapid = RapidDose(4.0, t("2026-01-10T13:00")),
+        recentRapids = listOf(RapidDose(4.0, t("2026-01-10T13:00"))),
         learning = LearningDoseInput(
             iobTrust = 0.65, biasUnits = 0.0,
             similarHigh = SimilarHigh(116.0, 240.0, 15.0),
@@ -394,7 +394,7 @@ fun main() {
     ).allowed)
 
     /* ---- R2 hypo retest alarm clears (logic level) ---- */
-    val hypoAt = t("2026-12-26T15:00")
+    val hypoAt = t("2026-01-10T15:00")
     val hypoOpen = LogEntry(
         id = "h1", kind = EntryKind.HYPO, status = "recorded",
         occurredAtMs = hypoAt,
@@ -434,24 +434,24 @@ fun main() {
 
     /* ---- alarms: two-hour, merge, basal ---- */
     val dinner = meal(
-        "d1", t("2026-12-26T19:00"), meal = MealKey.DINNER,
+        "d1", t("2026-01-10T19:00"), meal = MealKey.DINNER,
         glucose = 130.0, foodUnits = 3.0, actualUnits = 4.0,
     )
     val twoHour = checkAlarms(
-        nowMs = t("2026-12-26T20:00"), alarms = AlarmSettings(),
+        nowMs = t("2026-01-10T20:00"), alarms = AlarmSettings(),
         twoHourMinutes = 120, entries = listOf(dinner),
     )
     check("two-hour check derived from dinner",
         twoHour.any {
             it.kind == CheckAlarmKind.TWO_HOUR &&
-                it.dueAtMs == t("2026-12-26T21:00")
+                it.dueAtMs == t("2026-01-10T21:00")
         })
     val twoHourCleared = checkAlarms(
-        nowMs = t("2026-12-26T21:05"), alarms = AlarmSettings(),
+        nowMs = t("2026-01-10T21:05"), alarms = AlarmSettings(),
         twoHourMinutes = 120,
         entries = listOf(
             dinner,
-            glucoseEntry("g1", t("2026-12-26T21:00"), 150.0),
+            glucoseEntry("g1", t("2026-01-10T21:00"), 150.0),
         ),
     )
     check("two-hour check cleared by reading",
@@ -466,22 +466,22 @@ fun main() {
     )
     eq("nearby alarms merge, urgent never merges", merged.size, 3)
     val basalDueList = dueAlarms(
-        nowMs = t("2026-12-26T12:00"), alarms = AlarmSettings(),
+        nowMs = t("2026-01-10T12:00"), alarms = AlarmSettings(),
         basalTime = "11:00", twoHourMinutes = 120,
         entries = listOf(
-            glucoseEntry("g0", t("2026-12-26T07:30"), 140.0, "ناشتا"),
+            glucoseEntry("g0", t("2026-01-10T07:30"), 140.0, "ناشتا"),
         ),
     )
     check("basal due after 11:00 when not done",
         basalDueList.any { it.id == "basal" })
     val basalDoneList = dueAlarms(
-        nowMs = t("2026-12-26T12:00"), alarms = AlarmSettings(),
+        nowMs = t("2026-01-10T12:00"), alarms = AlarmSettings(),
         basalTime = "11:00", twoHourMinutes = 120,
         entries = listOf(
-            glucoseEntry("g0", t("2026-12-26T07:30"), 140.0, "ناشتا"),
+            glucoseEntry("g0", t("2026-01-10T07:30"), 140.0, "ناشتا"),
             LogEntry(
                 id = "b1", kind = EntryKind.BASAL, status = "done",
-                occurredAtMs = t("2026-12-26T11:05"), basalUnits = 21.0,
+                occurredAtMs = t("2026-01-10T11:05"), basalUnits = 21.0,
             ),
         ),
     )
@@ -494,7 +494,7 @@ fun main() {
         AlarmSettings().night.enabled &&
             AlarmSettings().night.time == "03:00")
     val dailyDoctor = upcomingDailyAlarms(
-        AlarmSettings(), "11:00", t("2026-12-26T06:00"),
+        AlarmSettings(), "11:00", t("2026-01-10T06:00"),
     )
     check("doctor sequence alarms present",
         listOf("fasting", "beforeLunch", "beforeDinner", "basal",
@@ -502,17 +502,17 @@ fun main() {
             dailyDoctor.any { it.id == id }
         })
     val nightDueList = dueAlarms(
-        nowMs = t("2026-12-27T03:05"), alarms = AlarmSettings(),
+        nowMs = t("2026-01-11T03:05"), alarms = AlarmSettings(),
         basalTime = "11:00", twoHourMinutes = 120,
         entries = listOf(
-            glucoseEntry("g-bed", t("2026-12-26T22:00"), 140.0, "قبل خواب"),
+            glucoseEntry("g-bed", t("2026-01-10T22:00"), 140.0, "قبل خواب"),
         ),
     )
     check("03:00 night check due when not recorded",
         nightDueList.any { it.id == "night" })
     val nightStep = decideNextStep(
         NextStepInput(
-            nowMs = t("2026-12-27T03:05"), entries = emptyList(),
+            nowMs = t("2026-01-11T03:05"), entries = emptyList(),
             basalTime = "11:00", bedtimeTime = "22:00",
             twoHourMinutes = 120, nightCheckEnabled = true,
             remindBasal = false, remindBedtime = false,
@@ -561,12 +561,12 @@ fun main() {
        fresh rapid correction with the current coefficient. */
     val doctorDose = DoseSettings()
     val dinnerForCorrection = meal(
-        "dinner-corr", t("2026-12-27T19:00"),
+        "dinner-corr", t("2026-01-11T19:00"),
         meal = MealKey.DINNER, glucose = 203.0, foodUnits = 5.0,
         actualUnits = 8.0, finalUnits = 8.0,
     )
     val postDinner = decidePostMealCorrection(
-        203.0, t("2026-12-27T21:00"),
+        203.0, t("2026-01-11T21:00"),
         listOf(dinnerForCorrection), doctorDose,
     )
     eq("post-meal correction outcome inject",
@@ -578,15 +578,15 @@ fun main() {
     eq("post-meal correction previous dose recorded",
         postDinner.previousRapidUnits, 8.0)
     eq("post-meal correction previous time recorded",
-        postDinner.previousRapidAtMs, t("2026-12-27T19:00"))
+        postDinner.previousRapidAtMs, t("2026-01-11T19:00"))
     eq("post-meal 150 no correction",
         decidePostMealCorrection(
-            150.0, t("2026-12-27T21:00"),
+            150.0, t("2026-01-11T21:00"),
             listOf(dinnerForCorrection), doctorDose,
         ).outcome,
         PostMealCorrectionOutcome.NONE)
     val postRoundedZero = decidePostMealCorrection(
-        170.0, t("2026-12-27T21:00"),
+        170.0, t("2026-01-11T21:00"),
         listOf(dinnerForCorrection), doctorDose,
     )
     eq("post-meal raw 0.3 rounds to nearest 0",
@@ -596,13 +596,13 @@ fun main() {
         PostMealCorrectionOutcome.NO_INJECT_ROUNDED_ZERO)
     eq("post-meal raw 0.5 at glucose 200 family-rule up",
         decidePostMealCorrection(
-            200.0, t("2026-12-27T21:00"),
+            200.0, t("2026-01-11T21:00"),
             listOf(dinnerForCorrection),
             doctorDose.copy(correctionCoefficient = 1.0),
         ).suggestedUnits,
         1.0)
     val exactHalfDown = decidePostMealCorrection(
-        175.0, t("2026-12-27T21:00"),
+        175.0, t("2026-01-11T21:00"),
         listOf(dinnerForCorrection),
         doctorDose.copy(correctionCoefficient = 2.0),
     )
@@ -613,7 +613,7 @@ fun main() {
             exactHalfDown.reasonFa.contains("نه دستور پزشک") &&
             !exactHalfDown.reasonFa.contains("جهت‌دار"))
     val alreadyCorrection = meal(
-        "corr-1", t("2026-12-27T21:00"), meal = MealKey.DINNER,
+        "corr-1", t("2026-01-11T21:00"), meal = MealKey.DINNER,
         glucose = 203.0, foodUnits = 0.0, actualUnits = 1.0,
         finalUnits = 1.0,
     ).copy(
@@ -624,37 +624,37 @@ fun main() {
     )
     eq("post-meal second correction blocked",
         decidePostMealCorrection(
-            260.0, t("2026-12-27T21:20"),
+            260.0, t("2026-01-11T21:20"),
             listOf(dinnerForCorrection, alreadyCorrection), doctorDose,
         ).outcome,
         PostMealCorrectionOutcome.BLOCKED)
     val snackRapidAfter = meal(
-        "snack-rapid", t("2026-12-27T20:30"), meal = MealKey.SNACK,
+        "snack-rapid", t("2026-01-11T20:30"), meal = MealKey.SNACK,
         glucose = 240.0, foodUnits = 1.0, actualUnits = 2.0,
         finalUnits = 2.0,
     )
     eq("post-meal other rapid after meal blocked",
         decidePostMealCorrection(
-            260.0, t("2026-12-27T21:00"),
+            260.0, t("2026-01-11T21:00"),
             listOf(dinnerForCorrection, snackRapidAfter), doctorDose,
         ).outcome,
         PostMealCorrectionOutcome.BLOCKED)
     val pendingRapid = meal(
-        "pending-rapid", t("2026-12-27T20:55"), status = "pending",
+        "pending-rapid", t("2026-01-11T20:55"), status = "pending",
         meal = MealKey.SNACK, glucose = 240.0, foodUnits = 1.0,
         actualUnits = null, finalUnits = 2.0,
     )
     eq("post-meal pending rapid blocked",
         decidePostMealCorrection(
-            260.0, t("2026-12-27T21:00"),
+            260.0, t("2026-01-11T21:00"),
             listOf(dinnerForCorrection, pendingRapid), doctorDose,
         ).outcome,
         PostMealCorrectionOutcome.BLOCKED)
     eq("post-snack is not main-meal correction",
         decidePostMealCorrection(
-            260.0, t("2026-12-27T18:00"),
+            260.0, t("2026-01-11T18:00"),
             listOf(meal(
-                "snack-only", t("2026-12-27T16:00"),
+                "snack-only", t("2026-01-11T16:00"),
                 meal = MealKey.SNACK, actualUnits = 1.0,
                 finalUnits = 1.0,
             )), doctorDose,
@@ -662,21 +662,21 @@ fun main() {
         PostMealCorrectionOutcome.NONE)
     check("correction entry does not create another two-hour alarm",
         upcomingAlarms(
-            t("2026-12-27T21:05"), AlarmSettings(), "11:00", 120,
+            t("2026-01-11T21:05"), AlarmSettings(), "11:00", 120,
             listOf(dinnerForCorrection, alreadyCorrection,
-                glucoseEntry("g-post", t("2026-12-27T21:00"), 203.0,
+                glucoseEntry("g-post", t("2026-01-11T21:00"), 203.0,
                     "دو ساعت بعد غذا")),
         ).none { it.id.startsWith("twoHour:") })
 
     /* ---- next step ---- */
     val stepDinnerDone = decideNextStep(
         NextStepInput(
-            nowMs = t("2026-12-26T19:45"),
+            nowMs = t("2026-01-10T19:45"),
             entries = listOf(
                 dinner,
                 LogEntry(
                     id = "b0", kind = EntryKind.BASAL, status = "done",
-                    occurredAtMs = t("2026-12-26T11:05"),
+                    occurredAtMs = t("2026-01-10T11:05"),
                     basalUnits = 21.0,
                 ),
             ),
@@ -684,17 +684,17 @@ fun main() {
             twoHourMinutes = 120, nightCheckEnabled = false,
             nextAlarm = TimedAlarm(
                 "twoHour:d1", "وقت تست قند دو ساعت بعد شام است.",
-                t("2026-12-26T21:00"),
+                t("2026-01-10T21:00"),
             ),
         ),
     )
     check("logged dinner: no dinner start card again",
         stepDinnerDone.mealStart == null)
     eq("logged dinner: future is two-hour check",
-        stepDinnerDone.futureAtMs, t("2026-12-26T21:00"))
+        stepDinnerDone.futureAtMs, t("2026-01-10T21:00"))
     val stepDinnerOpen = decideNextStep(
         NextStepInput(
-            nowMs = t("2026-12-26T19:45"), entries = emptyList(),
+            nowMs = t("2026-01-10T19:45"), entries = emptyList(),
             basalTime = "11:00", bedtimeTime = "22:00",
             twoHourMinutes = 120, nightCheckEnabled = false,
             remindBasal = false,
@@ -704,7 +704,7 @@ fun main() {
         stepDinnerOpen.mealStart, MealKey.DINNER)
     eq("smart meal default after dinner = snack",
         smartMealDefault(
-            t("2026-12-26T20:00"), listOf(dinner), MealKey.DINNER,
+            t("2026-01-10T20:00"), listOf(dinner), MealKey.DINNER,
         ),
         MealKey.SNACK)
 
@@ -856,7 +856,7 @@ fun main() {
     val golden15 = calculateDose(
         glucose = 300.0, foodUnits = 2.0, meal = MealKey.LUNCH,
         s = coeff15,
-        ctx = DoseContext(entryMs = t("2026-12-27T13:00")),
+        ctx = DoseContext(entryMs = t("2026-01-11T13:00")),
     )
     eq("GOLDEN coeff 1.5 food insulin 2x1.5=3",
         golden15.foodInsulin, 3.0)
@@ -868,24 +868,24 @@ fun main() {
 
     /* ---- report: no double counting ---- */
     val reportEntries = listOf(
-        glucoseEntry("r1", t("2026-12-26T07:30"), 140.0,
+        glucoseEntry("r1", t("2026-01-10T07:30"), 140.0,
             "ناشتا / قبل صبحانه"),
-        meal("r2", t("2026-12-26T07:35"), meal = MealKey.BREAKFAST,
+        meal("r2", t("2026-01-10T07:35"), meal = MealKey.BREAKFAST,
             glucose = 140.0, foodUnits = 2.0, actualUnits = 2.0),
-        glucoseEntry("r3", t("2026-12-26T09:35"), 200.0,
+        glucoseEntry("r3", t("2026-01-10T09:35"), 200.0,
             "دو ساعت بعد غذا"),
-        meal("r4", t("2026-12-26T13:00"), status = "pending",
+        meal("r4", t("2026-01-10T13:00"), status = "pending",
             glucose = 160.0, foodUnits = 3.0, actualUnits = null),
         LogEntry(
             id = "r5", kind = EntryKind.BASAL, status = "done",
-            occurredAtMs = t("2026-12-26T11:00"), basalUnits = 21.0,
+            occurredAtMs = t("2026-01-10T11:00"), basalUnits = 21.0,
         ),
     )
     val readings = extractReadings(reportEntries)
     eq("meal+standalone same test counted once", readings.size, 3)
     val stats = rangeStats(
         reportEntries,
-        fromMs = t("2026-12-26T00:00"), toMs = t("2026-12-27T00:00"),
+        fromMs = t("2026-01-10T00:00"), toMs = t("2026-01-11T00:00"),
     )
     eq("report avg of 140,200,160", stats.avg, 167)
     eq("report bands sum to 100",
@@ -897,7 +897,7 @@ fun main() {
     check("no HbA1c estimate on tiny data", stats.hba1cEstimate == null)
     val csv = entriesCsv(
         reportEntries + meal(
-            "r6", t("2026-12-26T18:00"), status = "no_insulin",
+            "r6", t("2026-01-10T18:00"), status = "no_insulin",
             meal = MealKey.SNACK, glucose = null, foodUnits = 0.0,
             actualUnits = null, finalUnits = 0.0,
         ).copy(note = "=SUM(A1:A2)"),
@@ -922,7 +922,7 @@ fun main() {
     }
     val learned = computeLearning(
         learnEntries,
-        LearningOptions(beforeMs = t("2026-12-26T12:00")),
+        LearningOptions(beforeMs = t("2026-01-10T12:00")),
     )
     check("learning sees certain episodes",
         learned.certainEpisodes >= 4)
@@ -933,18 +933,18 @@ fun main() {
         learnEntries,
         LearningOptions(
             settings = LearningSettings(enabled = false),
-            beforeMs = t("2026-12-26T12:00"),
+            beforeMs = t("2026-01-10T12:00"),
         ),
     )
     check("learning off: trust 1, no suggestions",
         learnedOff.iobTrust == 1.0 && learnedOff.suggestions.isEmpty())
 
     /* ---- time / jalali ---- */
-    eq("Tehran day key", tehranDayKey(evening), "2026-12-26")
-    eq("Jalali of 2026-12-27 Tehran",
-        jalaliOf(t("2026-12-27T12:00")), JalaliDate(1405, 10, 6))
+    eq("Tehran day key", tehranDayKey(evening), "2026-01-10")
+    eq("Jalali of 2026-01-11 Tehran",
+        jalaliOf(t("2026-01-11T12:00")), JalaliDate(1405, 10, 6))
     eq("Jalali roundtrip",
-        jalaliToGregorianIso(JalaliDate(1405, 10, 6)), "2026-12-27")
+        jalaliToGregorianIso(JalaliDate(1405, 10, 6)), "2026-01-11")
     check("invalid wall time refused",
         tehranWallToMs("2026-02-30T10:00") == null)
     eq("fa digits", faNum(116), "۱۱۶")
@@ -955,12 +955,12 @@ fun main() {
         hypoTreatmentFa = "۱۵ گرم قند سریع و تست دوباره",
     )
     eq("default manager settings valid",
-        validateSettings(okSettings, "2026-12-27").size, 0)
+        validateSettings(okSettings, "2026-01-11").size, 0)
     val badExact = okSettings.copy(
         dose = okSettings.dose.copy(exactThresholdUp = true),
     )
     check("exact-threshold up without doctor confirm rejected",
-        validateSettings(badExact, "2026-12-27")
+        validateSettings(badExact, "2026-01-11")
             .any { it.field == "exactThresholdBehavior" })
     val badLearning = okSettings.copy(
         learning = LearningSettings(
@@ -968,13 +968,13 @@ fun main() {
         ),
     )
     check("learning apply without doctor confirm rejected",
-        validateSettings(badLearning, "2026-12-27")
+        validateSettings(badLearning, "2026-01-11")
             .any { it.field == "learningApplyToDose" })
     val badBasal = okSettings.copy(
         dose = okSettings.dose.copy(basalUnits = 21.5),
     )
     check("basal not dialable on pen step rejected",
-        validateSettings(badBasal, "2026-12-27")
+        validateSettings(badBasal, "2026-01-11")
             .any { it.field == "basalUnits" })
 
     /* ---- last measured reading / context ---- */
@@ -998,33 +998,33 @@ fun main() {
     fun tit(entries: List<LogEntry>, coeff: Double = 1.5,
             rule: DoctorTitrationSettings = DoctorTitrationSettings()) =
         titrationProposals(entries, titDose, coeff, rule)
-    val f1 = glucoseEntry("f1", t("2026-12-27T07:30"), 151.0, "ناشتا / قبل صبحانه")
-    val f2 = glucoseEntry("f2", t("2026-12-28T07:30"), 200.0, "ناشتا / قبل صبحانه")
+    val f1 = glucoseEntry("f1", t("2026-01-11T07:30"), 151.0, "ناشتا / قبل صبحانه")
+    val f2 = glucoseEntry("f2", t("2026-01-12T07:30"), 200.0, "ناشتا / قبل صبحانه")
     check("fasting >150 two consecutive days basal +1",
         tit(listOf(f1, f2)).any { it.kind == TitrationKind.BASAL_UP && it.toValue == 22.0 })
     check("fasting exactly 150 is not high",
         tit(listOf(f1.copy(glucose = 150.0), f2)).none { it.kind == TitrationKind.BASAL_UP })
     check("fasting non-consecutive days no basal up",
-        tit(listOf(f1, f2.copy(occurredAtMs = t("2026-12-29T07:30"))))
+        tit(listOf(f1, f2.copy(occurredAtMs = t("2026-01-13T07:30"))))
             .none { it.kind == TitrationKind.BASAL_UP })
-    val low = glucoseEntry("flow", t("2026-12-28T07:30"), 79.0, "ناشتا")
+    val low = glucoseEntry("flow", t("2026-01-12T07:30"), 79.0, "ناشتا")
     check("fasting <80 basal -1 same day",
         tit(listOf(low)).any { it.kind == TitrationKind.BASAL_DOWN && it.toValue == 20.0 })
     check("fasting exactly 80 no basal down",
         tit(listOf(low.copy(glucose = 80.0))).isEmpty())
-    val p1 = glucoseEntry("p1", t("2026-12-27T14:00"), 151.0, "دو ساعت بعد غذا")
-    val p2 = glucoseEntry("p2", t("2026-12-27T21:00"), 180.0, "دو ساعت بعد غذا")
-    val p3 = glucoseEntry("p3", t("2026-12-28T14:00"), 200.0, "دو ساعت بعد غذا")
+    val p1 = glucoseEntry("p1", t("2026-01-11T14:00"), 151.0, "دو ساعت بعد غذا")
+    val p2 = glucoseEntry("p2", t("2026-01-11T21:00"), 180.0, "دو ساعت بعد غذا")
+    val p3 = glucoseEntry("p3", t("2026-01-12T14:00"), 200.0, "دو ساعت بعد غذا")
     // test34: titration evidence needs complete injected meals.
-    val pm1 = meal("pm1", t("2026-12-27T12:00"))
+    val pm1 = meal("pm1", t("2026-01-11T12:00"))
         .copy(coefficient = 1.5)
-    val pm2 = meal("pm2", t("2026-12-27T19:00"),
+    val pm2 = meal("pm2", t("2026-01-11T19:00"),
         meal = MealKey.DINNER).copy(coefficient = 1.5)
-    val pm3 = meal("pm3", t("2026-12-28T12:00"))
+    val pm3 = meal("pm3", t("2026-01-12T12:00"))
         .copy(coefficient = 1.5)
     val watch2 = coefficientWatch(
         listOf(pm1, p1, pm2, p2), titDose, 1.5, DoctorTitrationSettings(),
-        t("2026-12-27T21:05"),
+        t("2026-01-11T21:05"),
     )
     check("postmeal >150 twice: watch only, no proposal yet",
         watch2?.streak == 2 && !watch2.proposalReady &&
@@ -1057,10 +1057,10 @@ fun main() {
         ), coeff = 2.5)
             .none { it.kind == TitrationKind.COEFFICIENT_UP })
     val corr = calculateDose(300.0, 0.0, MealKey.LUNCH, titDose,
-        DoseContext(entryMs = t("2026-12-27T13:00")))
+        DoseContext(entryMs = t("2026-01-11T13:00")))
     eq("correction (300-150)/100*1.5", corr.correction, 2.25)
     val corr150 = calculateDose(150.0, 0.0, MealKey.LUNCH, titDose,
-        DoseContext(entryMs = t("2026-12-27T13:00")))
+        DoseContext(entryMs = t("2026-01-11T13:00")))
     eq("no correction at exactly 150", corr150.correction, 0.0)
 
     /* ---- nearest rounding (doctor) + exact-half family rule ---- */
@@ -1071,8 +1071,8 @@ fun main() {
     eq("round exact half at 181 family up", roundDoctor(2.5, 1.0, 181.0), 3.0)
     eq("round correction 220 coeff1.5 raw 1.05 nearest 1",
         roundDoctor(1.05, 1.0, 220.0), 1.0)
-    eq("GOLDEN real 316 coeff1.5 raw 2.49 -> 2",
-        roundDoctor((316.0 - 150) / 100 * 1.5, 1.0, 316.0), 2.0)
+    eq("GOLDEN synthetic 310 coeff1.5 raw 2.40 -> 2",
+        roundDoctor((310.0 - 150) / 100 * 1.5, 1.0, 310.0), 2.0)
     check("parseDecimal trailing dot rejected",
         parseDecimalInput("۱٫") == null)
     check("parseDecimal leading dot rejected",
