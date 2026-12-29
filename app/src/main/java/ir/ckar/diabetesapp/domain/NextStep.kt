@@ -201,7 +201,12 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
             ((it.label == "قبل خواب" && minutesOf(it) >= bedtimeMin - 120) ||
                 (it.label.isEmpty() && minutesOf(it) >= bedtimeMin - 30))
     } || (bedtimeAnchor?.label == "قبل خواب" &&
-        nowMs - bedtimeAnchor.occurredAtMs <= 12 * 3600000)
+        nowMs - bedtimeAnchor.occurredAtMs <= 12 * 3600000) ||
+        /* test39: fresh reading with any label shortly before the
+           slot (245 at 22:47, slot 23:30) already covers bedtime. */
+        bedtimeSlotSatisfiedByFreshReading(
+            entries, tehranSlotMs(nowMs, bedtimeMin), nowMs,
+        )
     val bedtimeDue = input.remindBedtime && nowMin >= bedtimeMin &&
         !bedtimeDone
 

@@ -133,6 +133,34 @@ fun bedtimeAnchorEntry(
     }
     .maxByOrNull { it.occurredAtMs }
 
+/** test39: a real fingerstick taken shortly before the bedtime
+ * slot satisfies that slot whatever its label is. Tonight's case:
+ * 245 at 22:47 labelled «دو ساعت بعد غذا», bedtime slot 23:30 —
+ * the family was told again at 23:41 to take bedtime glucose.
+ * Only the bedtime prompt is cleared; night (03:00), hypo and
+ * ketone alarms keep their own rules. A reading older than
+ * 60 minutes before the slot does not clear it. */
+fun bedtimeSlotSatisfiedByFreshReading(
+    entries: List<LogEntry>, slotMs: Long, nowMs: Long,
+): Boolean = entries.any { e ->
+    if (!e.trusted || e.deletedAtMs != null || e.unconfirmedDraft ||
+        e.status == "pending"
+    ) return@any false
+    val topMs = if ((e.kind == EntryKind.GLUCOSE ||
+            e.kind == EntryKind.MEAL) &&
+        e.glucose != null && e.glucose.isFinite()
+    ) e.glucoseMeasuredAtMs
+        ?: if (e.isContextOnly) null else e.occurredAtMs
+    else null
+    val measured = listOfNotNull(topMs) +
+        e.readings.filter { it.glucose.isFinite() }.map { it.atMs }
+    measured.any { ms ->
+        ms >= slotMs - 60 * 60000L &&
+            ms <= slotMs + 240 * 60000L &&
+            ms <= nowMs + 5 * 60000L
+    }
+}
+
 /** A stale «take bedtime glucose» card is satisfied by tonight's
  * bedtime reading, however it arrived (local label or server
  * context mapped to «قبل خواب»). Safety advice after a low/high
@@ -146,7 +174,10 @@ fun staleBedtimePromptSatisfied(
         advice.contains("قند را اندازه بگیر و بعد بخواب") ||
         advice.contains("قبل خواب قند را اندازه بگیر")
     return stalePrompt &&
-        bedtimeAnchorEntry(entries, nowMs, bedtimeMinutes) != null
+        (bedtimeAnchorEntry(entries, nowMs, bedtimeMinutes) != null ||
+            bedtimeSlotSatisfiedByFreshReading(
+                entries, tehranSlotMs(nowMs, bedtimeMinutes), nowMs,
+            ))
 }
 
 /** Any glucose advice is superseded by a newer trusted reading:
@@ -731,10 +762,13 @@ fun upcomingAlarms(
                     e.occurredAtMs <= nowMs + 5 * 60000L &&
                     tehranDateKey(e.occurredAtMs) == todayKey
             }
-            "bedtime" -> anchor != null &&
+            "bedtime" -> (anchor != null &&
                 slot.atMs - anchor.occurredAtMs in
                 0..(if (anchor.label == "قبل خواب") 180 else 30) *
-                60000L
+                60000L) ||
+                bedtimeSlotSatisfiedByFreshReading(
+                    trusted, slot.atMs, nowMs,
+                )
             "night" -> trusted.any { e ->
                 e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
                     e.glucose != null &&
@@ -878,12 +912,14 @@ fun dueAlarms(
         }
         /* An early labelled bedtime reading (up to 2 h before the
            slot) already satisfies tonight's bedtime slot. */
-        val earlyBedtimeDone = id == "bedtime" && entries.any { e ->
+        val earlyBedtimeDone = id == "bedtime" && (entries.any { e ->
             e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
                 e.glucose != null && e.label == "قبل خواب" &&
                 e.occurredAtMs >= slotAt(t) - 120 * 60000 &&
                 e.occurredAtMs <= nowMs + 5 * 60000
-        }
+        } || bedtimeSlotSatisfiedByFreshReading(
+            entries, slotAt(t), nowMs,
+        ))
         /* Food shortly before a pre-meal slot opens its two-hour
            cycle; no pre-meal due on top of it. */
         val recentFood = id in setOf(
@@ -938,7 +974,7 @@ fun dueAlarms(
         if (inWindow && !earlyBedtimeDone && !recentFood &&
             !earlyLabelledDone && !mealDone &&
             !glucoseAfter(t, when (id) {
-                "night" -> 60
+                "night", "bedtime" -> 60
                 "beforeLunch", "beforeSnack", "beforeDinner" -> 45
                 else -> 30
             })
