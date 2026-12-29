@@ -11,6 +11,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import ir.ckar.diabetesapp.R
+import ir.ckar.diabetesapp.domain.DoctorCellValue
 import ir.ckar.diabetesapp.domain.DoctorTableRow
 import ir.ckar.diabetesapp.domain.FoodReportRow
 import java.io.File
@@ -86,6 +87,27 @@ object ReportExporter {
         return rounded
     }
 
+    /**
+     * Numbered cell lines: every glucose/dose with its time.
+     * Two values in one section become «1) 240» / «11:22» /
+     * «2) 239» / «12:55» so nothing is merged or lost.
+     */
+    private fun cellLines(
+        values: List<DoctorCellValue>, decimals: Int = 0,
+    ): List<String> {
+        if (values.isEmpty()) return listOf("—")
+        val latin = values.map {
+            DoctorCellValue(it.value, latinDigits(it.timeFa))
+        }
+        return if (latin.size == 1) {
+            listOf(numCell(latin[0].value, decimals), latin[0].timeFa)
+        } else {
+            latin.flatMapIndexed { i, v ->
+                listOf("${i + 1}) ${numCell(v.value, decimals)}", v.timeFa)
+            }
+        }
+    }
+
     /** «۷ دی ۱۴۰۵» -> two unambiguous lines: «7 دی» / «1405». */
     private fun dateCellLines(dateFa: String): List<String> {
         val parts = latinDigits(dateFa).trim().split(" ")
@@ -116,8 +138,8 @@ object ReportExporter {
         val sectionPaint = paint(15f, bold)
         val groupPaint = paint(11f, bold, Color.WHITE)
         val subPaint = paint(10.5f, bold)
-        val cellPaint = paint(11.5f, regular)
-        val notePaint = paint(9.5f, regular)
+        val cellPaint = paint(10.5f, regular)
+        val notePaint = paint(9f, regular)
         val statsPaint = paint(11.5f, regular)
         val gridPaint = Paint().apply {
             color = Color.rgb(170, 180, 175); strokeWidth = 0.7f
@@ -305,16 +327,16 @@ object ReportExporter {
 
         val beforeAfter = listOf("قبل", "بعد")
         val doctorColumns = buildList {
-            add(PdfColumn(64f, "تاریخ", ""))
-            add(PdfColumn(44f, "انسولین صبح", "لانتوس"))
-            add(PdfColumn(44f, "انسولین صبح", "نوورپید"))
+            add(PdfColumn(56f, "تاریخ", ""))
+            add(PdfColumn(38f, "انسولین صبح", "لانتوس"))
+            add(PdfColumn(38f, "انسولین صبح", "نوورپید"))
             for (g in listOf("انسولین ظهر", "انسولین شب",
                     "قند صبح", "قند ظهر", "قند شب")) {
-                val w = if (g.startsWith("قند")) 40f else 36f
+                val w = if (g.startsWith("قند")) 42f else 38f
                 for (sub in beforeAfter) add(PdfColumn(w, g, sub))
             }
-            add(PdfColumn(42f, "ساعت ۳", ""))
-            add(PdfColumn(usable - 64f - 88f - 144f - 240f - 42f,
+            add(PdfColumn(52f, "ساعت ۳", ""))
+            add(PdfColumn(usable - 56f - 76f - 152f - 252f - 52f,
                 "یادداشت", ""))
         }
         drawTable(
@@ -322,19 +344,19 @@ object ReportExporter {
             doctorRows.map { r ->
                 listOf(
                     dateCellLines(r.dateFa),
-                    listOf(numCell(r.basalMorning, 1)),
-                    listOf(numCell(r.rapidMorning, 1)),
-                    listOf(numCell(r.insulinNoonBefore, 1)),
-                    listOf(numCell(r.insulinNoonAfter, 1)),
-                    listOf(numCell(r.insulinNightBefore, 1)),
-                    listOf(numCell(r.insulinNightAfter, 1)),
-                    listOf(r.glucoseMorningBefore.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
-                    listOf(r.glucoseMorningAfter.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
-                    listOf(r.glucoseNoonBefore.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
-                    listOf(r.glucoseNoonAfter.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
-                    listOf(r.glucoseNightBefore.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
-                    listOf(r.glucoseNightAfter.joinToString(" / ") { numCell(it) }.ifEmpty { "—" }),
-                    listOf(numCell(r.night3)),
+                    cellLines(r.basalValues, 1),
+                    cellLines(r.rapidMorningValues, 1),
+                    cellLines(r.insulinNoonBeforeValues, 1),
+                    cellLines(r.insulinNoonAfterValues, 1),
+                    cellLines(r.insulinNightBeforeValues, 1),
+                    cellLines(r.insulinNightAfterValues, 1),
+                    cellLines(r.glucoseMorningBeforeValues),
+                    cellLines(r.glucoseMorningAfterValues),
+                    cellLines(r.glucoseNoonBeforeValues),
+                    cellLines(r.glucoseNoonAfterValues),
+                    cellLines(r.glucoseNightBeforeValues),
+                    cellLines(r.glucoseNightAfterValues),
+                    cellLines(r.night3Values),
                     listOf(r.noteFa.ifBlank { "—" }),
                 )
             },

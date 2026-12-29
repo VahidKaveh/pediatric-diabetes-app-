@@ -249,6 +249,9 @@ class DataStorePrefs(private val prefs: AppPrefs) : PrefsStore {
     override suspend fun blob(key: String): String? = prefs.blob(key)
     override suspend fun putBlob(key: String, value: String?) =
         prefs.putBlob(key, value)
+    override fun blobSync(key: String): String? = prefs.blobSync(key)
+    override fun putBlobSync(key: String, value: String?): Boolean =
+        prefs.putBlobSync(key, value)
     override suspend fun setMigrationDone() = prefs.setMigrationDone()
 }
 

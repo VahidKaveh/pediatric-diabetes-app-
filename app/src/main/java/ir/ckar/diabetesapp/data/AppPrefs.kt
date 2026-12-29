@@ -98,12 +98,26 @@ class AppPrefs(private val context: Context) {
         }
     }
 
+    /* Synchronous mirror for small state that must not be lost if
+     * the process dies right after a tap (daily-tip rotation). */
+    fun blobSync(key: String): String? =
+        context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+            .getString(key, null)
+
+    fun putBlobSync(key: String, value: String?): Boolean {
+        val editor = context
+            .getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE).edit()
+        if (value == null) editor.remove(key) else editor.putString(key, value)
+        return editor.commit()
+    }
+
     companion object {
         const val KEY_HYPO_SESSION = "hypo-session-json"
         const val KEY_ALARM_SNOOZE = "alarm-snooze-json"
         const val KEY_FONT_SCALES = "font-scales-json"
         const val KEY_MEAL_DRAFT = "meal-draft-json"
         const val KEY_SETTINGS_DRAFT = "settings-draft-json"
+        private const val SYNC_PREFS = "app-prefs-sync"
 
         private val ENDPOINT = stringPreferencesKey("sync-endpoint")
         private val ALT_ENDPOINT = stringPreferencesKey("sync-alternate-endpoint")

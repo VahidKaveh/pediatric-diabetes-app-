@@ -181,8 +181,14 @@ class MainActivity : ComponentActivity() {
         return runCatching { MealKind.valueOf(name) }.getOrNull()
     }
 
+    override fun onPause() {
+        viewModel.controller.onAppPaused()
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        viewModel.controller.onAppResumed()
         refreshPermissions()
         updateCurrentNetworkState()
         viewModel.controller.refreshFromServerQuietly()

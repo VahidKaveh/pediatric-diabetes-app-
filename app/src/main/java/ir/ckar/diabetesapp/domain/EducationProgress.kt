@@ -21,6 +21,8 @@ data class PersonalEducationProgress(
     val tipUpdatedAtMs: Long = 0L,
     val tipReadDayKey: String = "",
     val tipReadIndices: Set<Int> = emptySet(),
+    val tipCycleSeenIndices: Set<Int> = emptySet(),
+    val tipLastShownIndex: Int? = null,
     val updatedAtMs: Long = 0L,
 )
 
@@ -90,8 +92,40 @@ fun advanceProfileDailyTip(
             setOf(readTipIndex)
         else -> current.tipReadIndices + readTipIndex
     },
+    tipCycleSeenIndices = if (readTipIndex == null) {
+        current.tipCycleSeenIndices
+    } else {
+        val seen = current.tipCycleSeenIndices + readTipIndex
+        if (seen.size >= DAILY_TIPS_FA.size) setOf(readTipIndex) else seen
+    },
+    tipLastShownIndex = readTipIndex ?: current.tipLastShownIndex,
     updatedAtMs = maxOf(current.updatedAtMs, nowMs),
 )
+
+/**
+ * Record that [tipIndex] is the tip currently shown to this person.
+ * Persisted synchronously by the controller so closing and
+ * reopening the app rotates to the next tip instead of repeating
+ * this one. When the whole cycle has been shown, a fresh cycle
+ * starts with the current tip as its first seen entry.
+ */
+fun markProfileTipShown(
+    current: PersonalEducationProgress,
+    tipIndex: Int,
+    nowMs: Long,
+): PersonalEducationProgress {
+    if (current.tipLastShownIndex == tipIndex &&
+        tipIndex in current.tipCycleSeenIndices
+    ) return current
+    val seen = current.tipCycleSeenIndices + tipIndex
+    return current.copy(
+        tipCycleSeenIndices =
+            if (seen.size >= DAILY_TIPS_FA.size) setOf(tipIndex) else seen,
+        tipLastShownIndex = tipIndex,
+        tipUpdatedAtMs = maxOf(current.tipUpdatedAtMs, nowMs),
+        updatedAtMs = maxOf(current.updatedAtMs, nowMs),
+    )
+}
 
 /**
  * Order-independent merge of two snapshots for the SAME profileKey.
@@ -139,6 +173,18 @@ fun mergeSingleEducationProgress(
             local.tipReadDayKey > remote.tipReadDayKey ->
                 local.tipReadIndices
             else -> remote.tipReadIndices
+        },
+        // Newer profile wins the cycle set: a blind union would
+        // resurrect tips from a cycle that already restarted.
+        tipCycleSeenIndices = if (useRemoteTip) {
+            remote.tipCycleSeenIndices
+        } else {
+            local.tipCycleSeenIndices
+        },
+        tipLastShownIndex = if (useRemoteTip) {
+            remote.tipLastShownIndex ?: local.tipLastShownIndex
+        } else {
+            local.tipLastShownIndex ?: remote.tipLastShownIndex
         },
         tipIndex = if (useRemoteTip) remote.tipIndex else local.tipIndex,
         tipNextAtMs = if (useRemoteTip) remote.tipNextAtMs else local.tipNextAtMs,
@@ -202,6 +248,8 @@ fun personalEducationToMap(p: PersonalEducationProgress): Map<String, Any?> = ma
     "tipUpdatedAtMs" to p.tipUpdatedAtMs,
     "tipReadDayKey" to p.tipReadDayKey,
     "tipReadIndices" to p.tipReadIndices.sorted(),
+    "tipCycleSeenIndices" to p.tipCycleSeenIndices.sorted(),
+    "tipLastShownIndex" to p.tipLastShownIndex,
     "updatedAtMs" to p.updatedAtMs,
 )
 
@@ -242,6 +290,9 @@ fun personalEducationFromMap(
         tipReadDayKey = (m["tipReadDayKey"] as? String)?.trim().orEmpty(),
         tipReadIndices = (m["tipReadIndices"] as? List<*>)
             ?.mapNotNull { (it as? Number)?.toInt() }?.toSet().orEmpty(),
+        tipCycleSeenIndices = (m["tipCycleSeenIndices"] as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt() }?.toSet().orEmpty(),
+        tipLastShownIndex = (m["tipLastShownIndex"] as? Number)?.toInt(),
         updatedAtMs = (m["updatedAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
     )
 }

@@ -2,8 +2,9 @@ package ir.ckar.diabetesapp.domain
 
 /** Short, simple education tips for Home, ordered by importance
  * (hypo and ketone first). Context-aware selection picks tips
- * matching today's situation first; after «خواندم» the card hides
- * for 10 minutes (or until next app entry) before showing the next tip. */
+ * matching today's situation first, then rotates through the
+ * important tips. After «خواندم» the next tip shows at once; a
+ * read tip returns only after the whole cycle has been shown. */
 val DAILY_TIPS_FA = listOf(
     "آب‌میوه کوچک را همیشه برای افت قند دم دست بگذار.",
     "اگر نشانه افت قند دیدی، اول قند را بگیر؛ حدس نزن.",
@@ -118,6 +119,70 @@ fun contextualTipIndexExcluding(
 fun contextualTipFa(baseIndex: Int, context: DailyTipContext): String =
     DAILY_TIPS_FA[contextualTipIndex(baseIndex, context)]
 
+private fun activeTipTags(context: DailyTipContext): List<String> = buildList {
+    if (context.hadHypoRecently || context.glucoseFalling) add("hypo")
+    if (context.sickToday) add("illness")
+    if (context.hadHighGlucose || context.hadCorrection) add("ketone")
+    if (context.hadHighGlucose || context.glucoseRising) add("high")
+    if (context.hadFattyMeal) add("fatty")
+    if (context.hadActivity) add("activity")
+    if (context.hadFoodToday) add("food")
+    if (context.nearBedtime) add("night")
+}
+
+private val TIP_TAG_PRIORITY = mapOf(
+    "hypo" to 0, "illness" to 1, "ketone" to 2, "high" to 3,
+    "fatty" to 4, "activity" to 5, "food" to 6, "night" to 7,
+)
+
+/**
+ * Full rotation order for the current situation: tips matching the
+ * child's state first (most urgent tag, then importance order),
+ * then every remaining tip in importance order. With no special
+ * state this is simply the important tips rotating in order.
+ */
+fun orderedContextualTipIndices(context: DailyTipContext): List<Int> {
+    val active = activeTipTags(context).toSet()
+    if (active.isEmpty()) return DAILY_TIPS_FA.indices.toList()
+    val matching = DAILY_TIP_TAGS.indices
+        .filter { idx -> DAILY_TIP_TAGS[idx].any { it in active } }
+        .sortedWith(compareBy(
+            { idx: Int -> DAILY_TIP_TAGS[idx].filter { it in active }
+                .minOf { TIP_TAG_PRIORITY[it] ?: 99 } },
+            { idx: Int -> idx },
+        ))
+    return (matching + DAILY_TIPS_FA.indices).distinct()
+}
+
+/**
+ * Next tip in the rotation. Tips read today are skipped; tips
+ * already shown in this cycle are skipped while any unseen tip
+ * remains. When every tip has been read today (or shown in the
+ * cycle) a fresh cycle starts, still never repeating the tip that
+ * was just shown/read.
+ */
+fun nextRotatingTipIndex(
+    context: DailyTipContext,
+    readToday: Set<Int>,
+    cycleSeen: Set<Int>,
+    lastShown: Int?,
+): Int {
+    val ordered = orderedContextualTipIndices(context)
+    val notRead = ordered.filter { it !in readToday }
+    val pool = notRead.ifEmpty {
+        ordered.filter { it != lastShown }.ifEmpty { ordered }
+    }
+    val unseen = pool.filter { it !in cycleSeen }
+    val candidates = unseen.ifEmpty {
+        pool.filter { it != lastShown }
+    }
+    // Never empty: if the only unread tip is the one just shown,
+    // start a fresh cycle with the most relevant other tip.
+    return candidates.firstOrNull()
+        ?: ordered.firstOrNull { it != lastShown }
+        ?: ordered.first()
+}
+
 /** Stable tip for a Tehran day key (yyyy-MM-dd); next day = next tip
  * in importance order, wrapping after the last. */
 fun dailyTipFa(dayKey: String, dismissedDayKey: String?): String? {
@@ -133,8 +198,9 @@ fun dailyTipFa(dayKey: String, dismissedDayKey: String?): String? {
 fun tipAtIndex(index: Int): String =
     DAILY_TIPS_FA[Math.floorMod(index, DAILY_TIPS_FA.size)]
 
-/** After «خواندم»: card hides, next tip appears after 10 minutes
- * in the same session, or immediately on the next app entry. */
+/** Legacy visibility helper kept for older tests/callers. The Home
+ * card itself no longer hides after «خواندم»: the next rotating
+ * tip is shown immediately. */
 const val TIP_NEXT_DELAY_MS = 10 * 60_000L
 
 fun tipVisible(nextTipAtMs: Long, nowMs: Long, newSession: Boolean): Boolean =

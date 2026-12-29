@@ -79,6 +79,11 @@ class IntegrationTest {
         override suspend fun setMigrationDone() {
             config = config.copy(migrationDone = true)
         }
+        override fun blobSync(key: String): String? = blobs[key]
+        override fun putBlobSync(key: String, value: String?): Boolean {
+            if (value == null) blobs.remove(key) else blobs[key] = value
+            return true
+        }
     }
 
     class FakeSecrets : SecretStore {

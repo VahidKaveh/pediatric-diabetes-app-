@@ -303,6 +303,7 @@ class Phase8MultiDeviceSyncTest {
         fatherPhone.markLessonRead("hypo")
         fatherPhone.markLessonRead("ketone-sick")
         val motherTipBefore = motherPhone.state.value.home.dailyTipFa
+        val fatherTipBefore = fatherPhone.state.value.home.dailyTipFa
         fatherPhone.dismissDailyTip()
         delay(80)
         assertTrue(fatherPhone.syncNowInternal(pull = true))
@@ -316,8 +317,11 @@ class Phase8MultiDeviceSyncTest {
         // Mother's Daily Tip was NOT dismissed or shifted by Father
         assertNotNull(motherTipBefore)
         assertEquals(motherTipBefore, motherPhone.state.value.home.dailyTipFa)
-        // Father's Daily Tip IS hidden right after tapping «خواندم»
-        assertNull(fatherPhone.state.value.home.dailyTipFa)
+        // test37: «خواندم» shows the NEXT rotating tip at once,
+        // never the same tip and never a hidden card.
+        assertNotNull(fatherPhone.state.value.home.dailyTipFa)
+        assertTrue(
+            fatherTipBefore != fatherPhone.state.value.home.dailyTipFa)
 
         // Even if the same phone switches role from Mother -> Father, profiles stay isolated
         motherPhone.markLessonRead("wash-hands")

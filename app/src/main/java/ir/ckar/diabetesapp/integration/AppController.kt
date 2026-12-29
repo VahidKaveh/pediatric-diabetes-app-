@@ -29,6 +29,8 @@ import ir.ckar.diabetesapp.domain.emptyEducationProgress
 import ir.ckar.diabetesapp.domain.familyMessageFromMap
 import ir.ckar.diabetesapp.domain.familyMessageToMap
 import ir.ckar.diabetesapp.domain.markProfileLessonRead
+import ir.ckar.diabetesapp.domain.markProfileTipShown
+import ir.ckar.diabetesapp.domain.nextRotatingTipIndex
 import ir.ckar.diabetesapp.domain.mergeEducationProgressMaps
 import ir.ckar.diabetesapp.domain.mergeFamilyMessages
 import ir.ckar.diabetesapp.domain.migrateLegacySharedEducation
@@ -233,8 +235,13 @@ class AppController(
     private var tipNextAtMs: Long = 0L
     private var tipSessionFresh: Boolean = true
     private var tipShownIndex: Int? = null
+    private var tipShownContextKey: String? = null
+    private var tipProfileKey: String? = null
     private var tipReadDayKey: String = ""
     private var tipReadIndices: Set<Int> = emptySet()
+    private var tipCycleSeenIndices: Set<Int> = emptySet()
+    private var tipLastShownIndex: Int? = null
+    private var tipPausedAtMs: Long = 0L
     private var seenTransientNoticeKey: String? = null
     private var educationReadIds: Set<String> = emptySet()
     private var educationProfiles: Map<String, PersonalEducationProgress> = emptyMap()
@@ -924,18 +931,29 @@ class AppController(
                 } else null
             },
             hypoInProgress = hypoStartedAtMs != null,
-            dailyTipFa = if (ir.ckar.diabetesapp.domain.tipVisible(
-                    tipNextAtMs, nowMs, tipSessionFresh,
-                )
-            ) {
-                val readToday = if (tipReadDayKey == todayKey)
-                    tipReadIndices else emptySet()
-                val idx = ir.ckar.diabetesapp.domain
-                    .contextualTipIndexExcluding(
-                        tipIndex, tipContext, readToday)
-                tipShownIndex = idx
-                idx?.let { ir.ckar.diabetesapp.domain.tipAtIndex(it) }
-            } else null,
+            // test37: rotating contextual tip. The shown tip is
+            // stable within a session (recomputed only when the
+            // child's situation changes); «خواندم» and reopening
+            // the app both move to the next tip in the cycle.
+            dailyTipFa = if (!loaded) null else run {
+                val contextKey = tipContext.toString() + "|" + todayKey
+                if (tipShownIndex == null ||
+                    contextKey != tipShownContextKey
+                ) {
+                    val readToday = if (tipReadDayKey == todayKey)
+                        tipReadIndices else emptySet()
+                    val idx = nextRotatingTipIndex(
+                        tipContext, readToday,
+                        tipCycleSeenIndices, tipLastShownIndex,
+                    )
+                    tipShownIndex = idx
+                    tipShownContextKey = contextKey
+                    recordTipShown(idx, nowMs)
+                }
+                tipShownIndex?.let {
+                    ir.ckar.diabetesapp.domain.tipAtIndex(it)
+                }
+            },
             titrationFa = ir.ckar.diabetesapp.domain.simplifyMotherTitrationFa(
                 proposals.firstOrNull(), coeffWatch,
             )?.second,
@@ -1362,22 +1380,63 @@ class AppController(
         refreshAll()
     }
     fun dismissDailyTip() {
-        // «خواندم»: card goes away now; the next tip in importance
-        // order shows after 10 minutes or on the next app entry —
-        // strictly scoped to THIS person's profile (role + deviceId).
+        // «خواندم»: the NEXT rotating tip shows immediately (no
+        // 10-minute hide). The read tip returns only after the
+        // whole cycle. Strictly THIS person's profile.
         val nowMs = now()
-        val nextAtMs = nowMs + ir.ckar.diabetesapp.domain.TIP_NEXT_DELAY_MS
-        val updated = advanceProfileDailyTip(currentEducationProgress(), nextAtMs, nowMs, readTipIndex = tipShownIndex, dayKey = tehranDayKey(nowMs))
+        val updated = advanceProfileDailyTip(
+            currentEducationProgress(), nowMs, nowMs,
+            readTipIndex = tipShownIndex,
+            dayKey = tehranDayKey(nowMs),
+        )
         educationProfiles = educationProfiles + (updated.profileKey to updated)
         tipIndex = updated.tipIndex
         tipNextAtMs = updated.tipNextAtMs
         tipReadDayKey = updated.tipReadDayKey
         tipReadIndices = updated.tipReadIndices
+        tipCycleSeenIndices = updated.tipCycleSeenIndices
+        tipLastShownIndex = updated.tipLastShownIndex
+        tipShownIndex = null
+        tipShownContextKey = null
         tipSessionFresh = false
-        // test34: tip read-state is per-person local only; queueing
-        // markEducation("daily-tip") polluted shared educationRead.
-        scope.launch { persistEducationProfiles() }
+        // Durable synchronously: closing the app right after the
+        // tap must not resurrect the tip just read.
+        persistEducationProfilesSync()
         refreshAll()
+    }
+
+    fun onAppPaused() { tipPausedAtMs = now() }
+
+    /** Returning to the app after leaving it rotates the tip. */
+    fun onAppResumed() {
+        if (!loaded || tipPausedAtMs == 0L) return
+        val awayMs = now() - tipPausedAtMs
+        tipPausedAtMs = 0L
+        if (awayMs >= 30_000L && tipShownIndex != null) {
+            tipShownIndex = null
+            tipShownContextKey = null
+            refreshAll()
+        }
+    }
+
+    /** Persist that [idx] is now shown, synchronously, so the
+     * next app entry rotates past it. */
+    private fun recordTipShown(idx: Int, nowMs: Long) {
+        val updated = markProfileTipShown(
+            currentEducationProgress(), idx, nowMs)
+        if (updated == currentEducationProgress()) return
+        educationProfiles = educationProfiles + (updated.profileKey to updated)
+        tipCycleSeenIndices = updated.tipCycleSeenIndices
+        tipLastShownIndex = updated.tipLastShownIndex
+        persistEducationProfilesSync()
+    }
+
+    private fun persistEducationProfilesSync() {
+        prefs.putBlobSync(
+            EDUCATION_PROFILES_KEY,
+            Json.stringify(educationProgressMapToWire(educationProfiles)),
+        )
+        scope.launch { persistEducationProfiles() }
     }
     /** «ده دقیقه دیگر می‌زنم»: keep the draft, remind in 10 min
      *  with alarm+notification until it is recorded. */
@@ -1598,21 +1657,27 @@ class AppController(
         )
         if (stats.readings.isEmpty()) return emptyList()
         return listOfNotNull(
-            "تعداد تست قند: ${faNum(stats.readings.size)}",
-            stats.avg?.let { "میانگین قند: ${faNum(it)}" },
-            stats.inRangePct?.let { "در بازه ۷۰ تا ۱۸۰: ${faNum(it)}٪" },
-            stats.belowPct?.let { "زیر ۷۰: ${faNum(it)}٪" },
-            stats.abovePct?.let { "بالای ۱۸۰: ${faNum(it)}٪" },
-            "افت قند: ${faNum(stats.hypoEvents)} بار",
-            "وعده و میان‌وعده: ${faNum(stats.mealsCount + stats.snacksCount)}",
-            "انسولین سریع: ${faNum(stats.rapidUnits)} واحد؛ پایه: ${faNum(stats.basalUnits)} واحد",
+            listOfNotNull(
+                "تست قند: ${faNum(stats.readings.size)}",
+                stats.avg?.let { "میانگین: ${faNum(it)}" },
+                stats.inRangePct?.let { "۷۰ تا ۱۸۰: ${faNum(it)}٪" },
+                stats.belowPct?.let { "زیر ۷۰: ${faNum(it)}٪" },
+                stats.abovePct?.let { "بالای ۱۸۰: ${faNum(it)}٪" },
+                "افت قند: ${faNum(stats.hypoEvents)} بار",
+            ).joinToString("؛ "),
+            listOf(
+                "وعده و میان‌وعده: ${faNum(stats.mealsCount + stats.snacksCount)}",
+                "انسولین سریع: ${faNum(stats.rapidUnits)} واحد",
+                "پایه: ${faNum(stats.basalUnits)} واحد",
+            ).joinToString("؛ "),
             stats.hba1cEstimate?.let {
-                "برآورد HbA1c از میانگین قند: ${faNum(it, 1)}٪ (فقط برآورد، جای آزمایش را نمی‌گیرد)"
+                "برآورد HbA1c از میانگین: ${faNum(it, 1)}٪ (فقط برآورد)"
             },
-        ) + stats.bands.map {
-            "${it.label}: ${faNum(it.count)} تست" +
-                (it.pct?.let { p -> " (${faNum(p)}٪)" } ?: "")
-        }
+            stats.bands.joinToString("؛ ") {
+                "${it.label}: ${faNum(it.count)}" +
+                    (it.pct?.let { p -> " (${faNum(p)}٪)" } ?: "")
+            }.ifBlank { null },
+        )
     }
 
     private fun reportUiState(): ReportUiState {
@@ -5858,10 +5923,21 @@ class AppController(
         tipNextAtMs = active.tipNextAtMs
         tipReadDayKey = active.tipReadDayKey
         tipReadIndices = active.tipReadIndices
+        tipCycleSeenIndices = active.tipCycleSeenIndices
+        tipLastShownIndex = active.tipLastShownIndex
+        if (tipProfileKey != active.profileKey) {
+            // New person/device profile: pick its own next tip.
+            tipProfileKey = active.profileKey
+            tipShownIndex = null
+            tipShownContextKey = null
+        }
     }
 
     private suspend fun loadEducationProgress() {
-        val storedMap = prefs.blob(EDUCATION_PROFILES_KEY)
+        // Synchronous mirror first: it holds the latest tip
+        // rotation even if the process died before DataStore wrote.
+        val storedMap = (prefs.blobSync(EDUCATION_PROFILES_KEY)
+            ?: prefs.blob(EDUCATION_PROFILES_KEY))
             ?.let { runCatching { Json.parseOrNull(it) }.getOrNull() }
             ?.asObject()
         educationProfiles = educationProgressMapFromWire(storedMap)
@@ -5888,24 +5964,17 @@ class AppController(
             else "چند درس در نسخه قبل ثبت شده بود، ولی معلوم نبود کی خوانده. برای همین برای کسی خودکار تیک نخورد."
         }
         applyActiveEducationProfile()
-        // Fresh tip on every app entry: rotate once per process.
-        // Read-today tips stay excluded in selection, so a tip read
-        // today never comes back the same day.
-        if (tipSessionFresh) {
-            val rotated = advanceProfileDailyTip(
-                currentEducationProgress(), tipNextAtMs, now())
-            educationProfiles = educationProfiles +
-                (rotated.profileKey to rotated)
-            tipIndex = rotated.tipIndex
-            persistEducationProfiles()
-        }
+        // test37: no blind counter rotation on entry. The tip
+        // shown last time was recorded synchronously when shown,
+        // so selection on this fresh entry moves to the next tip
+        // in the contextual cycle.
     }
 
     private suspend fun persistEducationProfiles() {
-        prefs.putBlob(
-            EDUCATION_PROFILES_KEY,
-            Json.stringify(educationProgressMapToWire(educationProfiles)),
-        )
+        val encoded = Json.stringify(
+            educationProgressMapToWire(educationProfiles))
+        prefs.putBlobSync(EDUCATION_PROFILES_KEY, encoded)
+        prefs.putBlob(EDUCATION_PROFILES_KEY, encoded)
     }
 
     fun openLesson(lessonId: String) {

@@ -75,6 +75,11 @@ interface PrefsStore {
     suspend fun blob(key: String): String?
     suspend fun putBlob(key: String, value: String?)
     suspend fun setMigrationDone()
+    /** Synchronous durable blob (commit, not apply). Used for the
+     * daily-tip rotation so «خواندم» / shown state survives the
+     * app being closed immediately after. */
+    fun blobSync(key: String): String? = null
+    fun putBlobSync(key: String, value: String?): Boolean = false
 }
 
 sealed interface SecretRead {

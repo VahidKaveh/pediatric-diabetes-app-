@@ -31,8 +31,8 @@ android {
         applicationId = "ir.ckar.diabetesapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 66
-        versionName = "2.0.0-native-test36"
+        versionCode = 67
+        versionName = "2.0.0-native-test37"
     }
 
     signingConfigs {
