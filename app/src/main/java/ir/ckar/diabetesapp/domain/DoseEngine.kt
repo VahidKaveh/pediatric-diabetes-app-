@@ -59,6 +59,11 @@ data class DoseContext(
        rounded ONCE together and snack IOB subtraction must not eat
        the doctor correction. */
     val mergedCorrection: Boolean = false,
+    /* test38: overlap reduction already decided on the correction
+       card (one pen step). Merging that correction into food must
+       not resurrect the full formula correction. */
+    val mergedCorrectionDeductionUnits: Double = 0.0,
+    val mergedCorrectionActiveInsulin: Double? = null,
     /* test29: entryMs may be a manual past stamp; safety gates use
        wall-clock now. A rapid/pending after the manual stamp and up
        to wall now must never be invisible to the gate. */
@@ -169,6 +174,19 @@ fun calculateDose(
     val roundedRaw = roundDoctor(raw, step, glucose, s.threshold)
     val roundedUp = roundedRaw > raw + 1e-9
     val normalFinalUnits = max(0.0, roundedRaw) + fatExtraStep
+    /* test38 merged-correction overlap guard: subtract the step
+       already removed on the correction card, one-step floor. */
+    val mergedDeduction = if (ctx.mergedCorrection &&
+        ctx.mergedCorrectionDeductionUnits.isFinite() &&
+        ctx.mergedCorrectionDeductionUnits > 0 &&
+        normalFinalUnits >= step
+    ) {
+        minOf(
+            ctx.mergedCorrectionDeductionUnits,
+            normalFinalUnits - step,
+        ).coerceAtLeast(0.0)
+    } else 0.0
+    val mergedSuggestedUnits = normalFinalUnits - mergedDeduction
 
     val warningsFa = mutableListOf<String>()
     val ketoneAlert = glucose >= s.ketoneThreshold
@@ -325,7 +343,40 @@ fun calculateDose(
             it >= 0 && it < s.snackRule.insulinDurationHours * 60
         } || (minutesSinceRapid != null && minutesSinceRapid >= 0 &&
             minutesSinceRapid < s.snackRule.insulinDurationHours * 60)
-        if (anyActiveRapid) {
+        /* test38: a prior rapid less than 120 min before this main
+           meal overlaps it, so its still-active part (quadratic
+           model over insulinDurationHours) comes off the raw dose
+           before nearest/family-half rounding. At/after 120 min
+           the doctor formula is unchanged. A merged correction is
+           exempt: it was already decided (and overlap-reduced)
+           as a correction, and subtracting again would eat it. */
+        val overlapRapids = if (ctx.mergedCorrection) emptyList() else {
+            (ctx.recentRapids + listOfNotNull(ctx.lastRapid))
+                .filter { it.units > 0 && it.units.isFinite() }
+                .distinctBy { it.atMs to it.units }
+                .filter {
+                    val elapsed = (ctx.entryMs - it.atMs) / 60000.0
+                    elapsed >= 0 && elapsed < OVERLAP_WINDOW_MINUTES
+                }
+        }
+        val activeDeduction = overlapRapids.sumOf {
+            quadraticActiveInsulin(
+                it.units, (ctx.entryMs - it.atMs) / 60000.0,
+                s.snackRule.insulinDurationHours,
+            )
+        }
+        val hasOverlapDeduction = activeDeduction > 0
+        val suggestedUnits = if (hasOverlapDeduction) {
+            max(
+                0.0,
+                roundDoctor(
+                    raw - activeDeduction, step, glucose, s.threshold,
+                ),
+            ) + fatExtraStep
+        } else mergedSuggestedUnits
+        if (anyActiveRapid && !hasOverlapDeduction &&
+            mergedDeduction == 0.0
+        ) {
             warningsFa += "هنوز از انسولین سریع قبلی اثر مانده است؛ دوز " +
                 "وعده طبق دستور پزشک است و اپ خودش کم نمی‌کند. اگر این " +
                 "وعده زودتر از معمول است، از تیم درمان بپرس."
@@ -334,20 +385,33 @@ fun calculateDose(
         val pastMinutes = (listOfNotNull(minutesSinceRapid) + recentMinutes)
             .filter { it >= 0 }
         val nearestRapidMinutes = pastMinutes.minOrNull()
-        val duplicateWarning = normalFinalUnits > 0 &&
+        val duplicateWarning = suggestedUnits > 0 &&
             nearestRapidMinutes != null &&
             nearestRapidMinutes < s.duplicateHours * 60
         return DoseResult(
-            outcome = if (normalFinalUnits == 0.0) {
+            outcome = if (suggestedUnits == 0.0) {
                 DoseOutcome.NO_SEPARATE
             } else DoseOutcome.NORMAL,
-            suggestedUnits = normalFinalUnits,
+            suggestedUnits = suggestedUnits,
             formulaUnits = normalFinalUnits, learningSuggestion = null,
             normalFinalUnits = normalFinalUnits,
             foodInsulin = foodInsulin, correction = correction,
             fatProteinExtraUnits = fatExtraStep, raw = raw,
             roundedUp = roundedUp, exactThreshold = exactThreshold,
-            reasonFa = if (normalFinalUnits == 0.0) {
+            reasonFa = if (hasOverlapDeduction) {
+                "حساب خام غذا و اصلاحی ${faNum(raw, 2)} واحد شد؛ چون " +
+                    "تزریق سریع قبلی کمتر از دو ساعت پیش بوده و هنوز " +
+                    "حدود ${faNum(activeDeduction, 1)} واحد از اثرش " +
+                    "مانده، همان اثر از حساب کم شد و دوز نهایی " +
+                    "${faNum(suggestedUnits)} واحد است." +
+                    (if (suggestedUnits > 0) {
+                        " فقط همین ${faNum(suggestedUnits)} واحد را بعد غذا بزن."
+                    } else {
+                        " الان انسولین جدا نزن."
+                    }) +
+                    " این کم‌کردن برای روی‌هم نیفتادن انسولین‌هاست، " +
+                    "نه دستور جداگانه پزشک."
+            } else if (normalFinalUnits == 0.0) {
                 if (raw > 0) {
                     "حساب خام کمتر از یک واحد شد و با قلم واحدی صفر " +
                         "می‌شود؛ حدود ${faNum(foodUnits * 15)} گرم " +
@@ -355,12 +419,24 @@ fun calculateDose(
                 } else {
                     "حساب طبق دستور پزشک صفر شد. انسولین لازم نیست."
                 }
+            } else if (ctx.mergedCorrection && mergedDeduction > 0) {
+                "غذا و اصلاحی با هم حساب شد؛ فرمول " +
+                    "${faNum(normalFinalUnits)} واحد بود و به‌خاطر " +
+                    "روی‌هم‌افتادن انسولین‌ها ${faNum(mergedDeduction)} " +
+                    "واحد کم شد و دوز نهایی ${faNum(suggestedUnits)} " +
+                    "واحد است. اصلاحی جدا نزن؛ فقط همین یک تزریق. " +
+                    "این کم‌کردن دستور پزشک نیست."
             } else if (ctx.mergedCorrection) {
                 "غذا و اصلاحی با هم حساب شد. اصلاحی جدا نزن. فقط همین یک تزریق."
             } else {
                 "طبق دستور پزشک و مقدار غذا حساب شد. بعد غذا بزن."
             },
-            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            activeInsulin = when {
+                overlapRapids.isNotEmpty() -> activeDeduction
+                mergedDeduction > 0 -> ctx.mergedCorrectionActiveInsulin
+                else -> null
+            },
+            minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = duplicateWarning,
             ketoneAlert = ketoneAlert, warningsFa = warningsFa,
             iobTrust = 1.0,
@@ -470,22 +546,35 @@ fun calculateDose(
         }
         /* The previous meal's rapid ~2 h ago is expected here; only a
            truly recent rapid (< snack minimum) warns. */
-        val duplicateWarning = normalFinalUnits > 0 &&
+        val duplicateWarning = mergedSuggestedUnits > 0 &&
             minutesSinceRapid != null && minutesSinceRapid >= 0 &&
             minutesSinceRapid < s.snackRule.minMinutesSinceRapid
         return DoseResult(
-            outcome = if (normalFinalUnits == 0.0) {
+            outcome = if (mergedSuggestedUnits == 0.0) {
                 DoseOutcome.NO_SEPARATE
             } else DoseOutcome.NORMAL,
-            suggestedUnits = normalFinalUnits,
+            suggestedUnits = mergedSuggestedUnits,
             formulaUnits = normalFinalUnits, learningSuggestion = null,
             normalFinalUnits = normalFinalUnits,
             foodInsulin = foodInsulin, correction = correction,
             fatProteinExtraUnits = fatExtraStep, raw = raw,
             roundedUp = roundedUp, exactThreshold = exactThreshold,
-            reasonFa = "غذا و اصلاحی با هم حساب شد؛ اصلاحی جدا نزن، " +
-                "فقط همین یک تزریق.",
-            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            reasonFa = if (mergedDeduction > 0) {
+                "غذا و اصلاحی با هم حساب شد؛ فرمول " +
+                    "${faNum(normalFinalUnits)} واحد بود و به‌خاطر " +
+                    "روی‌هم‌افتادن انسولین‌ها ${faNum(mergedDeduction)} " +
+                    "واحد کم شد و دوز نهایی " +
+                    "${faNum(mergedSuggestedUnits)} واحد است. اصلاحی " +
+                    "جدا نزن؛ فقط همین یک تزریق. این کم‌کردن دستور " +
+                    "پزشک نیست."
+            } else {
+                "غذا و اصلاحی با هم حساب شد؛ اصلاحی جدا نزن، " +
+                    "فقط همین یک تزریق."
+            },
+            activeInsulin = if (mergedDeduction > 0) {
+                ctx.mergedCorrectionActiveInsulin
+            } else null,
+            minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = duplicateWarning,
             ketoneAlert = ketoneAlert, warningsFa = warningsFa,
             iobTrust = 1.0,

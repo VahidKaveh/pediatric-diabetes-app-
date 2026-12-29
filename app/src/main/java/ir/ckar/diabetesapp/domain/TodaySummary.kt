@@ -7,7 +7,10 @@ data class TodaySummary(
     val injectionWarningFa: String?,
 )
 
-fun todaySummary(entries: List<LogEntry>, nowMs: Long): TodaySummary {
+fun todaySummary(
+    entries: List<LogEntry>, nowMs: Long,
+    insulinDurationHours: Double = 4.0,
+): TodaySummary {
     val today = tehranDayKey(nowMs)
     val rows = entries.filter {
         it.trusted && it.deletedAtMs == null &&
@@ -70,9 +73,16 @@ fun todaySummary(entries: List<LogEntry>, nowMs: Long): TodaySummary {
             it.occurredAtMs <= nowMs + 5 * 60000 &&
             it.occurredAtMs >= nowMs - 24 * 3600000
     }.sortedBy { it.occurredAtMs }
-    /* test28: only the LATEST pair, and only while that insulin
-       is still active. An afternoon pair must not warn all night
-       after later entries (witnessed 22:13). */
+    /* test28/test38 warning lifecycle — the spacing card lives
+       ONLY while the overlap still matters for the next dose:
+       latest pair closer than 120 min, second injection at most
+       120 min ago, and the FIRST dose still meaningfully active
+       (>= 0.5u quadratic). It ends when that effect fades, when
+       2 h pass after the second injection (the next decision
+       point, whose own logic accounts for overlap), or when a
+       correction decision / two-hour check after the pair
+       supersedes it. Witnessed stale at 15:34 for an 11:47 +
+       13:16 pair whose first dose had ~0.02u left. */
     var warning: String? = null
     if (rolling.size >= 2) {
         val prev = rolling[rolling.size - 2]
@@ -80,18 +90,83 @@ fun todaySummary(entries: List<LogEntry>, nowMs: Long): TodaySummary {
         val gap = (cur.occurredAtMs - prev.occurredAtMs) / 60000
         val orderedCorrection = cur.isPostMealCorrection &&
             !prev.isPostMealCorrection && gap in 90..150
-        if (gap in 0 until 120 && !orderedCorrection &&
-            nowMs - cur.occurredAtMs in 0..180 * 60000L
+        val prevActive = quadraticActiveInsulin(
+            prev.actualUnits ?: prev.finalUnits ?: 0.0,
+            (nowMs - prev.occurredAtMs) / 60000.0,
+            insulinDurationHours,
+        )
+        /* Review round 2: judge the pair's summed active insulin,
+           not only the first dose — a small first dose must not end
+           the card while the second is still strongly active. */
+        val pairActive = prevActive + quadraticActiveInsulin(
+            cur.actualUnits ?: cur.finalUnits ?: 0.0,
+            (nowMs - cur.occurredAtMs) / 60000.0,
+            insulinDurationHours,
+        )
+        val superseded = entries.any { e ->
+            e.trusted && e.deletedAtMs == null && e.key != cur.key &&
+                e.occurredAtMs > cur.occurredAtMs &&
+                e.occurredAtMs <= nowMs + 5 * 60000L &&
+                ((e.kind == EntryKind.MEAL &&
+                    (e.isPostMealCorrection ||
+                        e.dosePurpose ==
+                        LogEntry.STANDALONE_CORRECTION_PURPOSE) &&
+                    e.status in listOf(
+                        "pending", "injected", "not_injected",
+                    )) ||
+                    (e.kind == EntryKind.GLUCOSE &&
+                        e.label == "دو ساعت بعد غذا"))
+        }
+        if (gap in 0..120 && !orderedCorrection &&
+            nowMs - cur.occurredAtMs in 0..120 * 60000L &&
+            pairActive >= 0.5 && !superseded
         ) {
             warning = "دو نوورپید با فاصله ${faNum(gap.toDouble())} دقیقه زده شده " +
                 "(ساعت ${tehranTimeFa(prev.occurredAtMs)} و " +
-                "${tehranTimeFa(cur.occurredAtMs)}). انسولین قبلی هنوز اثر دارد؛ " +
-                "برای تزریق بعدی اول با برنامه حساب کن."
+                "${tehranTimeFa(cur.occurredAtMs)}). انسولین قبلی هنوز اثر دارد " +
+                "(حدود ${faNum(prevActive, 1)} واحد)؛ " +
+                "برای تزریق بعدی اول با برنامه حساب کن. " +
+                "این کارت وقتی اثرش کم شود خودش پاک می‌شود."
         }
     }
+    /* A pending correction already has its own «هنوز تزریق نشده»
+       card; repeating it here as the spacing card is the duplicate
+       witnessed on the dose page. Plain pending meals keep it. */
     if (warning == null && rows.any {
-            it.kind == EntryKind.MEAL && it.status == "pending"
+            it.kind == EntryKind.MEAL && it.status == "pending" &&
+                !it.isPostMealCorrection &&
+                it.dosePurpose != LogEntry.STANDALONE_CORRECTION_PURPOSE
         }
     ) warning = "یک انسولین هنوز تأیید نشده؛ اول بگو زده شده یا نه."
     return TodaySummary(glucose, foods, injections, warning)
+}
+
+/**
+ * test38 duplicate-dose warning lifecycle for a pending dose.
+ * A doctor-ordered two-hour post-meal correction is EXPECTED
+ * 90-150 min after its meal, inside the duplicate window: the
+ * meal dose (and any earlier overlapping dose the correction
+ * already accounted for) must not raise a duplicate alarm or
+ * demand a reason. Only another rapid AFTER that meal, inside
+ * the window, warns. Other pending doses keep the plain
+ * duplicate-window rule.
+ */
+fun pendingDuplicateWarning(
+    pending: LogEntry, entries: List<LogEntry>, duplicateHours: Double,
+): Boolean {
+    val pendingUnits = pending.actualUnits ?: pending.finalUnits ?: 0.0
+    if (pending.kind != EntryKind.MEAL || pendingUnits <= 0) return false
+    val windowMs = (duplicateHours * 3600000).toLong()
+    if (windowMs <= 0) return false
+    val mealAtMs = if (pending.isPostMealCorrection) {
+        entries.firstOrNull { it.key == pending.correctionForEntryKey }
+            ?.occurredAtMs ?: pending.previousRapidAtMs
+    } else null
+    return entries.any { e ->
+        e.trusted && e.deletedAtMs == null && e.key != pending.key &&
+            e.kind == EntryKind.MEAL && e.status == "injected" &&
+            ((e.actualUnits ?: e.finalUnits ?: 0.0) > 0) &&
+            pending.occurredAtMs - e.occurredAtMs in 0 until windowMs &&
+            (mealAtMs == null || e.occurredAtMs > mealAtMs)
+    }
 }

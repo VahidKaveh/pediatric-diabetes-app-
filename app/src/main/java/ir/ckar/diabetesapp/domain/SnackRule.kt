@@ -135,6 +135,32 @@ fun roundDoctor(
     return max(0.0, (if (up) whole + 1 else whole) * step)
 }
 
+/* test38: two rapid injections closer than this overlap. The next
+   main meal subtracts the still-active part, and the two-hour
+   post-meal correction drops one pen step (never below one step
+   when the doctor formula reached one). At/after this gap the
+   doctor formula stands unchanged — full IOB subtraction there
+   would cancel the doctor's two-hour correction almost always. */
+const val OVERLAP_WINDOW_MINUTES = 120.0
+
+/** Quadratic active-insulin model shared by snack/main-meal/
+ *  correction paths: units x max(0, 1 - elapsed/duration)^2.
+ *  A missing/invalid duration falls back to the 4-hour model. */
+fun quadraticActiveInsulin(
+    units: Double, elapsedMinutes: Double, durationHours: Double,
+): Double {
+    if (!units.isFinite() || units <= 0 ||
+        !elapsedMinutes.isFinite() || elapsedMinutes < 0
+    ) return 0.0
+    val durationMinutes =
+        (if (durationHours.isFinite() && durationHours > 0) {
+            durationHours
+        } else 4.0) * 60.0
+    val tau = elapsedMinutes / durationMinutes
+    if (tau >= 1) return 0.0
+    return units * (1 - tau) * (1 - tau)
+}
+
 /** True when [raw] sits exactly on half a pen step. */
 fun isExactHalfStep(raw: Double, step: Double): Boolean {
     if (!raw.isFinite() || !step.isFinite() || step <= 0) return false

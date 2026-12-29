@@ -71,6 +71,7 @@ import ir.ckar.diabetesapp.domain.futureStepTitleFa
 import ir.ckar.diabetesapp.domain.decidePostMealCorrection
 import ir.ckar.diabetesapp.domain.decideStandaloneCorrection
 import ir.ckar.diabetesapp.domain.todaySummary
+import ir.ckar.diabetesapp.domain.pendingDuplicateWarning
 import ir.ckar.diabetesapp.domain.entriesCsv
 import ir.ckar.diabetesapp.domain.faNum
 import ir.ckar.diabetesapp.domain.formatJalaliFa
@@ -204,6 +205,10 @@ class AppController(
        correction card is closed and food+correction round once. */
     private var mergedCorrectionGlucose: Double? = null
     private var mergedCorrectionAtMs: Long = 0L
+    /* test38: overlap reduction decided on the correction card;
+       merging into food must keep it, not resurrect the formula. */
+    private var mergedCorrectionDeductionUnits: Double = 0.0
+    private var mergedCorrectionActiveInsulin: Double? = null
     /* test29: identity of the pending correction row behind the
        merged card, so decideMeal can close it on every path
        (including return-home, where mergeCorrectionWithFood never
@@ -224,6 +229,8 @@ class AppController(
     private fun clearMergedCorrection() {
         mergedCorrectionGlucose = null
         mergedCorrectionEntryId = null
+        mergedCorrectionDeductionUnits = 0.0
+        mergedCorrectionActiveInsulin = null
     }
     private var migrationImportAfterUnlock = false
     private var backupSettingsCandidate: Map<String, Any?>? = null
@@ -837,16 +844,16 @@ class AppController(
         }
         val pendingWarnings = pending?.payload?.list("warningsFa")
             ?.mapNotNull { it as? String } ?: emptyList()
+        /* test38: a pending two-hour correction does not warn
+           duplicate against its own meal dose. */
         val pendingDuplicate = pending?.let { pe ->
-            val plog = pe.toLogEntry()
-            logs.any {
-                it.kind == EntryKind.MEAL && it.status == "injected" &&
-                    it.trusted && it.key != plog.key &&
-                    pe.occurredAtMs - it.occurredAtMs in
-                        0 until (settings.dose.duplicateHours * 3600_000).toLong()
-            }
+            pendingDuplicateWarning(
+                pe.toLogEntry(), logs, settings.dose.duplicateHours,
+            )
         } ?: false
-        val summary = todaySummary(logs, nowMs)
+        val summary = todaySummary(
+            logs, nowMs, settings.dose.snackRule.insulinDurationHours,
+        )
         val todayKey = tehranDayKey(nowMs)
         val nowMinOfDay = ir.ckar.diabetesapp.domain.tehranMinutesOfDay(nowMs)
         val tipContext = DailyTipContext(
@@ -954,13 +961,20 @@ class AppController(
                     ir.ckar.diabetesapp.domain.tipAtIndex(it)
                 }
             },
-            titrationFa = ir.ckar.diabetesapp.domain.simplifyMotherTitrationFa(
-                proposals.firstOrNull(), coeffWatch,
-            )?.second,
-            titrationSummaryFa = ir.ckar.diabetesapp.domain.simplifyMotherTitrationFa(
-                proposals.firstOrNull(), coeffWatch,
-            )?.first,
-            titrationNeedsManager = proposals.isNotEmpty(),
+            /* test38: while a dose is pending confirmation, the
+               titration/watch card waits — one decision at a
+               time, no duplicate cards beside the dose card.
+               It returns on the next refresh after confirming. */
+            titrationFa = if (pending != null) null else
+                ir.ckar.diabetesapp.domain.simplifyMotherTitrationFa(
+                    proposals.firstOrNull(), coeffWatch,
+                )?.second,
+            titrationSummaryFa = if (pending != null) null else
+                ir.ckar.diabetesapp.domain.simplifyMotherTitrationFa(
+                    proposals.firstOrNull(), coeffWatch,
+                )?.first,
+            titrationNeedsManager = pending == null &&
+                proposals.isNotEmpty(),
             titrationTitleFa = when (proposals.firstOrNull()?.kind) {
                 TitrationKind.BASAL_DOWN -> "کاهش انسولین پایه"
                 TitrationKind.BASAL_UP -> "افزایش انسولین پایه"
@@ -1520,6 +1534,19 @@ class AppController(
             })
             if (log.dosePurpose != null && units != null) {
                 append(" ${faNum(units)} واحد هنوز تزریق نشده است")
+                /* test38: when the overlap guard reduced the dose,
+                   the card shows the FINAL units and says plainly
+                   what the formula was and why it dropped. */
+                val formulaUnits =
+                    (e.payload["formulaUnits"] as? Number)?.toDouble()
+                if (formulaUnits != null && formulaUnits > units) {
+                    append(
+                        ". فرمول ${faNum(formulaUnits)} واحد بود و " +
+                            "به‌خاطر انسولین فعال و روی‌هم‌افتادن " +
+                            "تزریق‌ها ${faNum(units)} واحد شد؛ این " +
+                            "کم‌کردن دستور پزشک نیست",
+                    )
+                }
             } else {
                 append(" ساعت ${tehranTimeFa(e.occurredAtMs)} ثبت شده")
                 if (units != null) {
@@ -2310,7 +2337,14 @@ class AppController(
                     "mealAtMs" to correctionDecision.mealAtMs,
                     "coefficient" to correctionDecision.coefficient,
                     "rawCorrection" to correctionDecision.rawCorrection,
+                    "formulaUnits" to correctionDecision.formulaUnits,
                     "suggestedUnits" to correctionDecision.suggestedUnits,
+                    "activeInsulin" to correctionDecision.activeInsulin,
+                    "deductionUnits" to correctionDecision.deductionUnits,
+                    "overlapRapidUnits" to
+                        correctionDecision.overlapRapidUnits,
+                    "overlapRapidAtMs" to
+                        correctionDecision.overlapRapidAtMs,
                     "previousRapidUnits" to
                         correctionDecision.previousRapidUnits,
                     "previousRapidAtMs" to
@@ -2392,7 +2426,10 @@ class AppController(
                         "unknownCarbs" to false,
                     )),
                     "finalUnits" to correctionDecision.suggestedUnits,
-                    "formulaUnits" to correctionDecision.suggestedUnits,
+                    /* test38: formulaUnits is the rounded doctor
+                       formula BEFORE the overlap reduction;
+                       finalUnits is the dose to inject. */
+                    "formulaUnits" to correctionDecision.formulaUnits,
                     "raw" to correctionDecision.rawCorrection,
                     "rawDose" to correctionDecision.rawCorrection,
                     "foodInsulin" to 0.0,
@@ -2409,7 +2446,12 @@ class AppController(
                     "snackRule" to linkedMapOf<String, Any?>(
                         "outcome" to "normal",
                         "reasonFa" to correctionDecision.reasonFa,
-                        "activeInsulin" to null,
+                        "activeInsulin" to correctionDecision.activeInsulin,
+                        "deductionUnits" to correctionDecision.deductionUnits,
+                        "overlapRapidUnits" to
+                            correctionDecision.overlapRapidUnits,
+                        "overlapRapidAtMs" to
+                            correctionDecision.overlapRapidAtMs,
                         "minutesSinceRapid" to
                             correctionDecision.previousRapidAtMs?.let {
                                 (nowMs - it) / 60000.0
@@ -2463,11 +2505,24 @@ class AppController(
                         correctionDecision.previousRapidUnits,
                     "previousRapidAtMs" to
                         correctionDecision.previousRapidAtMs,
+                    "overlapRapidUnits" to
+                        correctionDecision.overlapRapidUnits,
+                    "overlapRapidAtMs" to
+                        correctionDecision.overlapRapidAtMs,
+                    "overlapRapidAt" to
+                        correctionDecision.overlapRapidAtMs?.let { isoOf(it) },
                     "previousRapidAt" to
                         correctionDecision.previousRapidAtMs?.let { isoOf(it) },
                     "duplicateReason" to
                         (if (standalone) "اصلاحی مستقل طبق دستور پزشک؛ "
                         else "اصلاحی دو ساعت بعد ${mealKey.fa} طبق دستور پزشک؛ ") +
+                        (if (correctionDecision.deductionUnits > 0) {
+                            "فرمول ${faNum(correctionDecision.formulaUnits)} واحد بود و " +
+                                "${faNum(correctionDecision.deductionUnits)} واحد به‌خاطر " +
+                                "روی‌هم‌افتادن انسولین‌ها کم شد (این کم‌کردن دستور " +
+                                "جداگانه پزشک نیست) و دوز نهایی " +
+                                "${faNum(correctionDecision.suggestedUnits)} واحد است؛ "
+                        } else "") +
                         "دوز قبلی و زمانش در همین ثبت آمده و برای این وعده " +
                         "فقط یک اصلاحی داده می‌شود.",
                     "note" to correctionDecision.reasonFa,
@@ -2481,16 +2536,24 @@ class AppController(
                 mergedCorrectionGlucose = glucose
                 mergedCorrectionAtMs = now()
                 mergedCorrectionEntryId = decisionEntryId
+                mergedCorrectionDeductionUnits =
+                    correctionDecision.deductionUnits
+                mergedCorrectionActiveInsulin =
+                    correctionDecision.activeInsulin
                 val decisionUi = DoseDecisionUi.Inject(
                     faNum(correctionDecision.suggestedUnits),
                     correctionDecision.reasonFa,
                     warnings,
-                    duplicateWarning =
-                        correctionDecision.previousRapidAtMs?.let {
+                    /* test38: the two-hour correction is expected
+                       inside the duplicate window after its meal;
+                       warning duplicate there is stale noise on
+                       every correction. Standalone keeps it. */
+                    duplicateWarning = standalone &&
+                        (correctionDecision.previousRapidAtMs?.let {
                             nowMs - it <
                                 (settings.dose.duplicateHours * 3600000)
                                     .toLong()
-                        } ?: false,
+                        } ?: false),
                     summaryFa = correctionDecision.shortFa,
                     canMergeWithFood = true,
                 )
@@ -2680,13 +2743,9 @@ class AppController(
         }
         val logs = logEntries()
         val plog = pending.toLogEntry()
-        val duplicate = logs.any {
-            it.kind == EntryKind.MEAL && it.status == "injected" &&
-                it.trusted && it.key != plog.key &&
-                pending.occurredAtMs - it.occurredAtMs in
-                    0 until (settings.dose.duplicateHours * 3600_000)
-                        .toLong()
-        }
+        val duplicate = pendingDuplicateWarning(
+            plog, logs, settings.dose.duplicateHours,
+        )
         if (duplicate) return false
         decisionEntryId = null
         pendingMealEntryId = pending.clientMutationId
@@ -3088,6 +3147,14 @@ class AppController(
                     wallNowMs = wallNowMs,
                     hypoInProgress = hypoStartedAtMs != null,
                     mergedCorrection = mergedAtStart,
+                    mergedCorrectionDeductionUnits =
+                        if (mergedAtStart) {
+                            mergedCorrectionDeductionUnits
+                        } else 0.0,
+                    mergedCorrectionActiveInsulin =
+                        if (mergedAtStart) {
+                            mergedCorrectionActiveInsulin
+                        } else null,
                     trend = if (contextOnly) null else
                         ir.ckar.diabetesapp.domain.glucoseTrend(logs, glucose, wallNowMs),
                     nextMealUnlogged = ir.ckar.diabetesapp.domain
@@ -3153,6 +3220,9 @@ class AppController(
                     },
                     "reasonFa" to result.reasonFa,
                     "activeInsulin" to result.activeInsulin,
+                    "deductionUnits" to
+                        (result.normalFinalUnits - result.suggestedUnits)
+                            .coerceAtLeast(0.0),
                     "minutesSinceRapid" to result.minutesSinceRapid,
                     "lastRapidAtMs" to rapids.maxByOrNull { it.atMs }?.atMs,
                     "settings" to snackRuleSettingsMap(settings.dose.snackRule),
@@ -3193,6 +3263,10 @@ class AppController(
                     mergedEntryIdAtStart
                 payload["mergedCorrectionGlucose"] =
                     mergedCorrectionGlucose
+                payload["mergedCorrectionDeductionUnits"] =
+                    mergedCorrectionDeductionUnits
+                payload["mergedCorrectionActiveInsulin"] =
+                    mergedCorrectionActiveInsulin
             }
             if (result.suggestedUnits <= 0.0 && sel.isNotEmpty()) {
                 payload["note"] = "غذا ثبت شد؛ دوز صفر شد و انسولین لازم نبود. " +
@@ -3206,8 +3280,21 @@ class AppController(
                 (if (result.correction > 0) {
                     " + اصلاحی ${faNum(result.correction, 2)} واحد برای قند ${faNum(glucose)}"
                 } else "") +
-                "؛ جمع خام ${faNum(result.raw, 2)} واحد و بعد از گرد کردن " +
-                "${faNum(result.suggestedUnits)} واحد. " +
+                "؛ جمع خام ${faNum(result.raw, 2)} واحد" +
+                (if (mealKeyOf(mealKind) != MealKey.SNACK &&
+                    (result.activeInsulin ?: 0.0) > 0 &&
+                    result.suggestedUnits != result.normalFinalUnits
+                ) {
+                    " و فرمول بعد از گرد کردن " +
+                        "${faNum(result.normalFinalUnits)} واحد شد؛ چون " +
+                        "تزریق قبلی کمتر از دو ساعت پیش بوده و هنوز حدود " +
+                        "${faNum(result.activeInsulin ?: 0.0, 1)} واحد اثر " +
+                        "فعال دارد، دوز نهایی ${faNum(result.suggestedUnits)} " +
+                        "واحد است. این کم‌کردن برای روی‌هم نیفتادن " +
+                        "انسولین‌هاست، نه دستور جداگانه پزشک. "
+                } else {
+                    " و بعد از گرد کردن ${faNum(result.suggestedUnits)} واحد. "
+                }) +
                 roundingExplanationFa(result.raw, settings.dose.roundingStep, glucose) +
                 (if (merged) {
                     " اصلاحی کارت قبلی جدا تزریق نشد و همین‌جا با غذا یکجا حساب شد."
@@ -3551,6 +3638,12 @@ class AppController(
                         ?.toDouble()
                 mergedCorrectionEntryId =
                     payload["mergedCorrectionEntryId"] as? String
+                mergedCorrectionDeductionUnits =
+                    (payload["mergedCorrectionDeductionUnits"] as? Number)
+                        ?.toDouble() ?: 0.0
+                mergedCorrectionActiveInsulin =
+                    (payload["mergedCorrectionActiveInsulin"] as? Number)
+                        ?.toDouble()
                 mergedCorrectionAtMs = now()
             }
             if (mergedCorrectionFresh()) closeMergedCorrectionRows()

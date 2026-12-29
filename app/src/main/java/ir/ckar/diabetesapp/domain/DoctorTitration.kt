@@ -106,7 +106,11 @@ fun coefficientWatch(
         else post[post.lastIndex] = r
     }
     val latest = post.lastOrNull() ?: return null
-    if (nowMs - latest.occurredAtMs > 7L * 24 * 3600 * 1000) return null
+    /* test38: the watch card ends when its evidence goes stale
+       (48 h without a newer two-hour reading), when a reading at
+       or below target breaks the streak, or when the proposal
+       takes over. The streak count itself is unchanged. */
+    if (nowMs - latest.occurredAtMs > 48L * 3600 * 1000) return null
     val streakReadings = post.asReversed()
         .takeWhile { it.glucose!! > rule.targetHigh }.asReversed()
     val streak = streakReadings.size

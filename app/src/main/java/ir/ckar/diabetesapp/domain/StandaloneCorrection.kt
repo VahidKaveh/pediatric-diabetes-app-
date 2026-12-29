@@ -40,11 +40,15 @@ fun decideStandaloneCorrection(
     fun base(outcome: PostMealCorrectionOutcome, reason: String,
              raw: Double = 0.0, suggested: Double = 0.0,
              prevUnits: Double? = null, prevAt: Long? = null,
-             short: String = "") =
+             short: String = "", active: Double? = null) =
         PostMealCorrectionDecision(
             outcome = outcome, meal = MealKey.SNACK, glucose = glucose,
             coefficient = coefficient, rawCorrection = raw,
-            suggestedUnits = suggested, previousRapidUnits = prevUnits,
+            /* test38: standalone has no overlap reduction; the
+               rounded formula is the final dose. */
+            formulaUnits = suggested,
+            suggestedUnits = suggested, activeInsulin = active,
+            previousRapidUnits = prevUnits,
             previousRapidAtMs = prevAt, reasonFa = reason,
             shortFa = short.ifBlank { reason },
         )
@@ -160,10 +164,13 @@ fun decideStandaloneCorrection(
         glucose, dose.threshold, dose.correctionDivisor, coefficient,
     )
     val suggested = roundDoctor(raw, dose.roundingStep, glucose, dose.threshold)
-    val activeFa = if (prevUnits != null && gapMin != null && gapMin < 240) {
-        val tau = gapMin / 240.0
-        val remaining = prevUnits * (1 - tau) * (1 - tau)
-        " از نوورپید قبلی حدود ${faNum(remaining, 1)} واحد هنوز اثر دارد؛ این اثر از این اصلاحی کم نشد و اصلاحی جدا حساب شد."
+    val remainingActive = if (prevUnits != null && gapMin != null &&
+        gapMin < 240
+    ) {
+        quadraticActiveInsulin(prevUnits, gapMin, 4.0)
+    } else null
+    val activeFa = if (remainingActive != null) {
+        " از نوورپید قبلی حدود ${faNum(remainingActive, 1)} واحد هنوز اثر دارد؛ این اثر از این اصلاحی کم نشد و اصلاحی جدا حساب شد."
     } else " نوورپید فعالی از قبل نیست."
     val scopeFa = " این اصلاحی مستقل در متن دستور پزشکِ ثبت‌شده (همراه وعده و دو ساعت بعد وعده) نیست و نیاز به تصمیم خانواده/تیم درمان دارد."
     val formula = "قند ${faNum(glucose)} بالای ${faNum(dose.threshold)} است. " +
@@ -176,10 +183,12 @@ fun decideStandaloneCorrection(
             " فقط همین را بزن و «زدم» را ثبت کن؛ دوباره پشت سر هم نزن.",
         raw, suggested, prevUnits, prevAt,
         short = "قند ${faNum(glucose)} بالاست. اصلاحی ${faNum(suggested)} واحد بزن.",
+        active = remainingActive,
     ) else base(
         PostMealCorrectionOutcome.NO_INJECT_ROUNDED_ZERO, formula + activeFa +
             " با قلم واحدی صفر می‌شود؛ الان اصلاحی نزن.",
         raw, 0.0, prevUnits, prevAt,
         short = "الان اصلاحی نزن؛ حسابش صفر واحد شد.",
+        active = remainingActive,
     )
 }

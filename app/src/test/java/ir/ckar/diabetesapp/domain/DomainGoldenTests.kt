@@ -269,9 +269,13 @@ fun main() {
             recentRapids = listOf(RapidDose(2.0, t("2026-01-10T18:00"))),
         ),
     )
-    check("meal with active insulin: warning, dose not reduced",
-        mealActive.warningsFa.any { it.contains("اثر مانده") } &&
-            mealActive.suggestedUnits == 2.0)
+    // test38: a main meal 60 min after a rapid overlaps it, so
+    // the active part (2u x (1-60/240)^2 = 1.125) comes off the
+    // raw 2.4 before rounding: formula 2, final 1.
+    check("meal with overlapping insulin: active part subtracted",
+        mealActive.normalFinalUnits == 2.0 &&
+            mealActive.suggestedUnits == 1.0 &&
+            mealActive.reasonFa.contains("روی‌هم نیفتادن"))
     check("meal 1h after rapid: duplicate warning",
         mealActive.duplicateWarning)
     val hypoDose = calculateDose(

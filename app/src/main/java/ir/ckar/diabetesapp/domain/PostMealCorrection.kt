@@ -6,7 +6,13 @@ package ir.ckar.diabetesapp.domain
  *   (glucose - 150) / 100 * current coefficient
  * rounded to the nearest pen step (fraction <half down, >half up;
  * exactly half is the family rule in roundDoctor). The meal dose itself is expected to still be
- * active and is shown, not used to cancel the doctor's correction.
+ * active and is shown, not used to cancel the doctor's correction:
+ * full IOB subtraction would zero this correction almost always.
+ * test38 exception: when another rapid was injected less than
+ * 120 min BEFORE the meal dose (the two injections overlap), the
+ * correction drops ONE pen step, never below one step when the
+ * formula reached one step. That reduction is a stacking guard,
+ * not a doctor order, and the text says so.
  * A second correction for the same meal, another rapid after the
  * meal, or an unconfirmed rapid blocks a new automatic instruction. */
 
@@ -22,7 +28,20 @@ data class PostMealCorrectionDecision(
     val glucose: Double? = null,
     val coefficient: Double? = null,
     val rawCorrection: Double = 0.0,
+    /* Rounded doctor-formula units BEFORE any overlap reduction. */
+    val formulaUnits: Double = 0.0,
+    /* Final units to inject (suggestedUnits). */
     val suggestedUnits: Double = 0.0,
+    /* Still-active insulin at decision time when an overlap
+       reduction was considered; null when not applicable. */
+    val activeInsulin: Double? = null,
+    /* Pen units actually removed for overlap (formula - final). */
+    val deductionUnits: Double = 0.0,
+    /* test38 review: the overlapping rapid before the meal, so the
+       server can verify the stacked pair instead of trusting any
+       active-insulin number. */
+    val overlapRapidUnits: Double? = null,
+    val overlapRapidAtMs: Long? = null,
     val previousRapidUnits: Double? = null,
     val previousRapidAtMs: Long? = null,
     val reasonFa: String = "",
@@ -76,6 +95,11 @@ fun decidePostMealCorrection(
         suggested: Double = 0.0,
         reason: String,
         short: String = "",
+        formula: Double = 0.0,
+        active: Double? = null,
+        deduction: Double = 0.0,
+        overlapUnits: Double? = null,
+        overlapAt: Long? = null,
     ) = PostMealCorrectionDecision(
         outcome = outcome,
         meal = meal.meal,
@@ -84,7 +108,12 @@ fun decidePostMealCorrection(
         glucose = glucose,
         coefficient = coeff,
         rawCorrection = raw,
+        formulaUnits = formula,
         suggestedUnits = suggested,
+        activeInsulin = active,
+        deductionUnits = deduction,
+        overlapRapidUnits = overlapUnits,
+        overlapRapidAtMs = overlapAt,
         previousRapidUnits = previousUnits,
         previousRapidAtMs = previousAt,
         reasonFa = reason,
@@ -179,33 +208,97 @@ fun decidePostMealCorrection(
     val raw = computeCorrectionRaw(
         glucose, dose.threshold, dose.correctionDivisor, coeff,
     )
-    val suggested = roundDoctor(raw, dose.roundingStep, glucose, dose.threshold)
+    val formulaUnits = roundDoctor(raw, dose.roundingStep, glucose, dose.threshold)
+    /* test38 overlap: another injected rapid less than 120 min
+       before this meal's dose. Only then does the correction drop
+       one pen step, with a one-step floor when the formula reached
+       one step; a formula that rounded to zero stays zero. */
+    val overlapRapids = if (previousUnits != null && previousUnits > 0) {
+        entries.filter { e ->
+            e.trusted && e.deletedAtMs == null && e.key != meal.key &&
+                e.kind == EntryKind.MEAL && e.status == "injected" &&
+                e.occurredAtMs < meal.occurredAtMs &&
+                meal.occurredAtMs - e.occurredAtMs <
+                (OVERLAP_WINDOW_MINUTES * 60000).toLong() &&
+                ((e.actualUnits ?: e.finalUnits ?: 0.0) > 0)
+        }
+    } else emptyList()
+    val hasOverlap = overlapRapids.isNotEmpty()
+    val latestOverlap = overlapRapids.maxByOrNull { it.occurredAtMs }
+    val suggested = if (hasOverlap && formulaUnits >= dose.roundingStep) {
+        maxOf(dose.roundingStep, formulaUnits - dose.roundingStep)
+    } else formulaUnits
+    val deductionUnits = formulaUnits - suggested
+    /* Still-active insulin now: the meal dose plus the overlapping
+       earlier dose(s), quadratic model. Shown for the record and
+       the plain explanation; it is NOT subtracted in full. */
+    val activeInsulin = if (hasOverlap) {
+        val durationHours = dose.snackRule.insulinDurationHours
+        quadraticActiveInsulin(
+            previousUnits ?: 0.0,
+            (nowMs - meal.occurredAtMs) / 60000.0, durationHours,
+        ) + overlapRapids.sumOf { e ->
+            quadraticActiveInsulin(
+                e.actualUnits ?: e.finalUnits ?: 0.0,
+                (nowMs - e.occurredAtMs) / 60000.0, durationHours,
+            )
+        }
+    } else null
     val previousFa = if (previousUnits != null && previousAt != null) {
-        " انسولین ${meal.meal!!.fa} ${faNum(previousUnits)} واحد ساعت ${tehranTimeFa(previousAt)} بوده؛ این اصلاحی جدا طبق دستور پزشک است."
+        " انسولین ${meal.meal!!.fa} ${faNum(previousUnits)} واحد ساعت ${tehranTimeFa(previousAt)} بوده؛ فرمول این اصلاحی طبق دستور پزشک است."
     } else {
         " برای ${meal.meal!!.fa} انسولین سریع ثبت نشده؛ این اصلاحی طبق دستور پزشک است."
+    }
+    val overlapFa = when {
+        deductionUnits > 0 ->
+            " ولی چون تزریق سریع قبلی کمتر از دو ساعت پیش از وعده " +
+                "بوده و انسولین‌ها روی هم افتاده‌اند (هنوز حدود " +
+                "${faNum(activeInsulin ?: 0.0, 1)} واحد اثر فعال حساب " +
+                "می‌شود)، ${faNum(deductionUnits)} واحد کم شد و دوز نهایی " +
+                "${faNum(suggested)} واحد است. این کم‌کردن دستور " +
+                "پزشک نیست؛ برای روی‌هم نیفتادن انسولین‌هاست."
+        hasOverlap && formulaUnits > 0 ->
+            " تزریق سریع قبلی کمتر از دو ساعت پیش از وعده بوده و " +
+                "انسولین‌ها روی هم افتاده‌اند، ولی فرمول فقط " +
+                "${faNum(formulaUnits)} واحد است و از ${faNum(dose.roundingStep)} واحد کمتر " +
+                "نمی‌شود؛ دوز نهایی همان ${faNum(suggested)} واحد است."
+        else -> ""
     }
     val roundingFa = " " + roundingExplanationFa(raw, dose.roundingStep, glucose)
     val formulaFa = "قند دو ساعت بعد ${meal.meal!!.fa} (${faNum(elapsedMinutes)} دقیقه بعد از وعده) ${faNum(glucose)} و بالای ${faNum(dose.threshold)} است. " +
         "حساب اصلاحی: (${faNum(glucose)}−${faNum(dose.threshold)})÷${faNum(dose.correctionDivisor)}×${faNum(coeff, 1)} = ${faNum(raw, 2)} واحد؛ " +
-        "بعد از گرد کردن ${faNum(suggested)} واحد."
+        "فرمول بعد از گرد کردن ${faNum(formulaUnits)} واحد شد."
     return if (suggested > 0) {
         base(
             PostMealCorrectionOutcome.INJECT,
             raw = raw,
             suggested = suggested,
-            reason = formulaFa + previousFa + roundingFa +
+            reason = formulaFa + overlapFa + previousFa + roundingFa +
                 " فقط همین یک اصلاحی را بزن و «زدم» را ثبت کن؛ دوباره پشت سر هم نزن.",
             short = "قند ${faNum(glucose)} بالاست. اصلاحی ${faNum(suggested)} واحد بزن.",
+            formula = formulaUnits,
+            active = activeInsulin,
+            deduction = deductionUnits,
+            overlapUnits = latestOverlap?.let {
+                it.actualUnits ?: it.finalUnits
+            },
+            overlapAt = latestOverlap?.occurredAtMs,
         )
     } else {
         base(
             PostMealCorrectionOutcome.NO_INJECT_ROUNDED_ZERO,
             raw = raw,
             suggested = 0.0,
-            reason = formulaFa + previousFa + roundingFa +
+            reason = formulaFa + overlapFa + previousFa + roundingFa +
                 " با قلم واحدی صفر می‌شود؛ الان اصلاحی نزن.",
             short = "الان اصلاحی نزن؛ حسابش صفر واحد شد.",
+            formula = formulaUnits,
+            active = activeInsulin,
+            deduction = deductionUnits,
+            overlapUnits = latestOverlap?.let {
+                it.actualUnits ?: it.finalUnits
+            },
+            overlapAt = latestOverlap?.occurredAtMs,
         )
     }
 }
