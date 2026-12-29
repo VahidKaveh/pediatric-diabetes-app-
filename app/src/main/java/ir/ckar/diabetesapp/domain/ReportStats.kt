@@ -584,7 +584,7 @@ fun entriesCsv(entries: List<LogEntry>): String {
             (e.kind != EntryKind.BASAL || e.status == "done")
         val flags = mutableListOf<String>()
         if (e.kind == EntryKind.MEAL && e.status == "pending") {
-            flags += "تأییدنشده (pending)؛ در مجموع‌ها نیست"
+            flags += "تأییدنشده؛ در مجموع‌ها نیست"
         }
         if (e.kind == EntryKind.MEAL && e.status == "not_injected") {
             flags += "تزریق‌نشده؛ در مجموع‌ها نیست"
@@ -592,7 +592,7 @@ fun entriesCsv(entries: List<LogEntry>): String {
         if (e.kind == EntryKind.BASAL && e.status != "done") {
             flags += "انسولین پایه زده نشده؛ در مجموع‌ها نیست"
         }
-        if (contextOnly) flags += "قند قبلی (context-only)؛ تست تازه نیست"
+        if (contextOnly) flags += "قند قبلی؛ تست تازه نیست"
         if (e.hasUnknownCarbs) {
             flags += "کربوهیدرات نامعلوم دارد؛ مجموع کامل نیست"
         }

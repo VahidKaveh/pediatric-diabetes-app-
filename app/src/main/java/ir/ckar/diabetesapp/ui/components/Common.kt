@@ -86,6 +86,11 @@ import ir.ckar.diabetesapp.ui.normalizeDigits
 @Composable
 fun Page(
     bottomBar: (@Composable () -> Unit)? = null,
+    // Stable identity for this screen's scroll position. Without a
+    // key, screens composed in the same slot share one saved scroll
+    // state and a quantity change / return navigation can restore
+    // another screen's offset (page appears to jump).
+    scrollKey: String = "page",
     // True only outside the app Scaffold (widget config), where no
     // Scaffold padding already lifts content above the navigation bar.
     consumeNavigationBarInsets: Boolean = false,
@@ -113,7 +118,7 @@ fun Page(
                 .weight(1f)
 
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(androidx.compose.runtime.saveable.rememberSaveable(key = scrollKey, saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) })
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) { content() }

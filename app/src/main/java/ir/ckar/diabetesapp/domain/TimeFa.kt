@@ -113,11 +113,11 @@ fun tehranWallToMs(wall: String): Long? {
 
 fun entryTimeErrorFa(manual: Boolean, wall: String, nowMs: Long): String? {
     if (!manual) return null
-    if (wall.isBlank()) return "تاریخ و ساعت دستی را کامل وارد کن."
+    if (wall.isBlank()) return "تاریخ و ساعت دستی رو کامل وارد کن."
     val ms = tehranWallToMs(wall)
-        ?: return "این تاریخ یا ساعت درست نیست؛ مثلاً روز یا ساعت وجود ندارد. تاریخ و ساعت تهران را دوباره چک کن."
+        ?: return "این تاریخ یا ساعت درست نیست؛ مثلاً روز یا ساعت وجود نداره. تاریخ و ساعت تهران رو دوباره چک کن."
     if (ms > nowMs + 5 * 60000) {
-        return "ساعتی که دستی وارد کردی در آینده است. تاریخ و ساعت تهران را دوباره چک کن."
+        return "ساعتی که دستی وارد کردی در آینده‌ست. تاریخ و ساعت تهران رو دوباره چک کن."
     }
     return null
 }

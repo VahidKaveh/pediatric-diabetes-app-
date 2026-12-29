@@ -16,6 +16,8 @@ import ir.ckar.diabetesapp.domain.RoutineSettings
 import ir.ckar.diabetesapp.domain.computeRoutineSchedule
 import ir.ckar.diabetesapp.domain.FamilyDeviceRole
 import ir.ckar.diabetesapp.domain.FamilyMessage
+import ir.ckar.diabetesapp.domain.customaryAmountOf
+import ir.ckar.diabetesapp.domain.customaryUnitOf
 import ir.ckar.diabetesapp.domain.PersonalEducationProgress
 import ir.ckar.diabetesapp.domain.advanceProfileDailyTip
 import ir.ckar.diabetesapp.domain.computeMealGuidance
@@ -262,6 +264,7 @@ class AppController(
     private var glucoseManualTimeHhMm: String? = null
     private var mealManualTimeHhMm: String? = null
     private var familyDeviceRole: FamilyDeviceRole = FamilyDeviceRole.MOTHER
+    private var familyRoleExplicit: Boolean = false
     private var familyMessages: List<FamilyMessage> = emptyList()
     private var notifiedFamilyMsgIds: MutableSet<String> = mutableSetOf()
     private var quietSyncInFlight: Boolean = false
@@ -926,7 +929,7 @@ class AppController(
             syncWarningFa = syncWarn?.let(::stripMotherJargon),
             syncConflictFa = syncConflictFa,
             injectionWarningFa = summary.injectionWarningFa,
-            familyMessage = nextUnreadMessageFor(familyMessages, familyDeviceRole, syncConfig.deviceId)?.let { msg ->
+            familyMessage = nextUnreadMessageFor(familyMessages, familyDeviceRole, syncConfig.deviceId, familyRoleExplicit)?.let { msg ->
                 FamilyMessageUi(
                     id = msg.id,
                     targetLabelFa = msg.targetRole.labelFa,
@@ -1491,19 +1494,16 @@ class AppController(
         else -> status
     }
 
-    private fun reportUiState(): ReportUiState {
+    /** Statistics lines only — never the doctor/food tables, so the
+     * PDF summary cannot repeat them (test33 duplication fix). */
+    private fun reportStatsLines(): List<String> {
         val nowMs = now()
         val stats = rangeStats(
             logEntries(), nowMs - reportDays * 86400000L, nowMs,
             settings.dose.hypoThreshold, settings.dose.ketoneThreshold,
         )
-        if (stats.readings.isEmpty()) {
-            return ReportUiState(
-                rangeLabelFa = "${faNum(reportDays)} روز گذشته",
-                emptyFa = "در این بازه قندی ثبت نشده است.",
-            )
-        }
-        val lines = listOfNotNull(
+        if (stats.readings.isEmpty()) return emptyList()
+        return listOfNotNull(
             "تعداد تست قند: ${faNum(stats.readings.size)}",
             stats.avg?.let { "میانگین قند: ${faNum(it)}" },
             stats.inRangePct?.let { "در بازه ۷۰ تا ۱۸۰: ${faNum(it)}٪" },
@@ -1519,6 +1519,17 @@ class AppController(
             "${it.label}: ${faNum(it.count)} تست" +
                 (it.pct?.let { p -> " (${faNum(p)}٪)" } ?: "")
         }
+    }
+
+    private fun reportUiState(): ReportUiState {
+        val nowMs = now()
+        val stats = reportStatsLines()
+        if (stats.isEmpty()) {
+            return ReportUiState(
+                rangeLabelFa = "${faNum(reportDays)} روز گذشته",
+                emptyFa = "در این بازه قندی ثبت نشده است.",
+            )
+        }
         return ReportUiState(
             rangeLabelFa = "${faNum(reportDays)} روز گذشته",
             summaryLinesFa = ir.ckar.diabetesapp.domain
@@ -1526,7 +1537,7 @@ class AppController(
                     logEntries(), nowMs - reportDays * 86400000L, nowMs) +
                 ir.ckar.diabetesapp.domain.foodReportLines(
                     logEntries(), nowMs - reportDays * 86400000L, nowMs) +
-                lines,
+                listOf("خلاصه") + stats,
         )
     }
 
@@ -1692,6 +1703,10 @@ class AppController(
                     illnessWarningFa = illnessFoodWarning(
                         food, quantities[food.id] ?: 0.0, mealIllness,
                     )?.messageFa,
+                    customaryUnitFa = customaryUnitOf(food).labelFa,
+                    quantityStep = customaryUnitOf(food).step,
+                    customaryAmount = customaryAmountOf(
+                        food, quantities[food.id] ?: 0.0),
                 )
             },
             selectedSummaryFa = if (sel.isEmpty()) null else
@@ -2287,8 +2302,20 @@ class AppController(
                     noticeFa = "قند ${faNum(glucose)} ثبت شد.",
                 )
             }
-            if (advice.isNotBlank()) setGlucoseAdvice(
-                advice, summaryFa = adviceSummary,
+            val urgentHighFa = if (glucose >= 350) {
+                val coeff = settings.dose.correctionCoefficient
+                    ?: settings.fixedCoefficient
+                val raw = (glucose - settings.dose.threshold) /
+                    settings.dose.correctionDivisor * coeff
+                "قند ${faNum(glucose)} خیلی بالاست. کتون را همین حالا چک کن. " +
+                    "حساب اصلاحی طبق فرمول پزشک حدود ${faNum(raw, 1)} واحد است؛ " +
+                    "اگر برنامه اصلاحی خودکار نداد، دلیلش در همین کارت است و " +
+                    "با تیم درمان تماس بگیر."
+            } else null
+            val finalAdvice = listOfNotNull(urgentHighFa, advice.takeIf { it.isNotBlank() })
+                .joinToString(" ")
+            if (finalAdvice.isNotBlank()) setGlucoseAdvice(
+                finalAdvice, summaryFa = adviceSummary ?: urgentHighFa,
                 ketoneStripPrompt = decision.needsStrip && ketone == null,
             )
             else if (glucose >= settings.dose.hypoThreshold &&
@@ -2307,9 +2334,9 @@ class AppController(
                         "درمان افت را همین حالا شروع کن و برنامه را باز کن.",
                     Destination.HYPO.name,
                 )
-            } else if (fromNotification && advice.isNotBlank()) {
+            } else if (fromNotification && finalAdvice.isNotBlank()) {
                 platform.notifyAdvice(
-                    "قدم بعدی قند", advice, Destination.HOME.name)
+                    "قدم بعدی قند", finalAdvice, Destination.HOME.name)
             }
     }
 
@@ -3567,21 +3594,17 @@ class AppController(
             .filter { it.isDigit() }.toIntOrNull() ?: 14
         refreshAll()
     }
-    private fun reportLines(): List<String> {
+    fun sharePdf() {
         val nowMs = now()
         val fromMs = nowMs - reportDays * 86400000L
-        return ir.ckar.diabetesapp.domain.doctorReportLines(
-            logEntries(), fromMs, nowMs) +
-            listOf("") +
-            ir.ckar.diabetesapp.domain.foodReportLines(
-                logEntries(), fromMs, nowMs) +
-            listOf("", "خلاصه") + reportUiState().summaryLinesFa
-    }
-    fun sharePdf() {
         _effects.tryEmit(AppEffect.ShareTextFile(
             fileName = "doctor-report.pdf", mimeType = "application/pdf",
             titleFa = "گزارش پزشک", content = "",
-            pdfLinesFa = reportLines(),
+            pdfDoctorRows = ir.ckar.diabetesapp.domain
+                .doctorTableRows(logEntries(), fromMs, nowMs),
+            pdfFoodRows = ir.ckar.diabetesapp.domain
+                .foodReportRows(logEntries(), fromMs, nowMs),
+            pdfStatsLinesFa = reportStatsLines(),
         ))
     }
     fun shareCsv() {
@@ -4208,7 +4231,7 @@ class AppController(
         launchBusy {
             update { it.copy(pairing = it.pairing.copy(
                 busy = true, errorFa = null,
-                messageFa = "در حال ارسال دوباره ثبت‌های ذخیره‌نشده…",
+                messageFa = "ثبت‌های ذخیره‌نشده دوباره فرستاده می‌شوند…",
             )) }
             /* test29: pull first so a simultaneous edit is bannered
                before a retried update overwrites it. */
@@ -4238,11 +4261,11 @@ class AppController(
             }
             val err = when {
                 report == null ->
-                    "اتصال سرور آماده نیست؛ جفت‌سازی و اینترنت را بررسی کن."
+                    "هنوز به سرور وصل نمی‌شویم. جفت‌سازی و اینترنت را چک کن."
                 report.stoppedEarly ->
-                    report.stopReasonFa ?: "سرور پاسخ نداد؛ ثبت‌ها همچنان روی گوشی امن هستند."
+                    report.stopReasonFa ?: "سرور جواب نداد. ثبت‌ها هنوز روی گوشی امن‌اند."
                 report.parked > 0 ->
-                    "سرور هنوز این ثبت را نپذیرفت؛ دلیلش در فهرست پایین آمده است."
+                    "سرور هنوز این ثبت را قبول نکرده. دلیلش را پایین ببین."
                 else -> null
             }
             update { it.copy(pairing = it.pairing.copy(
@@ -4347,7 +4370,7 @@ class AppController(
             // card, and the worker must not retry forever.
             update { it.copy(pairing = it.pairing.copy(
                 busy = false,
-                messageFa = "این گوشی به سرور وصل نیست؛ ثبت‌ها فقط روی همین گوشی می‌مانند.",
+                messageFa = "این گوشی به سرور وصل نیست. ثبت‌ها فقط روی همین گوشی می‌مانند.",
                 errorFa = null,
             )) }
             refreshAll(); return true
@@ -4427,10 +4450,10 @@ class AppController(
         } else {
             val err = pullResult.errorFa ?: report?.stopReasonFa
                 ?: if (countsNow.second > 0)
-                    "چند ثبت را سرور قبول نکرد و در صندوق بررسی مانده‌اند؛ مدیر باید آن‌ها را ببیند."
+                    "سرور چند ثبت را قبول نکرده و در صندوق بررسی مانده‌اند. مدیر باید آن‌ها را ببیند."
                 else if (countsNow.first > 0)
-                    "چند ثبت هنوز در صف ارسال‌اند؛ همگام‌سازی کامل نشد."
-                else "سرور جواب نداد؛ ثبت‌ها در صف می‌مانند و خودشان دوباره فرستاده می‌شوند."
+                    "چند ثبت هنوز در صف ارسال‌اند. همگام‌سازی کامل نشد."
+                else "سرور جواب نداد. ثبت‌ها در صف می‌مانند و خودشان دوباره فرستاده می‌شوند."
             runCatching {
                 sync.saveSyncStatus(syncConfig.lastSyncAtMs, err)
             }
@@ -4482,19 +4505,19 @@ class AppController(
                         is ActionOutcome.HttpError -> outcome.messageFa
                         is ActionOutcome.NetworkError -> outcome.messageFa
                         is ActionOutcome.Unreadable -> outcome.messageFa
-                        else -> "سرور جواب نداد؛ اینترنت و آدرس سرور را بررسی کن."
+                        else -> "سرور جواب نداد. اینترنت و آدرس سرور را چک کن."
                     })
                 }
-                incompleteFa = "دفتر کامل از سرور نیامد؛ همگام‌سازی کامل نشد. دوباره تلاش کن."
+                incompleteFa = "دفتر کامل از سرور نیامد. همگام‌سازی کامل نشد. دوباره تلاش کن."
                 break
             }
             if (!ir.ckar.diabetesapp.sync.GetStatePager.isStatePage(outcome.result)) {
                 if (firstPage == null) {
                     return PullResult(false, errorFa =
                         outcome.result.str("message")
-                            ?: "سرور دفتر را نداد؛ دوباره تلاش کن.")
+                            ?: "سرور دفتر را نداد. دوباره تلاش کن.")
                 }
-                incompleteFa = "دفتر کامل از سرور نیامد؛ همگام‌سازی کامل نشد. دوباره تلاش کن."
+                incompleteFa = "دفتر کامل از سرور نیامد. همگام‌سازی کامل نشد. دوباره تلاش کن."
                 break
             }
             pages++
@@ -4505,12 +4528,12 @@ class AppController(
             val next = GetStatePager.nextPageArgs(outcome.result)
             if (next == null) {
                 if (outcome.result["hasMoreEntries"] == true) {
-                    incompleteFa = "بخشی از دفتر از سرور نیامد؛ همگام‌سازی کامل نشد."
+                    incompleteFa = "بخشی از دفتر از سرور نیامد. همگام‌سازی کامل نشد."
                 }
                 break
             }
             if (next == args) {
-                incompleteFa = "بخشی از دفتر از سرور نیامد؛ همگام‌سازی کامل نشد."
+                incompleteFa = "بخشی از دفتر از سرور نیامد. همگام‌سازی کامل نشد."
                 break
             }
             args = next
@@ -4518,7 +4541,7 @@ class AppController(
         if (pages >= GetStatePager.MAX_PAGES && lastHasMore &&
             incompleteFa == null
         ) {
-            incompleteFa = "دفتر خیلی بزرگ است و کامل نیامد؛ همگام‌سازی کامل نشد."
+            incompleteFa = "دفتر خیلی بزرگ است و کامل نیامد. همگام‌سازی کامل نشد."
         }
         val result = firstPage ?: return PullResult(false, errorFa = "سرور جواب نداد.")
         val serverEntries = allServerEntries
@@ -4654,7 +4677,7 @@ class AppController(
                 }
                 store.saveSettings(
                     merged, serverUpdatedAt,
-                    "همگام‌سازی از سرور", doctorConfirmed = false,
+                    "همگام‌سازی با سرور", doctorConfirmed = false,
                     before = settingsMap,
                 )
                 settingsMap = merged
@@ -4741,6 +4764,8 @@ class AppController(
 
     private suspend fun loadFamilyState() {
         val roleRaw = prefs.blob(FAMILY_ROLE_KEY)
+        familyRoleExplicit = FamilyDeviceRole.fromWire(roleRaw) != null ||
+            FamilyDeviceRole.inferFromDeviceName(syncConfig.deviceName) != null
         familyDeviceRole = FamilyDeviceRole.fromWire(roleRaw)
             ?: FamilyDeviceRole.inferFromDeviceName(syncConfig.deviceName)
             ?: FamilyDeviceRole.MOTHER
@@ -4767,7 +4792,7 @@ class AppController(
         val encodedMsgs = Json.stringify(familyMessages.map(::familyMessageToMap))
         val encodedNotified = notifiedFamilyMsgIds.toList().takeLast(50).joinToString("\n")
         scope.launch {
-            prefs.putBlob(FAMILY_ROLE_KEY, familyDeviceRole.wire)
+            if (familyRoleExplicit) prefs.putBlob(FAMILY_ROLE_KEY, familyDeviceRole.wire)
             prefs.putBlob(FAMILY_MSG_KEY, encodedMsgs)
             prefs.putBlob(FAMILY_NOTIFIED_KEY, encodedNotified)
         }
@@ -4776,7 +4801,7 @@ class AppController(
     private fun notifyNewFamilyMessagesIfNeeded() {
         var changed = false
         for (msg in familyMessages) {
-            if (!msg.isForRole(familyDeviceRole) || msg.isReadBy(familyDeviceRole)) continue
+            if ((familyRoleExplicit && !msg.isForRole(familyDeviceRole)) || msg.isReadBy(familyDeviceRole)) continue
             // Never notify the sender's own phone.
             if (msg.senderDeviceId != null &&
                 msg.senderDeviceId == syncConfig.deviceId) continue
@@ -4794,6 +4819,7 @@ class AppController(
         val role = FamilyDeviceRole.fromWire(roleWire) ?: return
         if (role == FamilyDeviceRole.ALL) return
         familyDeviceRole = role
+        familyRoleExplicit = true
         applyActiveEducationProfile()
         persistFamilyState()
         refreshAll()
@@ -4882,7 +4908,7 @@ class AppController(
                         scope.launch { syncNowInternal(pull = false) }
                     }
                     "پیام برای ${target.labelFa} ثبت شد و در صف ارسال " +
-                        "است؛ وقتی وصل شد می‌رسد."
+                        "است. وقتی وصل شد، می‌رسد."
                 } else {
                     "پیام روی این گوشی ثبت شد، ولی وارد صف ارسال نشد؛ " +
                         "دوباره تلاش کن."
@@ -4930,7 +4956,7 @@ class AppController(
             runCatching {
                 store.saveSettings(
                     nextMap, settingsUpdatedAt ?: isoOf(now()),
-                    "تأیید دیدن پیام خانواده", doctorConfirmed = false,
+                    "تأیید اینکه پیام خانواده را دیده‌اید", doctorConfirmed = false,
                     before = prevMap,
                 )
             }
@@ -4944,7 +4970,7 @@ class AppController(
                             "updateSettings",
                             updateSettingsArgs(
                                 nextMap, pin,
-                                "تأیید دیدن پیام خانواده",
+                                "تأیید اینکه پیام خانواده را دیده‌اید",
                                 doctorConfirmed = false,
                                 expectedSettingsUpdatedAt = settingsUpdatedAt,
                             ),
@@ -4965,7 +4991,7 @@ class AppController(
                             "settings" to mapOf(
                                 "familyMessages" to familyMessages.map(::familyMessageToMap),
                             ),
-                            "reason" to "تأیید دیدن پیام خانواده",
+                            "reason" to "تأیید اینکه پیام خانواده را دیده‌اید",
                             "doctorConfirmed" to false,
                             "expectedSettingsUpdatedAt" to settingsUpdatedAt,
                         ),
@@ -5001,7 +5027,7 @@ class AppController(
         launchBusy {
             update {
                 it.copy(analysis = AnalysisUiState(
-                    statusFa = "در حال آماده‌سازی تحلیل…", busy = true,
+                    statusFa = "تحلیل دارد آماده می‌شود…", busy = true,
                 ))
             }
             val paired = syncConfig.endpoint.isNotBlank() &&
@@ -5018,14 +5044,14 @@ class AppController(
                     is ActionOutcome.Answered -> {
                         val msg = r.result.str("message")
                         statusFa = if (r.result["ok"] == true) {
-                            msg ?: "درخواست تحلیل ثبت شد؛ نتیجه بعداً همین‌جا می‌آید."
+                            msg ?: "درخواست تحلیل ثبت شد. نتیجه بعداً همین‌جا می‌آید."
                         } else {
-                            msg ?: "درخواست تحلیل روی سرور ثبت نشد؛ تحلیل روی همین گوشی آماده شد."
+                            msg ?: "درخواست تحلیل روی سرور ثبت نشد. تحلیل روی همین گوشی آماده شد."
                         }
                         if (r.result["ok"] == true) pullServerState()
                     }
                     else -> statusFa =
-                        "سرور جواب نداد؛ تحلیل روی همین گوشی آماده شد."
+                        "سرور جواب نداد. تحلیل روی همین گوشی آماده شد."
                 }
             }
             if (resultFa == null) {
@@ -5045,7 +5071,7 @@ class AppController(
                     append("پیشنهاد پلکانی فعلی: ${if (titrationProposals(logEntries(), settings.dose, settings.fixedCoefficient, settings.doctorTitration, now()).isEmpty()) "ندارد" else "دارد — در خانه ببین"}.")
                     append("\nداده یادگیری: ${faNum(learning.certainEpisodes)} وعده قطعی، ")
                     append("اطمینان ${learning.confidence.name}. ")
-                    append("یادگیری فقط پیشنهاد است و بدون تأیید پزشک و مدیر دوز را عوض نمی‌کند.")
+                    append("یادگیری فقط پیشنهاد است. بدون تأیید پزشک و مدیر، دوز را عوض نمی‌کند.")
                 }
             }
             update {
@@ -5078,10 +5104,10 @@ class AppController(
             persistManagerSettingsMap(
                 next = settings,
                 nextMap = nextMap,
-                reasonFa = "تأیید رضایت مدیر برای یادگیری و تحلیل هوشمند",
+                reasonFa = "موافقت مدیر با یادگیری و تحلیل هوشمند",
                 doctorConfirmed = false,
-                localSuccessFa = "تحلیل هوشمند با رضایت مدیر روی این گوشی فعال شد.",
-                syncedSuccessFa = "تحلیل هوشمند با رضایت مدیر فعال و روی سرور ذخیره شد.",
+                localSuccessFa = "تحلیل هوشمند با موافقت مدیر روی این گوشی فعال شد.",
+                syncedSuccessFa = "تحلیل هوشمند با موافقت مدیر فعال و روی سرور ذخیره شد.",
                 onError = { err ->
                     update { it.copy(analysis = it.analysis.copy(errorFa = err, messageFa = null)) }
                 },
@@ -5122,7 +5148,7 @@ class AppController(
             settingsMap = nextMap
             store.saveSettings(
                 nextMap, settingsUpdatedAt ?: isoOf(now()),
-                "قطع رضایت مدیر و پاک کردن تحلیل هوشمند",
+                "لغو موافقت مدیر و پاک کردن تحلیل هوشمند",
                 doctorConfirmed = false,
                 before = baseMap,
             )
@@ -5130,13 +5156,13 @@ class AppController(
             queuePending = counts.first; queueFailed = counts.second
             val paired = syncConfig.endpoint.isNotBlank() &&
                 secrets.readToken() is SecretRead.Present
-            var msg = "رضایت قطع شد، تحلیل روی گوشی پاک شد و پاک کردن روی سرور بعد از وصل شدن انجام می‌شود."
+            var msg = "موافقت لغو شد. تحلیل روی گوشی پاک شد. پاک کردن روی سرور بعد از وصل شدن انجام می‌شود."
             if (paired) {
                 when (val r = sync.callPinWrite(
                     "updateSettings",
                     updateSettingsArgs(
                         nextMap, managerPin!!,
-                        "قطع رضایت مدیر و پاک کردن تحلیل هوشمند",
+                        "لغو موافقت مدیر و پاک کردن تحلیل هوشمند",
                         doctorConfirmed = false,
                         expectedSettingsUpdatedAt = settingsUpdatedAt,
                     ),
@@ -5146,7 +5172,7 @@ class AppController(
                             settingsStampAfterSave(r.result, null)?.let {
                                 settingsUpdatedAt = it
                             }
-                            msg = "رضایت قطع شد؛ تحلیل روی گوشی پاک شد و روی سرور هم ثبت شد."
+                            msg = "موافقت لغو شد. تحلیل روی گوشی پاک شد و روی سرور هم ثبت شد."
                         }
                     }
                     else -> Unit // Local clear already done.
@@ -5155,7 +5181,7 @@ class AppController(
             update {
                 it.copy(
                     analysis = AnalysisUiState(
-                        statusFa = "رضایت قطع شد و تحلیل هوشمند خاموش است.",
+                        statusFa = "موافقت لغو شد و تحلیل هوشمند خاموش است.",
                         resultFa = null,
                         busy = false,
                         aiEnabled = false,
@@ -5213,7 +5239,7 @@ class AppController(
             prefs.putBlob(EDUCATION_MIGRATED_KEY, "1")
         } else {
             legacyEducationNoteFa = if (legacyUnattributedLessonIds.isEmpty()) null
-            else "چند درس در نسخه قبل ثبت شده بود، اما مشخص نبود چه کسی خوانده است؛ پس برای کسی خودکار تیک نخورد."
+            else "چند درس در نسخه قبل ثبت شده بود، ولی معلوم نبود کی خوانده. برای همین برای کسی خودکار تیک نخورد."
         }
         applyActiveEducationProfile()
         // Fresh tip on every app entry: rotate once per process.
@@ -5303,7 +5329,7 @@ class AppController(
             ))
             update {
                 it.copy(backupMessageFa =
-                    "محل ذخیره فایل پشتیبان را انتخاب کن؛ توکن و آدرس سرور داخل فایل نیست. اگر انتخاب را لغو کنی فایلی ساخته نمی‌شود.")
+                    "جای ذخیره فایل پشتیبان را انتخاب کن. توکن و آدرس سرور داخل فایل نیست. اگر لغو کنی، فایلی ساخته نمی‌شود.")
             }
         }
     }
@@ -5325,7 +5351,7 @@ class AppController(
             }
             val candidate = backupSettingsCandidate ?: run {
                 update { it.copy(backupMessageFa =
-                    "تنظیمات بکاپی برای اعمال نیست؛ اول فایل پشتیبان را برگردان.") }
+                    "تنظیماتی برای اعمال از بکاپ نیست. اول فایل پشتیبان را برگردان.") }
                 return@launchBusy
             }
             val merged = LinkedHashMap(candidate)
@@ -5338,27 +5364,27 @@ class AppController(
             settingsMap = merged; settings = settingsFromMap(merged)
             backupSettingsCandidate = null
             update { it.copy(backupSettingsAvailable = false,
-                backupMessageFa = "تنظیمات فایل پشتیبان روی همین گوشی اعمال شد؛ برای سرور، مدیر باید دستور پزشک را ذخیره کند.") }
+                backupMessageFa = "تنظیمات فایل پشتیبان روی همین گوشی اعمال شد. برای سرور، مدیر باید دستور پزشک را ذخیره کند.") }
             refreshAll()
         }
     }
     fun onBackupFilePicked(content: String?) {
         if (!managerSessionValid()) {
             update { it.copy(backupMessageFa =
-                "بازیابی پشتیبان فقط با رمز مدیر انجام می‌شود؛ چیزی عوض نشد.") }
+                "بازیابی پشتیبان فقط با رمز مدیر انجام می‌شود. چیزی عوض نشد.") }
             navigate(Destination.MANAGER_PIN)
             return
         }
         if (content == null) {
             update {
-                it.copy(backupMessageFa = "فایلی انتخاب نشد؛ چیزی عوض نشد.")
+                it.copy(backupMessageFa = "فایلی انتخاب نشد. چیزی عوض نشد.")
             }
             return
         }
         launchBusy {
             if (content.length > 10_000_000) {
                 update { it.copy(backupMessageFa =
-                    "فایل پشتیبان خیلی بزرگ است و خوانده نشد؛ چیزی عوض نشد.") }
+                    "فایل پشتیبان خیلی بزرگ است و خوانده نشد. چیزی عوض نشد.") }
                 return@launchBusy
             }
             val existingIds = entries.mapNotNull { it.clientMutationId }
@@ -5383,7 +5409,7 @@ class AppController(
                     val kind = e.str("kind")
                     when {
                         payload?.bool("unverifiedImport") == true ->
-                            "در فایل پشتیبان تأییدنشده علامت خورده بود"
+                            "در فایل پشتیبان «تأییدنشده» علامت خورده بود"
                         kind == "meal" -> {
                             val g = payload?.num("glucose")
                             val fu = payload?.num("finalUnits")
@@ -5440,7 +5466,7 @@ class AppController(
                     backupSettingsAvailable = plan.settingsCandidate != null,
                     backupMessageFa =
                         "${faNum(rows.size)} ثبت برگشت؛ ${faNum(plan.unverifiedCount)} تأییدنشده (در محاسبه دوز و یادگیری نیست)؛ ${faNum(plan.skippedDuplicate)} تکراری رد شد و ${faNum(plan.skippedInvalid)} نامعتبر وارد نشد. " +
-                        "دفتر فعلی پاک نشد. تنظیمات داخل فایل خودکار اعمال نشد؛ اگر لازم است مدیر از دستور پزشک بررسی و ذخیره کند.",
+                        "دفتر فعلی پاک نشد. تنظیمات داخل فایل خودکار اعمال نشد. اگر لازم است، مدیر از دستور پزشک بررسی و ذخیره کند.",
                 )
             }
             refreshAll()

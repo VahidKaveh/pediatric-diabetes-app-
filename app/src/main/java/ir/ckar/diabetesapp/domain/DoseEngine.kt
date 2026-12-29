@@ -139,11 +139,11 @@ fun calculateDose(
             normalFinalUnits = 0.0, foodInsulin = 0.0, correction = 0.0,
             fatProteinExtraUnits = 0.0, raw = 0.0, roundedUp = false,
             exactThreshold = false,
-            reasonFa = "وعده یا ضریب غذا مشخص نیست؛ از تیم درمان بپرس.",
+            reasonFa = "وعده یا ضریب غذا معلوم نیست. از تیم درمان بپرس.",
             activeInsulin = null, minutesSinceRapid = null,
             duplicateWarning = false, ketoneAlert = false,
             warningsFa = listOf(
-                "وعده یا ضریب غذا مشخص نیست؛ این حساب قابل اعتماد نیست.",
+                "وعده یا ضریب غذا معلوم نیست. این حساب قابل اعتماد نیست.",
             ),
             iobTrust = 1.0,
         )
@@ -176,13 +176,13 @@ fun calculateDose(
         /* test29: neutral — whether a correction is given is the
            correction decision's sentence, never this warning's. */
         warningsFa += "قند بالاست؛ ۲ ساعت دیگر قند را دوباره بگیر. " +
-            "اگر آن وقت هم بالا بود یا بیمار/علامت‌دار بود، کتون تست می‌شود."
+            "اگر آن موقع هم بالا بود یا بیمار بود یا علامت داشت، کتون تست می‌شود."
     }
     if (glucose > 400) {
-        warningsFa += "قند خیلی بزرگ است؛ یک صفر اضافه ننوشتی؟"
+        warningsFa += "قند خیلی بزرگ است. یک صفر اضافه ننوشتی؟"
     }
     if (foodUnits > 10) {
-        warningsFa += "جمع غذا خیلی زیاد است؛ مقدارها درست است؟"
+        warningsFa += "جمع غذا خیلی زیاد است. مقدارها درست است؟"
     }
     if (ctx.hasUnknownCarbs) {
         warningsFa += "خوراکی نامشخص در حساب نیامده و صفر حساب نشده است؛ " +
@@ -204,7 +204,7 @@ fun calculateDose(
     }
     if (ctx.pendingInsulin) {
         warningsFa += "یک انسولین ثبت شده ولی هنوز معلوم نیست زده شده یا " +
-            "نه؛ اول همان را روشن کن."
+            "نه. اول همان را روشن کن."
     }
     if (exactThreshold && !ctx.glucoseContextOnly &&
         !s.exactThresholdDoctorConfirmed
@@ -224,7 +224,7 @@ fun calculateDose(
             foodInsulin = foodInsulin, correction = correction,
             fatProteinExtraUnits = fatExtraStep, raw = raw,
             roundedUp = roundedUp, exactThreshold = exactThreshold,
-            reasonFa = "قند زیر حد افت است؛ اول حالت افت قند.",
+            reasonFa = "قند زیر حد افت است. اول حالت افت قند را روشن کن.",
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = false, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
@@ -242,7 +242,7 @@ fun calculateDose(
             fatProteinExtraUnits = fatExtraStep, raw = raw,
             roundedUp = roundedUp, exactThreshold = exactThreshold,
             reasonFa = "افت قند هنوز تمام نشده؛ اول همان را تمام کن و " +
-                "قند را دوباره بگیر. الان انسولین نزن.",
+                "دوباره قند بگیر. الان انسولین نزن.",
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = false, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
@@ -328,7 +328,7 @@ fun calculateDose(
         if (anyActiveRapid) {
             warningsFa += "هنوز از انسولین سریع قبلی اثر مانده است؛ دوز " +
                 "وعده طبق دستور پزشک است و اپ خودش کم نمی‌کند. اگر این " +
-                "وعده زودتر از معمول است از تیم درمان بپرس."
+                "وعده زودتر از معمول است، از تیم درمان بپرس."
         }
         /* A rapid stamped AFTER this entry is not a prior dose. */
         val pastMinutes = (listOfNotNull(minutesSinceRapid) + recentMinutes)
@@ -353,12 +353,12 @@ fun calculateDose(
                         "می‌شود؛ حدود ${faNum(foodUnits * 15)} گرم " +
                         "کربوهیدرات این وعده پوشش انسولین جدا نمی‌گیرد."
                 } else {
-                    "حساب دستور پزشک صفر شد؛ انسولین لازم نیست."
+                    "حساب طبق دستور پزشک صفر شد. انسولین لازم نیست."
                 }
             } else if (ctx.mergedCorrection) {
-                "غذا و اصلاحی با هم حساب شد؛ اصلاحی جدا نزن، فقط همین یک تزریق."
+                "غذا و اصلاحی با هم حساب شد. اصلاحی جدا نزن. فقط همین یک تزریق."
             } else {
-                "بر اساس دستور پزشک و مقدار غذا حساب شد؛ بعد غذا بزن."
+                "طبق دستور پزشک و مقدار غذا حساب شد. بعد غذا بزن."
             },
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = duplicateWarning,

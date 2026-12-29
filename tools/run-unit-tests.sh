@@ -50,5 +50,7 @@ CP="app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug
   ir.ckar.diabetesapp.domain.Test29FixesTest \
   ir.ckar.diabetesapp.integration.Test29ControllerTest \
   ir.ckar.diabetesapp.domain.Test30DismissStaleTest \
-  ir.ckar.diabetesapp.domain.Test31FoodFamilyDndTipTest
+  ir.ckar.diabetesapp.domain.Test31FoodFamilyDndTipTest \
+  ir.ckar.diabetesapp.domain.Test31EditPolicyReportTest \
+  ir.ckar.diabetesapp.domain.Test33DoctorTableTest
 "$TOOLCHAIN_DIR/jdk/bin/java" -cp "$CP" ir.ckar.diabetesapp.domain.DomainGoldenTestsKt

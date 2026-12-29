@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }.isSuccess
                         if (!ok) viewModel.controller.showNotice(
-                            "صفحه تنظیمات آلارم تمام‌صفحه باز نشد؛ از تنظیمات گوشی ← برنامه‌ها ← برنامه دیابت ← اعلان‌ها فعالش کن.")
+                            "صفحه آلارم تمام‌صفحه باز نشد. برو تنظیمات گوشی ← برنامه‌ها ← برنامه دیابت ← اعلان‌ها و روشنش کن.")
                     },
                     openDndSettings = {
                         val ok = runCatching {
@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }.isSuccess
                         if (!ok) viewModel.controller.showNotice(
-                            "صفحه اجازه مزاحم نشوید باز نشد؛ از تنظیمات گوشی ← اعلان‌ها ← مزاحم نشوید، برنامه دیابت را روشن کن.")
+                            "صفحه اجازه «مزاحم نشوید» باز نشد. برو تنظیمات گوشی ← اعلان‌ها ← مزاحم نشوید و برنامه دیابت را روشن کن.")
                     },
                     testAlarm = {
                         val exact = PlatformPermissions.scheduleTestAlarm(this)
@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
                             if (exact) {
                                 "آلارم آزمایشی برای یک دقیقه دیگر تنظیم شد؛ برنامه را ببند و منتظر صدا و لرزش بمان."
                             } else {
-                                "آلارم آزمایشی تنظیم شد ولی دقیق نیست؛ اول آلارم دقیق را فعال کن."
+                                "آلارم آزمایشی تنظیم شد ولی دقیق نیست. اول آلارم دقیق را روشن کن."
                             }
                         )
                     },
@@ -238,10 +238,11 @@ class MainActivity : ComponentActivity() {
     private fun handleEffect(effect: AppEffect) {
         when (effect) {
             is AppEffect.ShareTextFile -> {
-                val file: File = if (effect.pdfLinesFa != null) {
-                    ReportExporter.writePdf(
+                val file: File = if (effect.pdfDoctorRows != null) {
+                    ReportExporter.writeDoctorPdf(
                         this, effect.fileName, effect.titleFa,
-                        effect.pdfLinesFa,
+                        effect.pdfDoctorRows, effect.pdfFoodRows,
+                        effect.pdfStatsLinesFa,
                     )
                 } else {
                     ReportExporter.writeTextFile(

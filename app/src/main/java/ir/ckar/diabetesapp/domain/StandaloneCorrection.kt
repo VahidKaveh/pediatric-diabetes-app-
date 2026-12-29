@@ -92,7 +92,7 @@ fun decideStandaloneCorrection(
     } || ketoneNow == "large"
     if (illRecent) return base(
         PostMealCorrectionOutcome.BLOCKED,
-        "امروز بیمار/علامت‌دار است یا کتون زیاد بوده؛ اصلاحی خودکار نزن. طبق برنامه روز بیماری و تیم درمان عمل کن و قند و کتون را دوباره چک کن.",
+        "امروز بیمار/علامت‌داره یا کتون زیاد بوده؛ اصلاحی خودکار نزن. طبق برنامه روز بیماری و تیم درمان عمل کن و قند و کتون رو دوباره چک کن.",
     )
     val pending = entries.firstOrNull {
         it.trusted && it.deletedAtMs == null && it.kind == EntryKind.MEAL &&
@@ -115,7 +115,7 @@ fun decideStandaloneCorrection(
     if (rapidAfterManual != null) return base(
         PostMealCorrectionOutcome.BLOCKED,
         "بعد از ساعتی که نوشتی یک انسولین سریع ثبت شده؛ الان اصلاحی " +
-            "خودکار نزن. اول همان را روشن کن یا از تیم درمان بپرس.",
+            "خودکار نزن. اول همون رو روشن کن یا از تیم درمان بپرس.",
         prevUnits = rapidAfterManual.actualUnits
             ?: rapidAfterManual.finalUnits,
         prevAt = rapidAfterManual.occurredAtMs,

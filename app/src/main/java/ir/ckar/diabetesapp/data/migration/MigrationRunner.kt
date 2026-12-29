@@ -108,7 +108,7 @@ class MigrationRunner(
                 settingsImported = true
             }
         } else if (plan.localSettings != null) {
-            notes.add("تنظیمات قدیمی با تنظیمات فعلی فرق داشت و خودکار عوض نشد؛ مدیر باید انتخاب کند.")
+            notes.add("تنظیمات قدیمی با تنظیمات فعلی فرق داشت و خودکار عوض نشد. مدیر باید انتخاب کند.")
         }
 
         // PIN hash into encrypted storage (never plaintext prefs).
@@ -185,7 +185,7 @@ class MigrationRunner(
             )
             endpointImported = true
             if (!hasToken) {
-                notes.add("آدرس سرور منتقل شد ولی توکنی نبود؛ دوباره جفت‌سازی لازم است.")
+                notes.add("آدرس سرور منتقل شد، ولی توکنی نبود. دوباره جفت‌سازی لازم است.")
             }
         }
 

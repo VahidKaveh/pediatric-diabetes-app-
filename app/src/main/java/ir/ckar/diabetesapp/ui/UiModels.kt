@@ -125,6 +125,9 @@ data class FoodUiItem(
      *  alternative; null unless illness is ticked and the food
      *  is selected. Warning only — never blocks continuing. */
     val illnessWarningFa: String? = null,
+    val customaryUnitFa: String = "سهم معمول",
+    val quantityStep: Double = 0.5,
+    val customaryAmount: Double = 0.0,
 )
 
 data class MealUiState(

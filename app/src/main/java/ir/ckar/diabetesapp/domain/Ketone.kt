@@ -19,10 +19,10 @@ enum class KetoneSymptom(val wire: String, val fa: String) {
     ABDOMINAL_PAIN("abdominal_pain", "دل‌درد"),
     FAST_BREATHING("fast_breathing", "نفسش تند است"),
     FRUITY_BREATH("fruity_breath", "بوی میوه‌ای دهان"),
-    DROWSINESS("drowsiness", "خواب‌آلود / بی‌حال است"),
-    POOR_INTAKE("poor_intake", "کم می‌خورد / نمی‌نوشد"),
+    DROWSINESS("drowsiness", "خواب‌آلود است یا بی‌حال"),
+    POOR_INTAKE("poor_intake", "کم می‌خورد یا نمی‌نوشد"),
     DEHYDRATION("dehydration", "کم‌آب شده"),
-    MISSED_INSULIN("missed_insulin", "انسولین جا افتاده / نامطمئن");
+    MISSED_INSULIN("missed_insulin", "معلوم نیست انسولین زده شده یا نه");
 
     val isDanger: Boolean
         get() = this in DANGER

@@ -85,3 +85,52 @@ class Test31EditPolicyReportTest {
                 .any { it.contains("نان") })
     }
 }
+
+
+class Test33DoctorTableTest {
+    @org.junit.Test fun structuredCellsStaySeparate() {
+        val base = java.time.Instant.parse("2026-12-28T06:00:00Z")
+            .toEpochMilli() // 09:30 Tehran, breakfast
+        val logs = listOf(
+            LogEntry(id = "n3", kind = EntryKind.GLUCOSE, status = "done",
+                occurredAtMs = base - 6 * 3600_000L - 1800_000L,
+                glucose = 317.0), // 03:00 Tehran
+            LogEntry(id = "b", kind = EntryKind.BASAL, status = "done",
+                occurredAtMs = base + 3600_000L, basalUnits = 22.0),
+            LogEntry(id = "m", kind = EntryKind.MEAL, status = "injected",
+                occurredAtMs = base, meal = MealKey.BREAKFAST,
+                glucose = 297.0, foodUnits = 3.5, actualUnits = 6.0,
+                coefficient = 1.5,
+                items = listOf(EntryItem(name = "نان جو"))),
+            LogEntry(id = "g", kind = EntryKind.GLUCOSE, status = "done",
+                occurredAtMs = base + 2 * 3600_000L, glucose = 210.0),
+            LogEntry(id = "l", kind = EntryKind.MEAL, status = "injected",
+                occurredAtMs = base + 3 * 3600_000L, meal = MealKey.LUNCH,
+                glucose = 205.0, foodUnits = 2.0, actualUnits = 5.0),
+            LogEntry(id = "c", kind = EntryKind.MEAL, status = "injected",
+                occurredAtMs = base + 5 * 3600_000L, meal = MealKey.LUNCH,
+                glucose = 260.0, actualUnits = 2.0,
+                dosePurpose = "post_meal_correction"),
+        )
+        val rows = doctorTableRows(
+            logs, base - 86400000L, base + 86400000L)
+        org.junit.Assert.assertEquals(1, rows.size)
+        val r = rows[0]
+        // Every value in its own cell, in the doctor's columns.
+        org.junit.Assert.assertEquals(22.0, r.basalMorning!!, 0.0)
+        org.junit.Assert.assertEquals(6.0, r.rapidMorning!!, 0.0)
+        org.junit.Assert.assertEquals(5.0, r.insulinNoonBefore!!, 0.0)
+        org.junit.Assert.assertEquals(2.0, r.insulinNoonAfter!!, 0.0)
+        org.junit.Assert.assertNull(r.insulinNightBefore)
+        org.junit.Assert.assertEquals(297.0, r.glucoseMorningBefore!!, 0.0)
+        org.junit.Assert.assertEquals(210.0, r.glucoseMorningAfter!!, 0.0)
+        org.junit.Assert.assertEquals(205.0, r.glucoseNoonBefore!!, 0.0)
+        org.junit.Assert.assertEquals(317.0, r.night3!!, 0.0)
+        // Food report is separate and excludes the correction dose.
+        val food = foodReportRows(logs, base - 86400000L, base + 86400000L)
+        org.junit.Assert.assertEquals(2, food.size)
+        org.junit.Assert.assertEquals(3.5, food[0].foodUnits!!, 0.0)
+        org.junit.Assert.assertEquals(52.5, food[0].carbsG!!, 0.0)
+        org.junit.Assert.assertEquals(1.5, food[0].coefficient!!, 0.0)
+    }
+}

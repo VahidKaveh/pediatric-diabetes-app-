@@ -133,9 +133,14 @@ fun nextUnreadMessageFor(
     messages: List<FamilyMessage>,
     deviceRole: FamilyDeviceRole,
     deviceId: String? = null,
+    roleExplicit: Boolean = true,
 ): FamilyMessage? = messages
     .sortedByDescending { it.createdAtMs }
     .firstOrNull {
-        it.isForRole(deviceRole) && !it.isReadBy(deviceRole) &&
-            (deviceId == null || it.senderDeviceId != deviceId)
+        // When this phone never chose a role, show every unread
+        // message instead of silently hiding it behind the default.
+        (!roleExplicit || it.isForRole(deviceRole)) &&
+            !it.isReadBy(deviceRole) &&
+            (deviceId == null || it.senderDeviceId != deviceId ||
+                it.isForRole(deviceRole))
     }

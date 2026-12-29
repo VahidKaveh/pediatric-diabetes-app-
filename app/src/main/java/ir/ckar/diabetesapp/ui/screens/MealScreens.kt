@@ -93,6 +93,7 @@ fun MealFoodScreen(
     var zeroConfirmed by remember { mutableStateOf(false) }
     var recipeMode by remember { mutableStateOf(false) }
     Page(
+        scrollKey = "meal-food",
         bottomBar = {
             Row(
                 Modifier.fillMaxWidth(),
@@ -228,10 +229,6 @@ fun MealFoodScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        state.selectedSummaryFa?.let {
-            InfoCard(it, Tone.ACCENT, titleFa = "انتخاب تو و جمع کربوهیدرات",
-                alwaysExpanded = true)
-        }
         state.foods.forEach { food ->
             key(food.id) { FoodRow(food, onQuantityChange) }
         }
@@ -240,6 +237,13 @@ fun MealFoodScreen(
                 state.moreFoodsLabelFa ?: "نمایش بیشتر",
                 iconRes = R.drawable.ic_chevron_down,
             ) { onShowMore() }
+        }
+        // Summary BELOW the list (test33): inserting it above the
+        // foods on first selection pushed everything down and the
+        // page appeared to jump; below, it shifts nothing visible.
+        state.selectedSummaryFa?.let {
+            InfoCard(it, Tone.ACCENT, titleFa = "انتخاب تو و جمع کربوهیدرات",
+                alwaysExpanded = true)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = state.illness,
@@ -333,18 +337,19 @@ private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
-                    onClick = { onQuantityChange(food.id, (food.quantity - 0.5).coerceAtLeast(0.0)) },
+                    onClick = { onQuantityChange(food.id, (food.quantity - food.quantityStep).coerceAtLeast(0.0)) },
                     enabled = food.quantity > 0,
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                     modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 72.dp)
                         .semantics { contentDescription = "کم کن: ${food.nameFa}" },
                 ) { Text("−", style = MaterialTheme.typography.headlineMedium) }
                 Text(
-                    if (food.quantity == 0.0) "انتخاب نشده" else faNumber(food.quantity, if (food.quantity % 1.0 == 0.0) 0 else 1),
+                    if (food.quantity == 0.0) "انتخاب نشده"
+                    else "${faNumber(food.customaryAmount, if (food.customaryAmount % 1.0 == 0.0) 0 else 1)} ${food.customaryUnitFa}",
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Button(
-                    onClick = { onQuantityChange(food.id, food.quantity + 0.5) },
+                    onClick = { onQuantityChange(food.id, food.quantity + food.quantityStep) },
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                     modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 72.dp)
                         .semantics { contentDescription = "زیاد کن: ${food.nameFa}" },

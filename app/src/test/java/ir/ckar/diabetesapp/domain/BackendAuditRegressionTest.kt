@@ -136,7 +136,7 @@ class BackendAuditRegressionTest {
             316.0, now, listOf(bf), dose, illnessNow = true,
         )
         assertEquals(PostMealCorrectionOutcome.BLOCKED, illNow.outcome)
-        assertTrue(illNow.reasonFa.contains("تب/بیماری"))
+        assertTrue(illNow.reasonFa.contains("تب، بیماری"))
 
         // Current large ketone passed directly
         val ketoneNow = decidePostMealCorrection(

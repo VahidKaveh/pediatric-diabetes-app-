@@ -33,7 +33,7 @@ fun hypoPlanFa(s: StandardsSettings, doctorText: String = ""): String {
     return "${faNum(g)} گرم قند سریع بده (حدود ${faNum(g * 10)} " +
         "میلی‌لیتر آبمیوه معمولی)، ${faNum(s.hypoMinutes)} دقیقه صبر کن " +
         "و دوباره تست بگیر. اگر هنوز زیر ${faNum(s.hypoThreshold)} بود، " +
-        "همین قدم را تکرار کن."
+        "همین قدم رو تکرار کن."
 }
 
 fun glucagonWarningFa(s: StandardsSettings, todayIso: String): String? {
@@ -78,22 +78,22 @@ fun ketoneAdviceFa(
         KetoneResult.SMALL ->
             if (plan.isNotEmpty() && sick) plan
             else "کتون کم دیده شد. مایعات بده، انسولین را قطع نکن، ۲ " +
-                "ساعت دیگر دوباره تست کن. اگر بالا رفت با پزشک تماس بگیر."
+                "ساعت دیگه دوباره تست کن. اگر بالا رفت با دکتر تماس بگیر."
         KetoneResult.TRACE ->
             if (plan.isNotEmpty() && sick) plan
             else if (sick) {
                 "کتون ناچیز است؛ در بیماری قند هر ۱ تا ۲ ساعت و کتون هر " +
-                    "۲ تا ۴ ساعت چک شود. انسولین پایه را قطع نکن."
+                    "۲ تا ۴ ساعت چک بشه. انسولین پایه رو قطع نکن."
             } else {
-                "کتون ناچیز است؛ قند و حالش را زیر نظر بگیر."
+                "کتون ناچیزه؛ قند و حالش رو زیر نظر بگیر."
             }
         KetoneResult.NEGATIVE ->
             if (plan.isNotEmpty() && sick) plan
             else if (sick) {
                 "کتون منفی است؛ در بیماری هر ۱ تا ۲ ساعت قند را چک کن و " +
-                    "مایعات بده. انسولین پایه را قطع نکن."
+                    "مایعات بده. انسولین پایه رو قطع نکن."
             } else {
-                "کتون منفی است؛ طبق برنامه معمول ادامه بده."
+                "کتون منفیه؛ طبق برنامه معمول ادامه بده."
             }
     }
 }
@@ -105,7 +105,7 @@ fun exercisePlanFa(glucose: Double?, s: StandardsSettings): String {
     if (s.exercisePlanFa.isNotBlank()) return s.exercisePlanFa.trim()
     if (glucose == null) {
         return "قبل ورزش قند را بگیر؛ خوراکی درمانی همراهش باشد. حین و " +
-            "بعد ورزش هم تست بگیر؛ افت می‌تواند شب بعد از ورزش بیاید."
+            "بعد ورزش هم تست بگیر؛ افت می‌تونه شب بعد از ورزش بیاد."
     }
     val hypo = s.hypoThreshold
     if (glucose < hypo) {
@@ -119,10 +119,10 @@ fun exercisePlanFa(glucose: Double?, s: StandardsSettings): String {
     /* At the threshold itself the ketone check applies (>=). */
     if (glucose >= s.ketoneThreshold) {
         return "قند بالای ${faNum(s.ketoneThreshold)} است: اول کتون را " +
-            "چک کن؛ با کتون متوسط/زیاد ورزش نکند و با دکتر تماس بگیر."
+            "چک کن؛ با کتون متوسط/زیاد ورزش نکنه و با دکتر تماس بگیر."
     }
     return "قند برای شروع ورزش در بازه قابل قبول است؛ خوراکی درمانی " +
-        "همراهش باشد و حین/بعد ورزش و قبل خواب تست بگیر."
+        "همراهش باشه و حین/بعد ورزش و قبل خواب تست بگیر."
 }
 
 fun bedtimePlanFa(glucose: Double?, s: StandardsSettings): String {
@@ -131,7 +131,7 @@ fun bedtimePlanFa(glucose: Double?, s: StandardsSettings): String {
     val hypo = s.hypoThreshold
     if (glucose < hypo) {
         return "قند زیر ${faNum(hypo)} است: اول افت را درمان کن و دوباره " +
-            "تست بگیر؛ بدون بالا آمدن قند نخوابد."
+            "تست بگیر؛ بدون بالا آمدن قند نخوابه."
     }
     if (glucose < hypo + 20) {
         return "قند قبل خواب پایین است: میان‌وعده قبل خواب فقط طبق " +
@@ -139,7 +139,7 @@ fun bedtimePlanFa(glucose: Double?, s: StandardsSettings): String {
             "تست بگیر."
     }
     if (glucose <= 150) {
-        return "قند قبل خواب در بازه معمول است؛ طبق برنامه معمول بخوابد."
+        return "قند قبل خواب در بازه معموله؛ طبق برنامه معمول بخوابه."
     }
     return "قند قبل خواب بالاست؛ اصلاحی فقط طبق دستور پزشک و کتون را " +
         "در آستانه تنظیمات چک کن."

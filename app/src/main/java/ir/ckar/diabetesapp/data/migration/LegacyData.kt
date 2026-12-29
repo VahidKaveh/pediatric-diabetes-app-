@@ -143,7 +143,7 @@ data class LegacyMigrationPlan(
 )
 
 const val PIN_QUEUED_FA =
-    "این ثبت رمز مدیر می‌خواست و رمز در صف نگه داشته نمی‌شود؛ دوباره با رمز مدیر ثبتش کن."
+    "این ثبت رمز مدیر می‌خواست و رمز در صف نگه داشته نمی‌شود. دوباره با رمز مدیر ثبتش کن."
 
 /**
  * Build the plan. [idGen] stamps queue items that lack a

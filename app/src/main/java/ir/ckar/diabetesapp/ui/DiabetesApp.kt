@@ -335,7 +335,7 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
                     InfoCard(
                         warning, Tone.DANGER,
                         titleFa = "داده نسخه قبلی روی این گوشی هست",
-                        summaryFa = "هیچ داده‌ای پاک نشده؛ بازیابی کن یا آدرس سرور را وارد کن.",
+                        summaryFa = "هیچ داده‌ای پاک نشده. بازیابی کن یا آدرس سرور را وارد کن.",
                     )
                 }
             }

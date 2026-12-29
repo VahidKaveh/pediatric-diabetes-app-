@@ -101,7 +101,7 @@ fun WidgetConfigContent(
                 "ویجت روی صفحه قفل گوشی نمی‌آید.",
             Tone.PLAIN,
             titleFa = "حریم خصوصی",
-            summaryFa = "آخرین قند پیش‌فرض پنهان است و ویجت روی صفحه قفل نمی‌آید.",
+            summaryFa = "آخرین قند به‌طور پیش‌فرض پنهان است و ویجت روی صفحه قفل نمی‌آید.",
         )
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp),

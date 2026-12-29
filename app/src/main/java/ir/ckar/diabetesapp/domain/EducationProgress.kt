@@ -184,7 +184,7 @@ fun migrateLegacySharedEducation(legacyCardIds: Collection<String>): LegacyEduca
     val knownIds = EDUCATION_LESSONS_FA.map { it.id }.toSet()
     val clean = legacyCardIds.map { it.trim() }.filter { it in knownIds }.toSet()
     val note = if (clean.isEmpty()) null
-    else "چند درس در نسخه قبل ثبت شده بود، اما مشخص نبود چه کسی خوانده است؛ پس برای کسی خودکار تیک نخورد."
+    else "چند درس در نسخه قبل ثبت شده بود، ولی معلوم نبود کی خوانده. برای همین برای کسی خودکار تیک نخورد."
     return LegacyEducationMigrationResult(
         unattributedLessonIds = clean,
         noteFa = note,

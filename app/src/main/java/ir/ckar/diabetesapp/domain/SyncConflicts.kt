@@ -44,7 +44,7 @@ fun detectSyncConflicts(
         conflicts += SyncConflict(
             kind = SyncConflictKind.REMOTE_EDIT_CONFLICT,
             titleFa = "تعارض در ویرایش ثبت",
-            messageFa = "یک ثبت هم‌زمان روی دو گوشی عوض شده است. دفتر را ببین و نسخه درست را نگه دار.",
+            messageFa = "یک ثبت هم‌زمان روی دو گوشی عوض شده. دفتر رو ببین و نسخه درست رو نگه دار.",
         )
     }
 
@@ -65,7 +65,7 @@ fun detectSyncConflicts(
         conflicts += SyncConflict(
             kind = SyncConflictKind.DUPLICATE_BASAL,
             titleFa = "دو انسولین پایه امروز",
-            messageFa = "دو انسولین پایه برای امروز ثبت شده است. دفتر را بررسی کن تا دوز تکراری نماند.",
+            messageFa = "دو انسولین پایه برای امروز ثبت شده. دفتر رو بررسی کن تا دوز تکراری نمونه.",
             entryKeys = basalToday.map { it.key },
         )
     }
@@ -85,7 +85,7 @@ fun detectSyncConflicts(
             conflicts += SyncConflict(
                 kind = SyncConflictKind.DUPLICATE_MEAL_INJECTION,
                 titleFa = "دو تزریق نزدیک به هم",
-                messageFa = "دو تزریق نزدیک به هم روی گوشی‌ها ثبت شده است. دفتر را بررسی کن.",
+                messageFa = "دو تزریق نزدیک به هم روی گوشی‌ها ثبت شده. دفتر رو بررسی کن.",
                 entryKeys = listOf(prev.key, cur.key),
             )
             break
@@ -110,7 +110,7 @@ fun detectSyncConflicts(
             conflicts += SyncConflict(
                 kind = SyncConflictKind.CONFLICTING_GLUCOSE,
                 titleFa = "دو قند متفاوت",
-                messageFa = "دو عدد قند متفاوت در چند دقیقه ثبت شده است. عدد درست را در دفتر نگه دار.",
+                messageFa = "دو عدد قند متفاوت در چند دقیقه ثبت شده. عدد درست رو در دفتر نگه دار.",
                 entryKeys = listOf(prev.key, cur.key),
             )
             break

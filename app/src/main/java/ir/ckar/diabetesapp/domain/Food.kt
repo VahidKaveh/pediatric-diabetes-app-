@@ -81,6 +81,44 @@ data class FoodItem(
 
 const val FOOD_PAGE_SIZE = 6
 
+
+/** Customary household unit of a food (spoon, glass, piece, palm…)
+ *  derived from its reference label, with the natural +/- step in
+ *  reference portions. Weight entry stays optional below it. */
+data class CustomaryUnit(val labelFa: String, val step: Double)
+
+fun customaryUnitOf(food: FoodItem): CustomaryUnit {
+    val label = food.referenceLabelFa
+    val amount = food.amountPerRef
+    val unit = food.amountUnitFa
+    if (amount != null && amount > 0 && !unit.isNullOrBlank()) {
+        return CustomaryUnit(unit, 1.0 / amount)
+    }
+    return when {
+        "قاشق" in label -> CustomaryUnit("قاشق", 0.2)
+        "لیوان" in label -> CustomaryUnit("لیوان", 0.5)
+        "کف دست" in label -> CustomaryUnit("کف دست", 0.5)
+        "عدد" in label -> CustomaryUnit("عدد", 1.0)
+        "برش" in label -> CustomaryUnit("برش", 1.0)
+        "حبه" in label -> CustomaryUnit("حبه", 1.0)
+        "مشت" in label -> CustomaryUnit("مشت", 0.5)
+        "کاسه" in label -> CustomaryUnit("کاسه", 0.5)
+        "پیمانه" in label -> CustomaryUnit("پیمانه", 0.5)
+        else -> CustomaryUnit("سهم معمول", 0.5)
+    }
+}
+
+/** Quantity in customary units for display (e.g. 10 spoons). */
+fun customaryAmountOf(food: FoodItem, quantity: Double): Double {
+    val amount = food.amountPerRef
+    return if (amount != null && amount > 0) quantity * amount
+    else quantity / customaryUnitOf(food).step *
+        when (customaryUnitOf(food).labelFa) {
+            "قاشق" -> 1.0
+            else -> customaryUnitOf(food).step
+        }
+}
+
 fun nextShowCount(current: Int, total: Int): Int {
     val cur = if (current > 0) current else FOOD_PAGE_SIZE
     val tot = if (total > 0) total else 0
@@ -98,9 +136,17 @@ fun paginateFoods(
     foods: List<FoodItem>, showCount: Int, selectedIds: Set<String>,
 ): FoodPage {
     val budget = max(FOOD_PAGE_SIZE, showCount)
-    val selected = foods.filter { it.id in selectedIds }
-    val rest = foods.filter { it.id !in selectedIds }
-    val visible = selected + rest.take(max(0, budget - selected.size))
+    /* Scroll stability (test33): selecting a food must never move a
+     * food that is already on screen. The old code pulled every
+     * selected food to the top, so tapping + made the page appear
+     * to jump up. Keep the first page in its original order and
+     * append only selected foods that fall beyond it, in original
+     * order, below everything already visible. */
+    val head = foods.take(budget)
+    val headIds = head.mapTo(HashSet()) { it.id }
+    val extraSelected = foods.drop(budget)
+        .filter { it.id in selectedIds && it.id !in headIds }
+    val visible = head + extraSelected
     return FoodPage(
         visible = visible,
         totalCount = foods.size,

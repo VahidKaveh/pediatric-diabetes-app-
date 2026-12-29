@@ -82,27 +82,36 @@ class FoodSearchPagingTest {
         assertFalse(few.hasMore)
     }
 
-    @Test fun selectedFoodPinnedInsidePageBudget() {
+    @Test fun selectingFoodNeverMovesVisibleFoods() {
+        // test33 scroll-jump regression: tapping + on a food must
+        // not reorder anything already on screen (the old code
+        // pulled the pick to the top and the page jumped up).
         val results = searchFoods(foods, "شیر")
-        // Selected inside the first page: same set, pinned first.
-        val inPage = paginateFoods(results, 6, setOf("banana-milk"))
-        assertEquals(6, inPage.visible.size)
-        assertEquals("banana-milk", inPage.visible.first().id)
-        assertEquals(
-            ids(results.take(6)).toSet(), ids(inPage.visible).toSet())
-        // Selected deep in the list: pulled to the top, still 6.
+        val before = paginateFoods(results, 6, emptySet())
+        // Selected inside the first page: order is untouched.
+        val inPageId = results[3].id
+        val inPage = paginateFoods(results, 6, setOf(inPageId))
+        assertEquals(ids(before.visible), ids(inPage.visible))
+        // Selected deep in the list: first page untouched, the
+        // pick is appended below it, never pulled to the top.
         val deepId = results[20].id
         val deep = paginateFoods(results, 6, setOf(deepId))
-        assertEquals(6, deep.visible.size)
-        assertEquals(deepId, deep.visible.first().id)
-        assertEquals(
-            ids(results.take(5)), ids(deep.visible.drop(1)))
+        assertEquals(7, deep.visible.size)
+        assertEquals(ids(before.visible), ids(deep.visible.take(6)))
+        assertEquals(deepId, deep.visible.last().id)
         assertTrue(deep.hasMore)
+        // Several deep picks keep their original relative order.
+        val deepIds = listOf(results[20].id, results[9].id)
+        val several = paginateFoods(results, 6, deepIds.toSet())
+        assertEquals(ids(before.visible), ids(several.visible.take(6)))
+        assertEquals(
+            listOf(results[9].id, results[20].id),
+            ids(several.visible.drop(6)))
         // More selected than one page: every pick stays visible.
         val many = ids(results.take(8)).toSet()
         val all = paginateFoods(results, 6, many)
         assertEquals(8, all.visible.size)
-        assertEquals(many, ids(all.visible).toSet())
+        assertEquals(ids(results.take(8)), ids(all.visible))
         // A selected food outside the results changes nothing.
         val outside = paginateFoods(results, 6, setOf("sangak"))
         assertEquals(ids(results.take(6)), ids(outside.visible))

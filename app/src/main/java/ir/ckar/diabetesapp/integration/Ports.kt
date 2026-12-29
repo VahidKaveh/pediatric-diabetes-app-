@@ -176,7 +176,13 @@ sealed interface AppEffect {
     data class ShareTextFile(
         val fileName: String, val mimeType: String,
         val titleFa: String, val content: String,
-        val pdfLinesFa: List<String>? = null,
+        // Structured doctor-report PDF (test33): table rows, not
+        // pipe-joined text lines.
+        val pdfDoctorRows:
+            List<ir.ckar.diabetesapp.domain.DoctorTableRow>? = null,
+        val pdfFoodRows:
+            List<ir.ckar.diabetesapp.domain.FoodReportRow> = emptyList(),
+        val pdfStatsLinesFa: List<String> = emptyList(),
     ) : AppEffect
     data class SaveTextFile(
         val fileName: String, val mimeType: String, val content: String,

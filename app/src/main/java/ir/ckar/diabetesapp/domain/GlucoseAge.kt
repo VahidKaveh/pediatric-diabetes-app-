@@ -148,19 +148,19 @@ fun snackFlowMessageFa(state: SnackFlowState): String = when (state) {
             last != null ->
                 if ((state.ageMinutes ?: 999) <= GLUCOSE_FRESH_MINUTES) {
                     "این خوراکی انسولین غذا نمی‌خواهد؛ قند تازه اگر بالای " +
-                        "مرز باشد اصلاحی دستور پزشک حساب می‌شود."
+                        "اصلاحی طبق دستور پزشک حساب می‌شود."
                 } else {
                     "این خوراکی انسولین نمی‌خواهد؛ قند قبلی کهنه فقط برای " +
-                        "اطلاع ثبت می‌شود و در محاسبه اعمال نمی‌شود."
+                        "و در محاسبه اعمال نمی‌شود."
                 }
             else ->
                 "این خوراکی انسولین غذا نمی‌خواهد؛ قند الان را بنویس تا " +
-                    "اگر بالا بود اصلاحی حساب شود."
+                    "اگر بالا بود، اصلاحی حساب شود."
         }
     }
     is SnackFlowState.CarbNeedsFresh -> {
         val food = if (state.hasUnknownCarbs) {
-            "کربوهیدرات این خوراکی نامشخص است"
+            "کربوهیدرات این خوراکی معلوم نیست"
         } else "این خوراکی کربوهیدرات دارد"
         val last = state.lastGlucose
         if (last == null || state.ageMinutes == null) {

@@ -692,30 +692,36 @@ class IntegrationTest {
         assertEquals("milk", c.state.value.meal.foods.first().id)
     }
 
-    @Test fun selectedFoodPinnedWithinPage() = runBlocking {
+    @Test fun selectingFoodKeepsListOrderAndScroll() = runBlocking {
+        // test33: quantity change must not move visible foods
+        // (old pin-to-top made the page jump up on selection).
         val c = controller()
         c.start(); settle()
         c.startMeal(MealKind.SNACK)
         c.searchFood("شیر")
         c.showMoreFoods(); c.showMoreFoods()
         assertEquals(18, c.state.value.meal.foods.size)
+        val orderBefore = c.state.value.meal.foods.map { it.id }
         c.changeQuantity("banana-milk", 1.0)
         var meal = c.state.value.meal
         assertEquals(18, meal.foods.size)
-        assertEquals("banana-milk", meal.foods.first().id)
+        assertEquals(orderBefore, meal.foods.map { it.id })
         // Searching elsewhere hides the row but keeps the pick.
         c.searchFood("نان")
         meal = c.state.value.meal
         assertEquals(6, meal.foods.size)
         assertTrue(meal.foods.none { it.id == "banana-milk" })
         assertTrue(meal.selectedSummaryFa!!.contains("شیرموز"))
-        // Clearing the search pins the pick on the first page.
+        // Clearing the search keeps the usual first page in order
+        // and appends the deep pick below it, still visible.
         c.searchFood("")
         meal = c.state.value.meal
-        assertEquals(6, meal.foods.size)
-        assertEquals("banana-milk", meal.foods.first().id)
+        assertEquals(7, meal.foods.size)
+        assertEquals("barley-bread", meal.foods.first().id)
+        assertEquals("banana-milk", meal.foods.last().id)
         // Unpicking restores the usual first page.
         c.changeQuantity("banana-milk", 0.0)
+        assertEquals(6, c.state.value.meal.foods.size)
         assertEquals(
             "barley-bread", c.state.value.meal.foods.first().id)
     }

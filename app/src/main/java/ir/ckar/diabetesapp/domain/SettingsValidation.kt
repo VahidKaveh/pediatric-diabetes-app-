@@ -173,20 +173,20 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
     if (s.askContactName.trim().length > 40) {
         err("askContactName", "اسم در پیام «از … بپرس»",
             "«اسم در پیام از بپرس» باید حداکثر ۴۰ حرف باشد؛ اسم " +
-                "کوتاه‌تری بنویس یا خالی بگذار.")
+                "کوتاه‌ترش کن یا خالی بذار.")
     }
     s.childWeightKg?.let {
         range("childWeightKg", "وزن کودک (کیلو)", it, 5.0, 200.0)
     }
-    textCap("doctorQuestions", "پرسش‌های خانواده از پزشک",
+    textCap("doctorQuestions", "سؤال‌های خانواده از دکتر",
         s.doctorQuestionsFa, 2000)
-    textCap("glucagonDoseFa", "دوز گلوکاگون طبق پزشک",
+    textCap("glucagonDoseFa", "دوز گلوکاگون طبق نظر دکتر",
         s.standards.glucagonDoseFa, 200)
-    textCap("sickDayPlanFa", "برنامه روز بیماری پزشک",
+    textCap("sickDayPlanFa", "برنامه روز بیماری (طبق نظر دکتر)",
         s.standards.sickDayPlanFa, 1000)
     textCap("exercisePlanFa", "برنامه ورزش پزشک",
         s.standards.exercisePlanFa, 1000)
-    textCap("bedtimePlanFa", "برنامه قبل خواب پزشک",
+    textCap("bedtimePlanFa", "برنامه قبل خواب (طبق نظر دکتر)",
         s.standards.bedtimePlanFa, 1000)
     isoDate("glucagonExpiryDate", "انقضای گلوکاگون", s.glucagonExpiryDate)
 
@@ -194,7 +194,7 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
     if (d.basalUnits != 0.0) range("basalUnits", "مقدار پایه (واحد)", d.basalUnits, 0.5, 100.0) // 0 = clinician order not entered yet
     time("basalTime", "ساعت پایه", d.basalTime)
     if (s.useFixedCoefficient) {
-        range("fixedCoefficient", "ضریب ثابت همه وعده‌ها",
+        range("fixedCoefficient", "ضریب ثابت برای همه وعده‌ها",
             s.fixedCoefficient, 0.0, 5.0, exclusiveMin = true)
     } else {
         range("coefficient-breakfast", "ضریب صبحانه",
@@ -214,9 +214,9 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
     range("threshold", "مرز اصلاحی", d.threshold, 50.0, 400.0)
     range("correctionDivisor", "مخرج فرمول اصلاحی",
         d.correctionDivisor, 10.0, 1000.0)
-    range("roundingStep", "کمترین گام قلم انسولین سریع",
+    range("roundingStep", "کوچک‌ترین گام قلم انسولین سریع",
         d.roundingStep, 0.1, 5.0)
-    range("penStepBasal", "کمترین گام قلم انسولین پایه",
+    range("penStepBasal", "کوچک‌ترین گام قلم انسولین پایه",
         s.penStepBasal, 0.1, 5.0)
     if (s.penStepBasal > 0 &&
         abs(d.basalUnits / s.penStepBasal -
@@ -225,7 +225,7 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
         err("basalUnits", "مقدار پایه (واحد)",
             "«مقدار پایه» الان ${faValue(d.basalUnits)} واحد است و با " +
                 "گام قلم پایه (${faValue(s.penStepBasal)} واحد) قابل " +
-                "زدن نیست؛ مضربی از گام قلم وارد کن.")
+                "عدد رو مضرب گام قلم وارد کن، نه هر عددی.")
     }
 
     val rule = d.snackRule
@@ -247,19 +247,19 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
         rule.minMinutesSinceRapid, 0.0, 360.0, integer = true)
 
     val fp = d.fatProtein
-    range("fatLateCheckMinutes", "دقیقه تا اندازه‌گیری دیررس",
+    range("fatLateCheckMinutes", "چند دقیقه تا تست دیررس",
         fp.lateCheckMinutes.toDouble(), 180.0, 300.0, integer = true)
     range("fatExtraInsulinUnits", "انسولین اضافه اثر دیررس (واحد)",
         fp.extraInsulinUnits, 0.0, 5.0)
     if (fp.doseAdjustmentEnabled && !fp.doctorConfirmed) {
         err("fatDoseAdjustment", "انسولین اضافه اثر دیررس",
             "انسولین اضافه غذای چرب فقط با تأیید پزشک ذخیره می‌شود؛ " +
-                "تیک تأیید پزشک را بزن یا انسولین اضافه را خاموش کن.")
+                "تیک تأیید دکتر رو بزن یا انسولین اضافه رو خاموش کن.")
     }
     if (fp.doseAdjustmentEnabled && !fp.enabled) {
         err("fatDoseAdjustment", "انسولین اضافه اثر دیررس",
             "اثر دیررس خاموش است ولی انسولین اضافه‌اش روشن مانده؛ اول " +
-                "اثر دیررس را روشن کن یا انسولین اضافه را خاموش کن.")
+                "اثر دیررس رو روشن کن یا انسولین اضافه رو خاموش کن.")
     }
     if (d.roundingStep > 0 && fp.extraInsulinUnits > 0 &&
         abs(fp.extraInsulinUnits / d.roundingStep -
@@ -279,18 +279,18 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
         err("threshold", "مرز اصلاحی",
             "«مرز اصلاحی» الان ${faValue(d.threshold)} است و باید از " +
                 "«حد افت قند» (${faValue(d.hypoThreshold)}) بیشتر باشد؛ " +
-                "وگرنه یک قند هم افت حساب می‌شود هم اصلاحی می‌گیرد.")
+                "وگرنه یک قند هم افت حساب می‌شه هم اصلاحی می‌گیره.")
     }
-    range("hypoMinutes", "دقیقه تا تست دوباره افت",
+    range("hypoMinutes", "چند دقیقه تا تست دوباره افت",
         s.hypoMinutes.toDouble(), 5.0, 60.0, integer = true)
     range("duplicateHours", "بازه هشدار دوز تکراری (ساعت)",
         d.duplicateHours, 0.5, 12.0)
-    range("twoHourMinutes", "دقیقه تا تست دو ساعت بعد غذا",
+    range("twoHourMinutes", "چند دقیقه تا تست دو ساعت بعد غذا",
         s.twoHourMinutes.toDouble(), 30.0, 360.0, integer = true)
     range("ketoneThreshold", "آستانه هشدار کتون (قند)",
         d.ketoneThreshold, 140.0, 600.0, integer = true)
     range("ketonePersistenceMinutes",
-        "دقیقه ماندگاری قند بالا برای تست کتون",
+        "چند دقیقه قند بالا بمونه تا تست کتون",
         s.ketonePersistenceMinutes.toDouble(), 30.0, 360.0,
         integer = true)
     time("bedtimeTime", "ساعت قبل خواب", d.bedtimeTime)
@@ -300,11 +300,11 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
         s.alarms.night.enabled != s.nightCheckEnabled ||
         s.alarms.night.time != s.nightCheckTime
     if (nightInconsistent) {
-        err("nightCheckEnabled", "چک شب طبق برنامه پزشک",
+        err("nightCheckEnabled", "چک شب طبق برنامه دکتر",
             "«چک شب» نیمه‌روشن است؛ برنامه پزشک، یادآوری و آلارم شب " +
                 "باید هر سه با هم روشن یا هر سه خاموش باشند و ساعت آلارم " +
                 "با ساعت چک شب یکی باشد. تیک «چک شب طبق برنامه پزشک» را " +
-                "خاموش و روشن کن تا هر سه یکی شوند، بعد ذخیره کن.")
+                "خاموش و روشن کن تا هر سه یکی بشن، بعد ذخیره کن.")
     }
 
     range("alarmRepeatMinutes", "تکرار آلارم عقب‌افتاده (دقیقه)",
@@ -341,17 +341,17 @@ fun validateSettings(s: ManagerSettings, todayIso: String): List<SettingsFieldEr
     if (d.exactThresholdUp && !d.exactThresholdDoctorConfirmed) {
         err("exactThresholdBehavior", "اصلاحی در قند دقیقاً روی مرز",
             "اصلاحی در قند دقیقاً روی مرز فقط با تأیید پزشک ذخیره " +
-                "می‌شود؛ دستور فعلی اصلاحی را فقط بالای مرز می‌دهد.")
+                "می‌شه؛ دستور فعلی اصلاحی رو فقط بالای مرز می‌ده.")
     }
     if (s.learning.applyToDose && !s.learning.enabled) {
         err("learningApplyToDose", "اعمال یادگیری روی دوز",
             "یادگیری خاموش است ولی «اعمال روی دوز» روشن مانده؛ اول " +
-                "یادگیری را روشن کن یا اعمال روی دوز را خاموش کن.")
+                "یادگیری رو روشن کن یا اعمال روی دوز رو خاموش کن.")
     }
     if (s.learning.applyToDose && !s.learning.doctorConfirmed) {
         err("learningApplyToDose", "اعمال یادگیری روی دوز",
             "اعمال یادگیری روی دوز فقط با تأیید پزشک ذخیره می‌شود؛ تا " +
-                "آن وقت یادگیری فقط پیشنهاد نشان می‌دهد و دوز را عوض نمی‌کند.")
+                "اون وقت یادگیری فقط پیشنهاد نشون می‌ده و دوز رو عوض نمی‌کنه.")
     }
     return errors
 }

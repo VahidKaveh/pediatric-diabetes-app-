@@ -421,7 +421,7 @@ fun computeLearning(
                 hypoBetween ->
                     "بین این وعده و اندازه‌گیری بعدی افت قند ثبت شده است."
                 unknownCarbs ->
-                    "کربوهیدرات یکی از خوراکی‌ها نامشخص بوده است."
+                    "کربوهیدرات یکی از خوراکی‌ها معلوم نبوده است."
                 else -> null
             }
         }
@@ -718,7 +718,7 @@ fun computeLearning(
             suggestions += LearningSuggestion(
                 id = "coef-up-${meal.wire}",
                 textFa = "درباره بیشتر شدن ضریب ${meal.fa} با دکتر صحبت " +
-                    "کنید؛ خودتان تغییرش ندهید.",
+                    "با دکتر تصمیم بگیرید؛ خودتان تغییرش ندهید.",
                 evidenceFa = "از ${faNum(eps.size)} وعده ${meal.fa} اخیر، " +
                     "${faNum(highs.size)} وعده در دو ساعت بعد بالای ۱۸۰ " +
                     "تمام شد و قند به‌طور میانگین " +
@@ -734,7 +734,7 @@ fun computeLearning(
             suggestions += LearningSuggestion(
                 id = "coef-down-${meal.wire}",
                 textFa = "درباره کمتر شدن ضریب ${meal.fa} با دکتر صحبت " +
-                    "کنید؛ خودتان تغییرش ندهید.",
+                    "با دکتر تصمیم بگیرید؛ خودتان تغییرش ندهید.",
                 evidenceFa = "از ${faNum(eps.size)} وعده ${meal.fa} اخیر، " +
                     "${faNum(lows.size)} وعده در دو ساعت بعد پایین (زیر " +
                     "۹۰) تمام شد و قند به‌طور میانگین " +

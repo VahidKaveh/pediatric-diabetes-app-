@@ -23,7 +23,7 @@ object NotificationChannels {
     const val HYPO = "hypo"              // hypo retest, most urgent
     const val CONFIRM = "confirm"        // insulin confirmation pending
     const val SYNC = "sync"
-    const val FAMILY = "family_messages"              // quiet sync/analysis status
+    const val FAMILY = "family_messages_v2"  // v2: old id was a quiet channel; importance cannot be raised in place
 
     fun ensure(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

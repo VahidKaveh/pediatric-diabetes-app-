@@ -66,7 +66,7 @@ enum class RoutineSource(val labelFa: String) {
     PINNED("قفل دستی"),
     LEARNED_WEEKDAY("یادگرفته‌شده (روز عادی)"),
     LEARNED_WEEKEND("یادگرفته‌شده (آخر هفته)"),
-    LEARNED_WEEKDAY_FALLBACK("یادگرفته‌شده (پشتیبان روز عادی)"),
+    LEARNED_WEEKDAY_FALLBACK("یادگرفته‌شده (پشتیبان روز عادی"),
 }
 
 /**
