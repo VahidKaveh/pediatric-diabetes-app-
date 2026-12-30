@@ -16,29 +16,60 @@ fun todaySummary(
         it.trusted && it.deletedAtMs == null &&
             tehranDayKey(it.occurredAtMs) == today
     }.sortedBy { it.occurredAtMs }
-    /* One fingerstick, one line: the same value within 20 minutes
+    /* test43: every real reading measured today shows at its own
+       measured time, including a pre-meal reading stored inside a
+       meal row with a glucose age (isContextOnly). Excluding those
+       hid 194/239/180 on 2026-12-30 while only standalone glucose
+       rows and age-0 meal rows showed. A reused reading measured
+       yesterday belongs to yesterday, not to today's list; a
+       context reading with no known measured time makes no line.
+       One fingerstick, one line: the same value within 20 minutes
        on a glucose row and a meal/correction row is one reading;
        the glucose row's own label wins. */
-    val glucoseRows = mutableListOf<LogEntry>()
-    for (e in rows.filter {
-        !it.unconfirmedDraft && it.status != "pending" &&
-            it.glucose != null && !it.isContextOnly &&
+    data class Reading(val entry: LogEntry, val measuredAtMs: Long)
+    val candidates = mutableListOf<Reading>()
+    for (e in entries.filter {
+        it.trusted && it.deletedAtMs == null && !it.unconfirmedDraft &&
             (it.kind == EntryKind.GLUCOSE || it.kind == EntryKind.MEAL)
     }) {
-        val dupIdx = glucoseRows.indexOfFirst { prev ->
-            prev.glucose == e.glucose &&
-                kotlin.math.abs(e.occurredAtMs - prev.occurredAtMs) <=
-                20 * 60000 &&
-                (prev.kind == EntryKind.MEAL || e.kind == EntryKind.MEAL)
-        }
-        if (dupIdx < 0) glucoseRows += e
-        else if (glucoseRows[dupIdx].kind == EntryKind.MEAL &&
-            e.kind == EntryKind.GLUCOSE
-        ) glucoseRows[dupIdx] = e
+        val value = e.glucose?.takeIf { it.isFinite() && it > 0 }
+            ?: continue
+        val measuredAtMs = e.glucoseMeasuredAtMs ?: (
+            if (e.isContextOnly) {
+                e.glucoseAgeMinutes?.takeIf { it.isFinite() && it >= 0 }
+                    ?.let { e.occurredAtMs - (it * 60000).toLong() }
+            } else e.occurredAtMs
+            ) ?: continue
+        /* Day filter by measured time first: a reading measured
+           today shows even if a same-value reading yesterday is
+           within the dedupe window; a meal carrying yesterday's
+           reading is excluded by its measured day. */
+        if (tehranDayKey(measuredAtMs) != today) continue
+        candidates += Reading(e, measuredAtMs)
     }
-    val glucose = glucoseRows.map {
-        "ساعت ${tehranTimeFa(it.occurredAtMs)} — قند ${faNum(it.glucose!!)}" +
-            if (it.label.isNotBlank()) " (${it.label})" else ""
+    /* Dedupe in measured-time order: a meal row saved late can
+       carry an earlier reading than a standalone row saved
+       before it, and occurred order would merge the wrong pair. */
+    val readings = mutableListOf<Reading>()
+    for (cand in candidates.sortedBy { it.measuredAtMs }) {
+        val e = cand.entry
+        val dupIdx = readings.indexOfFirst { prev ->
+            prev.entry.glucose == e.glucose &&
+                kotlin.math.abs(cand.measuredAtMs - prev.measuredAtMs) <=
+                20 * 60000 &&
+                (prev.entry.kind == EntryKind.MEAL ||
+                    e.kind == EntryKind.MEAL)
+        }
+        if (dupIdx < 0) readings += cand
+        else if (readings[dupIdx].entry.kind == EntryKind.MEAL &&
+            e.kind == EntryKind.GLUCOSE
+        ) readings[dupIdx] = cand
+    }
+    val glucose = readings.sortedBy { it.measuredAtMs }.map {
+        "ساعت ${tehranTimeFa(it.measuredAtMs)} — قند " +
+            faNum(it.entry.glucose!!) +
+            if (it.entry.label.isNotBlank()) " (${it.entry.label})"
+            else ""
     }
     val foods = rows.filter {
         it.kind == EntryKind.MEAL && !it.isPostMealCorrection &&
