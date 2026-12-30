@@ -95,6 +95,8 @@ data class FamilyMessagesUiState(
     val messages: List<FamilyMessageUi> = emptyList(),
     val errorFa: String? = null,
     val savedFa: String? = null,
+    val notificationsGranted: Boolean = true,
+    val roleExplicit: Boolean = true,
 )
 
 data class GlucoseUiState(

@@ -134,6 +134,30 @@ fun mergeFamilyMessages(
         .take(MAX_FAMILY_MESSAGES)
 }
 
+/**
+ * test46: strict delivery. A message targeted at Mother is a
+ * received message ONLY on Mother's phone; Father's phone must
+ * never card/notify it (test45's generic heads-up on the wrong
+ * role made Father receive his own Mother message). ALL reaches
+ * every phone. An unset role receives nothing targeted until the
+ * role is chosen/inferred, so nothing leaks to the wrong phone.
+ */
+fun isFamilyMessageRecipient(
+    msg: FamilyMessage,
+    deviceRole: FamilyDeviceRole,
+    roleExplicit: Boolean = true,
+    deviceId: String? = null,
+): Boolean {
+    if (!roleExplicit) return false
+    return when (msg.targetRole) {
+        /* ALL reaches every phone incl. sender (test36 family
+           test message must be visible on the sending phone). */
+        FamilyDeviceRole.ALL -> !msg.isReadBy(deviceRole)
+        else -> msg.targetRole == deviceRole &&
+            !msg.isReadBy(msg.targetRole)
+    }
+}
+
 /** First unread message targeted at [deviceRole], if any. */
 fun nextUnreadMessageFor(
     messages: List<FamilyMessage>,
@@ -143,13 +167,5 @@ fun nextUnreadMessageFor(
 ): FamilyMessage? = messages
     .sortedByDescending { it.createdAtMs }
     .firstOrNull {
-        // When this phone never chose a role, show every unread
-        // message instead of silently hiding it behind the default.
-        (!roleExplicit || it.isForRole(deviceRole)) &&
-            !it.isReadBy(deviceRole) &&
-            // test36: a message to ALL or to this phone's own role
-            // shows on the sender phone too (family test message
-            // must be visible); a message to another role is
-            // already filtered by isForRole above.
-            true
+        isFamilyMessageRecipient(it, deviceRole, roleExplicit, deviceId)
     }

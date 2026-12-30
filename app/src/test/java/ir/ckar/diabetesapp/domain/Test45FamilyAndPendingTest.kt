@@ -26,14 +26,15 @@ class Test45FamilyAndPendingTest {
             bodyFa = "سلام ندا", createdAtMs = t("2026-12-30T23:29"),
             senderLabelFa = "پدر", senderDeviceId = "62",
         )
-        assertNotNull(nextUnreadMessageFor(
+        /* test46 supersedes: unset role receives nothing
+           targeted until the role is chosen/inferred. */
+        assertNull(nextUnreadMessageFor(
             listOf(msg), FamilyDeviceRole.MOTHER, "102",
             roleExplicit = false))
         assertNotNull(nextUnreadMessageFor(
             listOf(msg), FamilyDeviceRole.MOTHER, "102",
             roleExplicit = true))
-        /* Wrong explicit role: no body card (generic heads-up
-           is posted by the controller instead). */
+        /* Wrong explicit role: no card, no notification. */
         assertNull(nextUnreadMessageFor(
             listOf(msg), FamilyDeviceRole.FATHER, "62",
             roleExplicit = true))

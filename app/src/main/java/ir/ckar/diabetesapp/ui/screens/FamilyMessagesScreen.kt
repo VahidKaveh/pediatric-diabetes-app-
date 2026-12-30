@@ -88,6 +88,18 @@ fun FamilyMessagesScreen(
     ) {
         ScreenTitle("پیام خانواده", "پیام کوتاه فقط به گوشی انتخاب‌شده می‌رسد.")
         state.errorFa?.let { InfoCard(it, Tone.DANGER, alwaysExpanded = true) }
+        if (!state.notificationsGranted) {
+            InfoCard(
+                "اجازه اعلان این گوشی خاموش است؛ پیام خانواده صدا و اعلان نمی‌دهد. از تنظیمات گوشی، اعلان برنامه را روشن کن.",
+                Tone.DANGER, alwaysExpanded = true,
+            )
+        }
+        if (!state.roleExplicit) {
+            InfoCard(
+                "نقش این گوشی هنوز انتخاب نشده؛ پایین نقش درست را بزن تا پیام‌ها به همین گوشی برسند.",
+                Tone.WARN, alwaysExpanded = true,
+            )
+        }
         state.savedFa?.let { InfoCard(it, Tone.GOOD, alwaysExpanded = true) }
 
         Card(

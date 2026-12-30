@@ -32,6 +32,7 @@ import ir.ckar.diabetesapp.domain.markProfileLessonRead
 import ir.ckar.diabetesapp.domain.markProfileTipShown
 import ir.ckar.diabetesapp.domain.nextRotatingTipIndex
 import ir.ckar.diabetesapp.domain.mergeEducationProgressMaps
+import ir.ckar.diabetesapp.domain.isFamilyMessageRecipient
 import ir.ckar.diabetesapp.domain.mergeFamilyMessages
 import ir.ckar.diabetesapp.domain.migrateLegacySharedEducation
 import ir.ckar.diabetesapp.domain.minutesToHhMm
@@ -1307,6 +1308,9 @@ class AppController(
                     },
                     errorFa = st.familyMessages.errorFa,
                     savedFa = st.familyMessages.savedFa,
+                    notificationsGranted =
+                        st.permissions.notificationsGranted,
+                    roleExplicit = familyRoleExplicit,
                 ),
                 pendingDetailFa = pending?.let { pendingDetail(it) }
                     ?: st.pendingDetailFa,
@@ -5829,10 +5833,35 @@ class AppController(
             }
         }
         remoteEditConflictCount = editConflicts
-        // Merge targeted family messages from server (union of read receipts)
-        val serverMessages = serverSettings?.list("familyMessages")
-            ?.mapNotNull { familyMessageFromMap(it.asObject()) }
-            .orEmpty()
+        /* test46: family messages ride a dedicated path, not only
+           the settings blob. Both directions were stored on the
+           server and both phones synced every 15s, yet neither
+           recipient saw the message; delivery must not depend on
+           settings adoption/parsing. Merge settings copy, the
+           top-level getState copy, and a direct getFamilyMessages
+           pull for this phone's role, then notify recipients. */
+        val directOutcome = runCatching {
+            sync.callRead(
+                "getFamilyMessages",
+                if (familyRoleExplicit) {
+                    mapOf("role" to familyDeviceRole.wire)
+                } else emptyMap(),
+            )
+        }.getOrNull()
+        val directMessages =
+            (directOutcome as? ActionOutcome.Answered)
+                ?.result?.list("familyMessages")
+                ?.mapNotNull { familyMessageFromMap(it.asObject()) }
+                .orEmpty()
+        val serverMessages = (
+            serverSettings?.list("familyMessages")
+                ?.mapNotNull { familyMessageFromMap(it.asObject()) }
+                .orEmpty() +
+            result.list("familyMessages")
+                ?.mapNotNull { familyMessageFromMap(it.asObject()) }
+                .orEmpty() +
+            directMessages
+        )
         if (serverMessages.isNotEmpty()) {
             val mergedMsgs = mergeFamilyMessages(familyMessages, serverMessages)
             if (mergedMsgs != familyMessages) {
@@ -5912,10 +5941,16 @@ class AppController(
 
     private suspend fun loadFamilyState() {
         val roleRaw = prefs.blob(FAMILY_ROLE_KEY)
+        /* test46: the paired device name is the phone's identity
+           (ندا / وهاب). If a wrong role was stored earlier, the
+           name wins and fixes it automatically; otherwise the
+           stored choice stands. */
+        val inferredRole =
+            FamilyDeviceRole.inferFromDeviceName(syncConfig.deviceName)
         familyRoleExplicit = FamilyDeviceRole.fromWire(roleRaw) != null ||
-            FamilyDeviceRole.inferFromDeviceName(syncConfig.deviceName) != null
-        familyDeviceRole = FamilyDeviceRole.fromWire(roleRaw)
-            ?: FamilyDeviceRole.inferFromDeviceName(syncConfig.deviceName)
+            inferredRole != null
+        familyDeviceRole = inferredRole
+            ?: FamilyDeviceRole.fromWire(roleRaw)
             ?: FamilyDeviceRole.MOTHER
         val notifiedRaw = prefs.blob(FAMILY_NOTIFIED_KEY)
         notifiedFamilyMsgIds = notifiedRaw
@@ -5949,35 +5984,22 @@ class AppController(
     private fun notifyNewFamilyMessagesIfNeeded() {
         var changed = false
         for (msg in familyMessages) {
-            if (msg.isReadBy(msg.targetRole) ||
-                (msg.targetRole == FamilyDeviceRole.ALL &&
-                    msg.isReadBy(familyDeviceRole))
-            ) {
-                /* test40: read on another phone — the stale
-                   notification must not stay in the shade. */
+            /* test46: strict recipient-only delivery. A message
+               for Mother never cards/notifies on Father's phone
+               (and vice versa); any stale notification from the
+               old generic heads-up is cancelled here. */
+            if (!isFamilyMessageRecipient(
+                    msg, familyDeviceRole, familyRoleExplicit,
+                    syncConfig.deviceId)) {
                 platform.cancelFamilyMessage(msg.id)
                 continue
             }
-            if (familyRoleExplicit && !msg.isForRole(familyDeviceRole)) {
-                /* test45: a targeted message must never vanish
-                   silently on a phone whose role is set wrong:
-                   generic heads-up without the body, so the
-                   family notices and fixes the role. */
-                if (msg.id !in notifiedFamilyMsgIds) {
-                    notifiedFamilyMsgIds += msg.id
-                    changed = true
-                    platform.notifyFamilyMessage(
-                        msg.id, "پیام خانواده",
-                        "یک پیام خوانده‌نشده برای ${msg.targetRole.labelFa} هست. " +
-                            "اگر این گوشی مال ${msg.targetRole.labelFa} است، " +
-                            "نقشش را در «پیام خانواده» درست کن.")
-                }
-                continue
-            }
-            // test36: ALL / own-role messages notify on the sender
-            // phone too; other-role messages filtered above.
-            if (msg.id !in notifiedFamilyMsgIds) {
-                notifiedFamilyMsgIds += msg.id
+            /* Notified key carries this phone's role, so fixing a
+               wrong role re-notifies unread messages instead of
+               the old mark silencing them forever. */
+            val key = msg.id + "|" + familyDeviceRole.wire
+            if (key !in notifiedFamilyMsgIds) {
+                notifiedFamilyMsgIds += key
                 changed = true
                 platform.notifyFamilyMessage(
                     msg.id, "پیام از ${msg.senderLabelFa}", msg.bodyFa)
@@ -5993,6 +6015,9 @@ class AppController(
         familyRoleExplicit = true
         applyActiveEducationProfile()
         persistFamilyState()
+        /* test46: unread messages for the corrected role must
+           arrive now, not stay silenced by the old role. */
+        notifyNewFamilyMessagesIfNeeded()
         refreshAll()
     }
 
