@@ -46,6 +46,9 @@ class IntegrationTest {
                     stored.clientMutationId != null
             }
         }
+        override suspend fun deleteLocalEntry(
+            clientMutationId: String): Boolean =
+            rows.removeAll { it.clientMutationId == clientMutationId }
         override suspend fun settings() = settingsMap to settingsAt
         override suspend fun saveSettings(
             settings: Map<String, Any?>, updatedAtIso: String?,

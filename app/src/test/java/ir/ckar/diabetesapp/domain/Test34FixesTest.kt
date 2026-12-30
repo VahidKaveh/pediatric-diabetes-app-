@@ -276,11 +276,11 @@ class Test34FixesTest {
             nightCheckEnabled = true,
         )
         assertTrue(alarms.none { it.kind == "beforeLunch" && it.atMs > base + 12 * 3600_000L })
-        // Must NOT appear as food/glucose in TodaySummary (warning stays)
+        // Must NOT appear as food/glucose/warning in TodaySummary (test44)
         val summary = todaySummary(listOf(draft), base + 10 * 60_000L)
         assertTrue(summary.foodLinesFa.isEmpty())
         assertTrue(summary.glucoseLinesFa.isEmpty())
-        assertTrue(summary.injectionWarningFa != null)
+        assertTrue(summary.injectionWarningFa == null)
         // Must NOT create a row in DoctorReport
         val rows = doctorTableRows(
             listOf(draft), base - 86400_000L, base + 86400_000L)

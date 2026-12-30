@@ -1512,6 +1512,7 @@ class AppController(
                 val updated = draft.copy(payload =
                     LinkedHashMap(draft.payload).apply {
                         put("pendingRemindAtMs", now() + 10 * 60000L)
+                        put("deferredPending", true)
                     })
                 store.upsert(updated)
                 entries = entries.map {
@@ -1640,7 +1641,12 @@ class AppController(
     }
 
     private fun logUiEntries(showDeleted: Boolean, limit: Int): List<LogEntryUi> =
-        entries.filter { showDeleted || it.deletedAtIso == null }
+        /* test44: a pre-confirm local draft is not a diary entry;
+           it becomes one only on final confirm. */
+        entries.filter {
+            (showDeleted || it.deletedAtIso == null) &&
+                it.payload["unconfirmedDraft"] != true
+        }
             .take(limit).map { e ->
                 val log = e.toLogEntry()
                 val title = when (e.kind) {
@@ -2077,10 +2083,11 @@ class AppController(
                 update { it.copy(mealStep = MealStep.FOOD) }
             st.destination == Destination.MEAL &&
                 st.mealStep == MealStep.RESULT -> {
-                // Draft stays as pending reminder; a new decision
-                // must not overwrite it or bypass the pending gate.
-                decisionEntryId = null; pendingMealEntryId = null
+                /* test44: Back is cancel of this decision, not a
+                   record. Delete the local draft; only the
+                   explicit «ده دقیقه دیگر» keeps a reminder. */
                 pendingPayload = null
+                launchBusy { deletePendingDraft() }
                 update { it.copy(mealStep = MealStep.FOOD) }
             }
             st.destination == Destination.LOG_EDIT ->
@@ -2177,6 +2184,12 @@ class AppController(
             (it.clientMutationId ?: "local-${it.localId}") ==
                 draftId && it.status == "pending" &&
                 it.payload["unconfirmedDraft"] == true
+        } ?: entries.firstOrNull {
+            /* test44: after process death the in-memory id is
+               gone; cancelling still removes the stale draft. */
+            it.status == "pending" &&
+                it.payload["unconfirmedDraft"] == true &&
+                it.payload["deferredPending"] != true
         } ?: return
         draft.clientMutationId?.let { store.deleteLocalEntry(it) }
         entries = entries.filter { it.localId != draft.localId }
@@ -2593,6 +2606,8 @@ class AppController(
                         } ?: false),
                     summaryFa = correctionDecision.shortFa,
                     canMergeWithFood = true,
+                    bedtimeChoice = standalone &&
+                        glucoseLabel(nowMs) == "قبل خواب",
                 )
                 update {
                     it.copy(
@@ -3454,11 +3469,23 @@ class AppController(
                 "اصلاحی جدا تزریق نشد؛ با غذای بعدی یکجا حساب شد."
             payload.remove("unconfirmedDraft")
             payload.remove("pendingRemindAtMs")
+            payload.remove("deferredPending")
             payload.remove("decidedAtMs")
             val updated = target.copy(
                 status = "not_injected", payload = payload,
             )
             if (target.serverId == null &&
+                target.syncState == "LOCAL_ONLY" &&
+                target.payload["unconfirmedDraft"] == true) {
+                /* test44: merging a local draft into food must not
+                   create a diary record before final confirm. */
+                target.clientMutationId?.let {
+                    store.deleteLocalEntry(it)
+                }
+                entries = entries.filter {
+                    it.localId != target.localId
+                }
+            } else if (target.serverId == null &&
                 target.syncState == "LOCAL_ONLY") {
                 saveEntryAndQueue(updated)
             } else {
@@ -3596,6 +3623,7 @@ class AppController(
             val payload = LinkedHashMap(target.payload)
             payload.remove("unconfirmedDraft")
             payload.remove("pendingRemindAtMs")
+            payload.remove("deferredPending")
             payload.remove("decidedAtMs")
             if (injected) {
                 val proposed = log.finalUnits ?: 0.0
@@ -3802,7 +3830,8 @@ class AppController(
     }
     fun askDone() {
         quantities.clear(); unknownFoodIds.clear()
-        pendingPayload = null; decisionEntryId = null
+        pendingPayload = null
+        launchBusy { deletePendingDraft() }
         clearMergedCorrection()
         mealManualTimeHhMm = null
         decisionWarnings = emptyList(); warningsAck = false

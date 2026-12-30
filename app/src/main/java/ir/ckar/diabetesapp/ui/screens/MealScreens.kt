@@ -527,7 +527,10 @@ fun DoseResultScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BigButton(
-                        "زدم", enabled = !saving && canAct && (!duplicate || duplicateReason.trim().length >= 2),
+                        if (decision.bedtimeChoice)
+                            "چیزی نمی‌خورد: ${decision.unitsFa} واحد اصلاحی بزن"
+                        else "زدم",
+                        enabled = !saving && canAct && (!duplicate || duplicateReason.trim().length >= 2),
                         iconRes = R.drawable.ic_check_circle,
                         modifier = Modifier.weight(1.4f),
                     ) { onInjected(actual, duplicateReason) }
@@ -575,7 +578,9 @@ fun DoseResultScreen(
                 }
                 if (decision.canMergeWithFood) {
                     SecondaryButton(
-                        "غذا می‌خواهد بخورد",
+                        if (decision.bedtimeChoice)
+                            "می‌خواهد بخورد: انتخاب خوراکی"
+                        else "غذا می‌خواهد بخورد",
                         iconRes = R.drawable.ic_food,
                     ) { onMergeWithFood() }
                     Text(

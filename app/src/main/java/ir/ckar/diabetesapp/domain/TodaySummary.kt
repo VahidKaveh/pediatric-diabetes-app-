@@ -163,8 +163,13 @@ fun todaySummary(
     /* A pending correction already has its own «هنوز تزریق نشده»
        card; repeating it here as the spacing card is the duplicate
        witnessed on the dose page. Plain pending meals keep it. */
+    /* test44: the local pre-confirm draft is not a diary record
+       and must not warn on its own result screen; a real pending
+       row (not a draft) still warns. Merged/closed corrections
+       are not pending and correction purposes stay excluded. */
     if (warning == null && rows.any {
             it.kind == EntryKind.MEAL && it.status == "pending" &&
+                !it.unconfirmedDraft &&
                 !it.isPostMealCorrection &&
                 it.dosePurpose != LogEntry.STANDALONE_CORRECTION_PURPOSE
         }

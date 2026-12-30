@@ -180,6 +180,7 @@ sealed interface DoseDecisionUi {
         val summaryFa: String? = null,
         /* Correction card: offer merging into the next food. */
         val canMergeWithFood: Boolean = false,
+        val bedtimeChoice: Boolean = false,
         /* Plain suggestion from local learning; never auto-applied. */
         val learningNoteFa: String? = null,
     ) : DoseDecisionUi

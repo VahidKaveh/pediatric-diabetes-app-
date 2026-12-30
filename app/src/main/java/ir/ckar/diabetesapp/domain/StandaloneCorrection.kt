@@ -66,21 +66,23 @@ fun decideStandaloneCorrection(
             "قند ${faNum(glucose)} بالاست؛ اصلاحی را جدا نزن، با انسولین همان وعده حساب می‌شود.",
         )
     }
-    if (labelFa == "قبل خواب" || labelFa == "۳ بامداد" ||
-        labelFa == "چک شب"
-    ) {
+    if (labelFa == "۳ بامداد" || labelFa == "چک شب") {
         return base(
             PostMealCorrectionOutcome.BLOCKED,
-            "قند ${faNum(glucose)} در چک خواب/شب بالاست؛ اصلاحی خودکار جدا داده نمی‌شود. طبق برنامه چک شب و هشدار کتون عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
+            "قند ${faNum(glucose)} در چک شب بالاست؛ اصلاحی خودکار جدا داده نمی‌شود. طبق برنامه چک شب و هشدار کتون عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
         )
     }
+    /* test44: bedtime is a two-way family choice, not a block:
+       inject the correction alone, or pick food and merge it.
+       All safety gates below still apply. */
+    val bedtimeChoice = labelFa == "قبل خواب"
     /* test26/C05: the label alone must never decide at night. An
        unlabelled high reading between 00:00 and 04:59 Tehran time
        (outside the ±90-minute night-label window, e.g. 00:30 or
        04:45) used to reach an automatic INJECT. Night corrections
        are a doctor/family decision, never an automatic dose. */
-    if (isNightCorrectionBlockedMs(nowMs) ||
-        isNightCorrectionBlockedMs(wallMs)) {
+    if (!bedtimeChoice && (isNightCorrectionBlockedMs(nowMs) ||
+        isNightCorrectionBlockedMs(wallMs))) {
         return base(
             PostMealCorrectionOutcome.BLOCKED,
             "قند ${faNum(glucose)} نیمه‌شب بالاست؛ اصلاحی خودکار نزن. طبق برنامه چک شب عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
@@ -115,7 +117,7 @@ fun decideStandaloneCorrection(
     )
     val pending = entries.firstOrNull {
         it.trusted && it.deletedAtMs == null && it.kind == EntryKind.MEAL &&
-            it.status == "pending" &&
+            it.status == "pending" && !it.unconfirmedDraft &&
             (nowMs - it.occurredAtMs in 0..6 * 3600000L ||
                 (it.occurredAtMs > nowMs && it.occurredAtMs <= wallMs))
     }
@@ -179,10 +181,17 @@ fun decideStandaloneCorrection(
         "${faNum(raw, 2)} واحد؛ بعد از گرد کردن ${faNum(suggested)} واحد. " +
         roundingExplanationFa(raw, dose.roundingStep, glucose)
     return if (suggested > 0) base(
-        PostMealCorrectionOutcome.INJECT, formula + activeFa + scopeFa +
+        PostMealCorrectionOutcome.INJECT,
+        if (bedtimeChoice) {
+            "قند قبل خواب ${faNum(glucose)} است. " + formula + activeFa +
+                " دو راه داری: اگر چیزی نمی‌خورد، فقط ${faNum(suggested)} واحد اصلاحی بزن. " +
+                "اگر می‌خواهد بخورد، خوراکی را انتخاب کن تا غذا و اصلاحی با هم حساب شوند؛ اصلاحی را جدا نزن."
+        } else formula + activeFa + scopeFa +
             " فقط همین را بزن و «زدم» را ثبت کن؛ دوباره پشت سر هم نزن.",
         raw, suggested, prevUnits, prevAt,
-        short = "قند ${faNum(glucose)} بالاست. اصلاحی ${faNum(suggested)} واحد بزن.",
+        short = if (bedtimeChoice)
+            "قند قبل خواب ${faNum(glucose)} است؛ یا ${faNum(suggested)} واحد اصلاحی بزن، یا خوراکی انتخاب کن."
+        else "قند ${faNum(glucose)} بالاست. اصلاحی ${faNum(suggested)} واحد بزن.",
         active = remainingActive,
     ) else base(
         PostMealCorrectionOutcome.NO_INJECT_ROUNDED_ZERO, formula + activeFa +

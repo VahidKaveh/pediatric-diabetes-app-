@@ -90,8 +90,10 @@ class Test12ReviewTest {
             300.0, t("2027-01-10T23:00"), emptyList(), dose, 1.5,
             "قبل خواب",
         )
-        assertEquals(PostMealCorrectionOutcome.BLOCKED, bedtime.outcome)
-        assertTrue(!bedtime.reasonFa.contains("همان وعده"))
+        // test44: bedtime offers the two-way choice instead.
+        assertEquals(PostMealCorrectionOutcome.INJECT, bedtime.outcome)
+        assertTrue(bedtime.reasonFa.contains("چیزی نمی‌خورد"))
+        assertTrue(bedtime.reasonFa.contains("می‌خواهد بخورد"))
     }
 
     @Test fun standaloneAntiStackingRealPathAndHonestIob() {

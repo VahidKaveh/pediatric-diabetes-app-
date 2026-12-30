@@ -331,10 +331,11 @@ class Test29ControllerTest {
                 it.payload["unconfirmedDraft"] == true
         })
         c.back(); delay(40)
-        assertTrue(store.rows.any {
+        // test44: Back cancels the decision; no diary record and
+        // no pending reminder remains (explicit defer keeps one).
+        assertTrue(store.rows.none {
             it.kind == "meal" && it.status == "pending"
         })
-        assertNotNull(c.state.value.home.pendingConfirmFa)
     }
 
     @Test fun zeroDoseFoodRecordedWithReason() = runBlocking {
