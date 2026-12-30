@@ -21,8 +21,14 @@ enum class FamilyDeviceRole(val wire: String, val labelFa: String) {
         fun inferFromDeviceName(name: String?): FamilyDeviceRole? {
             val n = name?.trim()?.lowercase() ?: return null
             return when {
-                n.contains("مادر") || n.contains("mother") || n.contains("mom") -> MOTHER
-                n.contains("پدر") || n.contains("father") || n.contains("dad") -> FATHER
+                /* test45: the family phones are paired under the
+                   parents' own names; without this the mother's
+                   phone had no role and targeted messages could
+                   silently miss her. */
+                n.contains("مادر") || n.contains("ندا") ||
+                    n.contains("mother") || n.contains("mom") -> MOTHER
+                n.contains("پدر") || n.contains("وهاب") ||
+                    n.contains("father") || n.contains("dad") -> FATHER
                 n.contains("کودک") || n.contains("child") || n.contains("kid") -> CHILD
                 else -> null
             }

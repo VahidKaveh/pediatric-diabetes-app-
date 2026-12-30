@@ -157,9 +157,7 @@ fun decidePostMealCorrection(
         )
     }
 
-    val pending = entries.firstOrNull { e ->
-        e.trusted && e.deletedAtMs == null && e.kind == EntryKind.MEAL &&
-            e.status == "pending" &&
+    val pending = entries.openPendingMeals().firstOrNull { e ->
             ((e.occurredAtMs <= nowMs &&
                 nowMs - e.occurredAtMs <= 6 * 3600000L) ||
                 (e.occurredAtMs > nowMs && e.occurredAtMs <= wallMs))

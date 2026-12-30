@@ -115,9 +115,8 @@ fun decideStandaloneCorrection(
         PostMealCorrectionOutcome.BLOCKED,
         "امروز بیمار/علامت‌داره یا کتون زیاد بوده؛ اصلاحی خودکار نزن. طبق برنامه روز بیماری و تیم درمان عمل کن و قند و کتون رو دوباره چک کن.",
     )
-    val pending = entries.firstOrNull {
-        it.trusted && it.deletedAtMs == null && it.kind == EntryKind.MEAL &&
-            it.status == "pending" && !it.unconfirmedDraft &&
+    val pending = entries.openPendingMeals().firstOrNull {
+        !it.unconfirmedDraft &&
             (nowMs - it.occurredAtMs in 0..6 * 3600000L ||
                 (it.occurredAtMs > nowMs && it.occurredAtMs <= wallMs))
     }

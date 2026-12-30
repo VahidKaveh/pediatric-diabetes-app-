@@ -36,6 +36,7 @@ import ir.ckar.diabetesapp.domain.mergeFamilyMessages
 import ir.ckar.diabetesapp.domain.migrateLegacySharedEducation
 import ir.ckar.diabetesapp.domain.minutesToHhMm
 import ir.ckar.diabetesapp.domain.nextUnreadMessageFor
+import ir.ckar.diabetesapp.domain.pendingClosedBy
 import ir.ckar.diabetesapp.domain.glucoseAgeMinutes
 import ir.ckar.diabetesapp.domain.mealGlucoseMeasuredAtMs
 import ir.ckar.diabetesapp.domain.resolveBasalTimeMs
@@ -1344,12 +1345,19 @@ class AppController(
         MealKind.SNACK -> MealKey.SNACK
     }
 
-    private fun pendingEntry(): StoredEntry? = entries.firstOrNull {
+    private fun pendingEntry(): StoredEntry? {
         /* test26: an unconfirmed insulin never expires from view;
-           the confirm follow-up alarm already outlives 6 h. */
-        it.kind == "meal" && it.status == "pending" &&
-            it.deletedAtIso == null && it.toLogEntry().trusted &&
-            it.occurredAtMs <= now() + 5 * 60000L
+           the confirm follow-up alarm already outlives 6 h.
+           test45: unless it was already merged into an injected
+           meal/snack logged here, on another phone, or the
+           server — then it is closed and must not reappear. */
+        val logs = entries.map { it.toLogEntry() }
+        return entries.firstOrNull {
+            it.kind == "meal" && it.status == "pending" &&
+                it.deletedAtIso == null && it.toLogEntry().trusted &&
+                it.occurredAtMs <= now() + 5 * 60000L &&
+                it.toLogEntry().pendingClosedBy(logs) == null
+        }
     }
     private suspend fun loadEditBases() {
         val raw = prefs.blob(EDIT_BASES_KEY) ?: return
@@ -2782,10 +2790,9 @@ class AppController(
     private fun notificationConfirmAllowed(): Boolean {
         /* No 6-hour UI window here: the پیگیری outlives it, and
            the answer must still land on the same pending entry. */
-        val pending = entries.firstOrNull {
-            it.kind == "meal" && it.status == "pending" &&
-                it.deletedAtIso == null && it.toLogEntry().trusted
-        } ?: return false
+        /* test45: already merged/injected elsewhere — the
+           notification answer must not land on a closed row. */
+        val pending = pendingEntry() ?: return false
         val warnings = pending.payload.list("warningsFa")
             ?.mapNotNull { it as? String } ?: emptyList()
         val acked = pending.payload.list("warningsAcknowledged")
@@ -3185,6 +3192,8 @@ class AppController(
                             it.deletedAtIso == null &&
                             it.toLogEntry().trusted &&
                             it.occurredAtMs <= wallNowMs + 5 * 60000L &&
+                            it.toLogEntry().pendingClosedBy(
+                                entries.map { e -> e.toLogEntry() }) == null &&
                             rowId != decisionEntryId &&
                             rowId != lastMealDraftId &&
                             rowId != mergedEntryIdAtStart
@@ -5563,7 +5572,13 @@ class AppController(
         // first page on a fresh phone. Settings/foods ride page one;
         // later pages only add entries. A failed later page keeps the
         // pages already applied and stops, never loops.
-        var args: Map<String, Any?> = GetStatePager.firstPageArgs()
+        /* test45: tell the server this phone's family role on
+           every pull so it binds the role to the device and the
+           sender can see the recipient phone is really there. */
+        var args: Map<String, Any?> = GetStatePager.firstPageArgs() +
+            if (familyRoleExplicit) {
+                mapOf("deviceRole" to familyDeviceRole.wire)
+            } else emptyMap()
         var firstPage: Map<String, Any?>? = null
         val allServerEntries = mutableListOf<Map<String, Any?>>()
         var pages = 0
@@ -5934,11 +5949,29 @@ class AppController(
     private fun notifyNewFamilyMessagesIfNeeded() {
         var changed = false
         for (msg in familyMessages) {
-            if ((familyRoleExplicit && !msg.isForRole(familyDeviceRole)) || msg.isReadBy(familyDeviceRole)) {
-                /* test40: read on another phone (or not for this
-                   phone) — the stale notification must not stay
-                   in the shade as if it were new. */
+            if (msg.isReadBy(msg.targetRole) ||
+                (msg.targetRole == FamilyDeviceRole.ALL &&
+                    msg.isReadBy(familyDeviceRole))
+            ) {
+                /* test40: read on another phone — the stale
+                   notification must not stay in the shade. */
                 platform.cancelFamilyMessage(msg.id)
+                continue
+            }
+            if (familyRoleExplicit && !msg.isForRole(familyDeviceRole)) {
+                /* test45: a targeted message must never vanish
+                   silently on a phone whose role is set wrong:
+                   generic heads-up without the body, so the
+                   family notices and fixes the role. */
+                if (msg.id !in notifiedFamilyMsgIds) {
+                    notifiedFamilyMsgIds += msg.id
+                    changed = true
+                    platform.notifyFamilyMessage(
+                        msg.id, "پیام خانواده",
+                        "یک پیام خوانده‌نشده برای ${msg.targetRole.labelFa} هست. " +
+                            "اگر این گوشی مال ${msg.targetRole.labelFa} است، " +
+                            "نقشش را در «پیام خانواده» درست کن.")
+                }
                 continue
             }
             // test36: ALL / own-role messages notify on the sender

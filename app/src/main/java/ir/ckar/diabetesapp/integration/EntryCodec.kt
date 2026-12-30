@@ -72,6 +72,7 @@ fun StoredEntry.toLogEntry(): LogEntry {
         coefficient = p.num("coefficient"),
         correction = p.num("correction"),
         dosePurpose = p.str("dosePurpose"),
+        mergedCorrection = p.bool("mergedCorrection") == true,
         pendingRemindAtMs = p.num("pendingRemindAtMs")?.toLong(),
         correctionForEntryKey = p.str("correctionForEntryKey"),
         previousRapidUnits = p.num("previousRapidUnits"),

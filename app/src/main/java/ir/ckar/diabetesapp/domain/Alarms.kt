@@ -981,10 +981,12 @@ fun upcomingAlarms(
     }
     // Pending insulin confirmation: remind 15 min after the pending
     // meal was recorded, urgent (never merged away).
-    val confirm = entries.filter {
-        it.kind == EntryKind.MEAL && it.status == "pending" &&
-            it.deletedAtMs == null && it.trusted
-    }.maxByOrNull { it.occurredAtMs }?.let { e ->
+    /* test45: a pending correction already merged into an
+       injected meal/snack (here, another phone, or the server)
+       is closed — no confirm alarm, and the stale-notification
+       sweep then cancels its posted notification everywhere. */
+    val confirm = entries.openPendingMeals()
+        .maxByOrNull { it.occurredAtMs }?.let { e ->
         TimedAlarm(
             "confirm-${e.clientMutationId ?: e.id}",
             if (e.dosePurpose != null)

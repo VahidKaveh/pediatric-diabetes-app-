@@ -93,6 +93,11 @@ data class LogEntry(
        It is stored as a meal-kind dose for protocol compatibility, but
        it is not food and must not drive meal/alarm/titration logic. */
     val dosePurpose: String? = null,
+    /* test45: the correction for this entry's glucose was merged
+       into this meal/snack dose (payload mergedCorrection). It was
+       dropped on decode, so a pending correction merged into a
+       snack logged on another phone/server never closed. */
+    val mergedCorrection: Boolean = false,
     val pendingRemindAtMs: Long? = null,
     val correctionForEntryKey: String? = null,
     val previousRapidUnits: Double? = null,
@@ -134,6 +139,58 @@ data class LogEntry(
 }
 
 /** One rapid-insulin dose that was actually injected. */
+/**
+ * test45: a pending correction is already done when the family
+ * merged it into a later injected meal/snack (mergedCorrection,
+ * same glucose) or injected the correction itself — possibly
+ * logged on another phone or directly on the server. Witnessed
+ * 2026-12-30: glucose 201, correction pending on the father's
+ * phone, night snack + 6 units injected and logged on the
+ * server, yet «اصلاحی هنوز تزریق نشده؛ زدی یا نزدی؟» stayed.
+ * Such a pending row must drive no card, alarm or notification.
+ */
+fun LogEntry.pendingClosedBy(entries: List<LogEntry>): LogEntry? {
+    if (kind != EntryKind.MEAL || status != "pending" ||
+        dosePurpose == null || deletedAtMs != null
+    ) return null
+    return entries.firstOrNull { other ->
+        other.key != key && other.trusted && other.deletedAtMs == null &&
+            other.kind == EntryKind.MEAL && other.status == "injected" &&
+            other.occurredAtMs >= occurredAtMs - 5 * 60000L &&
+            other.occurredAtMs <= occurredAtMs + 3 * 3600000L &&
+            ((other.actualUnits ?: other.finalUnits ?: 0.0) > 0) &&
+            (
+                // The correction itself was injected and logged.
+                (other.isPostMealCorrection &&
+                    correctionForEntryKey != null &&
+                    other.correctionForEntryKey == correctionForEntryKey) ||
+                    // Merged into an injected meal/snack carrying
+                    // the same glucose reading.
+                    (other.mergedCorrection && !other.isPostMealCorrection &&
+                        glucose != null && other.glucose != null &&
+                        kotlin.math.abs(other.glucose - glucose) < 0.5 &&
+                        /* Same fingerstick, not just same value:
+                           when both measurement times are known
+                           they must agree (tonight both 22:53). */
+                        if (glucoseMeasuredAtMs != null &&
+                            other.glucoseMeasuredAtMs != null
+                        ) kotlin.math.abs(
+                            other.glucoseMeasuredAtMs -
+                                glucoseMeasuredAtMs) <= 10 * 60000L
+                        else other.occurredAtMs - occurredAtMs in
+                            0..60 * 60000L)
+                )
+    }
+}
+
+/** Pending rows that still need the family (not already closed). */
+fun List<LogEntry>.openPendingMeals(): List<LogEntry> =
+    filter {
+        it.kind == EntryKind.MEAL && it.status == "pending" &&
+            it.deletedAtMs == null && it.trusted &&
+            it.pendingClosedBy(this) == null
+    }
+
 data class RapidDose(val units: Double, val atMs: Long)
 
 /** Current clinician-order defaults requested for this family build.
