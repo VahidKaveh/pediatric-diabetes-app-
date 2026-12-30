@@ -46,9 +46,9 @@ private val TARGET_ROLE_OPTIONS = listOf(
 )
 
 /**
- * Manager screen to assign this phone's role, send a short targeted
- * message to a specific family phone (e.g. Mother: «قند را چک کن.»),
- * and inspect read/unread receipts.
+ * test41: open to the whole family (no manager PIN) — assign this
+ * phone's role, send a short targeted message to a specific family
+ * phone (e.g. Mother: «قند را چک کن.») and inspect read receipts.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -99,6 +99,11 @@ fun FamilyMessagesScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("نقش این گوشی", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "اول نقش این گوشی را انتخاب کن تا پیام‌ها درست برسند و دیده‌شدن‌شان درست ثبت شود.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

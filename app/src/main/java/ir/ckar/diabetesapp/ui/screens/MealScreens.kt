@@ -643,12 +643,27 @@ fun DoseResultScreen(
             BigNumberField(actual, { actual = it },
                 "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
         }
-        if (duplicate || actual.isNotBlank()) {
-            if (duplicate) InfoCard("انسولین سریع در بازه هشدار قبلاً زده شده است.",
-                Tone.DANGER, titleFa = "هشدار دوز تکراری", alwaysExpanded = true)
+        /* test42: the reason box is always here on an inject card.
+           A clash can also appear at confirm time (manual stamp
+           moved, another phone logged a rapid); the caregiver must
+           always have somewhere to write the reason. */
+        if (decision is DoseDecisionUi.Inject) {
+            if (duplicate) InfoCard(
+                "از تزریق سریع قبلی هنوز زیاد نگذشته. اگر مطمئنی " +
+                    "همین یک تزریق است، دلیلش را بنویس؛ مثلاً: " +
+                    "اصلاحی با میان‌وعده یکجا شد. اصلاحی جدا نزن.",
+                Tone.DANGER, titleFa = "هشدار دوز تکراری",
+                alwaysExpanded = true,
+            )
             OutlinedTextField(
                 value = duplicateReason, onValueChange = { duplicateReason = it },
-                label = { Text("دلیل ادامه (لازم است)") },
+                label = {
+                    Text(
+                        if (duplicate || actual.isNotBlank()) {
+                            "دلیل ادامه (لازم است)"
+                        } else "دلیل (اگر لازم شد بنویس)"
+                    )
+                },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             )
         }
@@ -711,8 +726,13 @@ fun ConfirmPendingScreen(
             InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
         }
         if (duplicateWarning) {
-            InfoCard("انسولین سریع در بازه هشدار قبلاً زده شده است؛ اگر مطمئنی دلیل را بنویس.",
-                Tone.DANGER, titleFa = "هشدار دوز تکراری", alwaysExpanded = true)
+            InfoCard(
+                "از تزریق سریع قبلی هنوز زیاد نگذشته. اگر مطمئنی " +
+                    "همین یک تزریق است، دلیلش را بنویس؛ مثلاً: " +
+                    "اصلاحی با میان‌وعده یکجا شد. اصلاحی جدا نزن.",
+                Tone.DANGER, titleFa = "هشدار دوز تکراری",
+                alwaysExpanded = true,
+            )
         }
         if (warningsFa.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {

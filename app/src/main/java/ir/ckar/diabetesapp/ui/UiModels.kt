@@ -259,6 +259,8 @@ data class FailedSyncItemUi(
     val titleFa: String,
     val timeFa: String,
     val reasonFa: String,
+    /** test42: ask the duplicate-window reason right here. */
+    val needsDuplicateReason: Boolean = false,
 )
 
 data class PairingUiState(
@@ -362,6 +364,10 @@ data class AlarmTimesUiState(
     val pinnedRoutineEvents: Set<String> = emptySet(),
     val routineDayTypeFa: String = "",
     val routineSlots: List<RoutineSlotUi> = emptyList(),
+    /** test41: without a manager session the critical reminders
+     * (night check, basal, two-hour, hypo retest) cannot be turned
+     * off on this screen; the controller and server enforce it too. */
+    val managerUnlocked: Boolean = false,
     val errorFa: String? = null,
     val savedFa: String? = null,
 )

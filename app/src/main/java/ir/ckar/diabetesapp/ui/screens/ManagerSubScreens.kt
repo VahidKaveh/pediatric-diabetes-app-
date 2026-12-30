@@ -114,7 +114,8 @@ fun EmergencyEditScreen(
     }
 }
 
-/** Manager editor for alarm, fasting, sleep, and night-check times. */
+/** Alarm, fasting, sleep and night-check times (test41: open without
+ * the manager PIN; critical reminders stay locked on, see below). */
 @Composable
 fun AlarmTimesScreen(
     state: AlarmTimesUiState,
@@ -191,6 +192,12 @@ fun AlarmTimesScreen(
         ScreenTitle("زمان‌های آلارم و خواب", "ساعت‌های یادآوری و خواب را اینجا تنظیم کن.")
         state.errorFa?.let { InfoCard(it, Tone.DANGER, alwaysExpanded = true) }
         state.savedFa?.let { InfoCard(it, Tone.GOOD, alwaysExpanded = true) }
+        if (!state.managerUnlocked) {
+            InfoCard(
+                "چک شب و یادآوری‌های مهم برای ایمنی روشن می‌مانند و این‌جا خاموش نمی‌شوند. فقط ساعت‌هایشان را می‌شود عوض کرد.",
+                Tone.PLAIN, alwaysExpanded = true,
+            )
+        }
 
         Card(
             modifier = Modifier.fillMaxWidth().testTag("routine_learning_card"),
@@ -220,7 +227,15 @@ fun AlarmTimesScreen(
                     labelFa = "یادگیری هوشمند فعال باشد",
                     checked = form.routineLearningEnabled,
                     testTag = "routine_learning_toggle",
+                    enabled = state.managerUnlocked,
                 ) { form = form.copy(routineLearningEnabled = it) }
+                if (!state.managerUnlocked) {
+                    Text(
+                        "روشن و خاموش کردن یادگیری هوشمند را مدیر انجام می‌دهد.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 
@@ -250,7 +265,7 @@ fun AlarmTimesScreen(
                             },
                             checked = isPinned,
                             testTag = "routine_pin_${slot.eventWire}",
-                            enabled = !alwaysLocked,
+                            enabled = !alwaysLocked && state.managerUnlocked,
                         ) { pin ->
                             val nextPins = if (pin) {
                                 form.pinnedRoutineEvents + slot.eventWire
@@ -299,22 +314,34 @@ fun AlarmTimesScreen(
 
         TimeSlotRow("قند ناشتا", form.fastingTime, form.fastingEnabled,
             onToggle = { form = form.copy(fastingEnabled = it) },
-            onPick = { activePicker = "fasting" })
+            onPick = { activePicker = "fasting" },
+            toggleEnabled = state.managerUnlocked || !state.fastingEnabled)
         TimeSlotRow("قبل ناهار", form.beforeLunchTime, form.beforeLunchEnabled,
             onToggle = { form = form.copy(beforeLunchEnabled = it) },
-            onPick = { activePicker = "lunch" })
+            onPick = { activePicker = "lunch" },
+            toggleEnabled = state.managerUnlocked ||
+                !state.beforeLunchEnabled)
         TimeSlotRow("قبل میان‌وعده", form.beforeSnackTime, form.beforeSnackEnabled,
             onToggle = { form = form.copy(beforeSnackEnabled = it) },
             onPick = { activePicker = "snack" })
         TimeSlotRow("قبل شام", form.beforeDinnerTime, form.beforeDinnerEnabled,
             onToggle = { form = form.copy(beforeDinnerEnabled = it) },
-            onPick = { activePicker = "dinner" })
+            onPick = { activePicker = "dinner" },
+            toggleEnabled = state.managerUnlocked ||
+                !state.beforeDinnerEnabled)
         TimeSlotRow("قبل خواب", form.bedtimeTime, form.bedtimeEnabled,
             onToggle = { form = form.copy(bedtimeEnabled = it) },
-            onPick = { activePicker = "bedtime" })
-        TimeSlotRow("چک شب", form.nightTime, form.nightEnabled,
+            onPick = { activePicker = "bedtime" },
+            toggleEnabled = state.managerUnlocked || !state.bedtimeEnabled)
+        TimeSlotRow(
+            if (!state.managerUnlocked && state.nightEnabled) {
+                "چک شب — برای ایمنی روشن می‌ماند"
+            } else "چک شب",
+            form.nightTime, form.nightEnabled,
             onToggle = { form = form.copy(nightEnabled = it) },
-            onPick = { activePicker = "night" })
+            onPick = { activePicker = "night" },
+            toggleEnabled = state.managerUnlocked || !state.nightEnabled,
+        )
 
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -325,23 +352,40 @@ fun AlarmTimesScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("یادآوری‌های دیگر", style = MaterialTheme.typography.titleMedium)
-                ToggleRow("یادآوری انسولین پایه", form.basalEnabled) {
+                ToggleRow(
+                    "یادآوری انسولین پایه", form.basalEnabled,
+                    enabled = state.managerUnlocked || !state.basalEnabled,
+                ) {
                     form = form.copy(basalEnabled = it)
                 }
-                ToggleRow("یادآوری دو ساعت بعد غذا", form.twoHourAfterMealEnabled) {
+                ToggleRow(
+                    "یادآوری دو ساعت بعد غذا", form.twoHourAfterMealEnabled,
+                    enabled = state.managerUnlocked ||
+                        !state.twoHourAfterMealEnabled,
+                ) {
                     form = form.copy(twoHourAfterMealEnabled = it)
                 }
-                ToggleRow("یادآوری تست دوباره افت", form.hypoRetestEnabled) {
+                ToggleRow(
+                    "یادآوری تست دوباره افت", form.hypoRetestEnabled,
+                    enabled = state.managerUnlocked || !state.hypoRetestEnabled,
+                ) {
                     form = form.copy(hypoRetestEnabled = it)
                 }
-                ToggleRow("صدای آلارم", form.sound) {
+                ToggleRow(
+                    "صدای آلارم", form.sound,
+                    enabled = state.managerUnlocked || !state.sound,
+                ) {
                     form = form.copy(sound = it)
                 }
                 ToggleRow("لرزش آلارم", form.vibrate) {
                     form = form.copy(vibrate = it)
                 }
-                ToggleRow("صدای آلارم حتی در سایلنت و مزاحم نشوید",
-                    form.bypassSilentDnd) {
+                ToggleRow(
+                    "صدای آلارم حتی در سایلنت و مزاحم نشوید",
+                    form.bypassSilentDnd,
+                    enabled = state.managerUnlocked ||
+                        !state.bypassSilentDnd,
+                ) {
                     form = form.copy(bypassSilentDnd = it)
                 }
                 Text(
@@ -368,6 +412,7 @@ private fun TimeSlotRow(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
     onPick: () -> Unit,
+    toggleEnabled: Boolean = true,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -377,7 +422,8 @@ private fun TimeSlotRow(
             Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ToggleRow(titleFa, enabled, onCheckedChange = onToggle)
+            ToggleRow(titleFa, enabled, enabled = toggleEnabled,
+                onCheckedChange = onToggle)
             SecondaryButton(
                 "ساعت $titleFa: ${faDigits(normalizeDigits(timeHhMm))}",
                 iconRes = R.drawable.ic_clock,

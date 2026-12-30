@@ -124,6 +124,11 @@ interface SyncPort {
         flush(includeFailed = true)
     /** Actions still PENDING, for pull-before-flush conflict checks. */
     suspend fun queuePendingActions(): List<String> = emptyList()
+    /** test42: attach the written duplicate-window reason to a
+     *  parked meal mutation before retrying it. */
+    suspend fun addFailedDuplicateReason(
+        id: String, reason: String,
+    ): Boolean = false
     suspend fun deleteFailed(id: String): Boolean = false
     suspend fun deleteQueuedOrFailed(id: String): Boolean = false
 }
@@ -134,6 +139,9 @@ data class FailedQueueItem(
     val failedReasonFa: String?,
     val failedAtMs: Long?,
     val localEntry: Map<String, Any?>? = null,
+    /** test42: server refused only for the missing duplicate
+     *  reason; the inbox asks for it before retry. */
+    val needsDuplicateReason: Boolean = false,
 )
 
 /**

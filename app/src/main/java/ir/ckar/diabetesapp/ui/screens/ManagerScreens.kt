@@ -50,16 +50,23 @@ import ir.ckar.diabetesapp.ui.faDigits
 import ir.ckar.diabetesapp.ui.normalizeDigits
 import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 
-/** «بیشتر»: everything that is not a daily decision, one tap each. */
+/** «بیشتر»: everything that is not a daily decision, one tap each.
+ * test41: family messages, alarm times, alarm permissions and the
+ * read-only guide live here WITHOUT the manager PIN; only sensitive
+ * settings (doctor order, emergency edit, analysis consent, pairing,
+ * backup) stay behind «تنظیمات مدیر». */
 @Composable
 fun MoreScreen(onNavigate: (Destination) -> Unit) {
     Page {
         ScreenTitle("بیشتر")
         BigButton("آموزش ساده", iconRes = R.drawable.ic_book) { onNavigate(Destination.EDUCATION) }
         SecondaryButton("گزارش پزشک", iconRes = R.drawable.ic_report) { onNavigate(Destination.REPORT) }
-        SecondaryButton("یادگیری و تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
+        SecondaryButton("پیام خانواده", iconRes = R.drawable.ic_info) { onNavigate(Destination.FAMILY_MESSAGES) }
+        SecondaryButton("زمان‌های آلارم و خواب", iconRes = R.drawable.ic_clock) { onNavigate(Destination.ALARM_TIMES) }
+        SecondaryButton("آلارم‌ها و اجازه‌ها", iconRes = R.drawable.ic_alarm) { onNavigate(Destination.ALARMS_PERMISSIONS) }
         SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY) }
         SecondaryButton("راهنمای سریع مادر", iconRes = R.drawable.ic_book) { onNavigate(Destination.MOTHER_GUIDE) }
+        SecondaryButton("راهنمای مدیر", iconRes = R.drawable.ic_book) { onNavigate(Destination.MANAGER_GUIDE) }
         SecondaryButton("ویجت و ساعت هوشمند", iconRes = R.drawable.ic_info) { onNavigate(Destination.WIDGET_GUIDE) }
         SecondaryButton("تنظیمات مدیر", iconRes = R.drawable.ic_settings) { onNavigate(Destination.MANAGER_PIN) }
     }
@@ -276,16 +283,12 @@ fun ManagerPinScreen(state: ManagerUiState, onUnlock: (String, String) -> Unit, 
 @Composable
 fun ManagerMenuScreen(onNavigate: (Destination) -> Unit, onLock: () -> Unit) {
     Page {
-        ScreenTitle("تنظیمات مدیر", "تنظیمات فقط با حساب مدیر عوض می‌شود.")
+        ScreenTitle("تنظیمات مدیر", "دستور پزشک و تنظیم‌های حساس این‌جا با رمز عوض می‌شود.")
         BigButton("دستور فعلی پزشک", iconRes = R.drawable.ic_book) { onNavigate(Destination.DOCTOR_ORDER) }
         SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY_EDIT) }
-        SecondaryButton("زمان‌های آلارم و خواب", iconRes = R.drawable.ic_clock) { onNavigate(Destination.ALARM_TIMES) }
-        SecondaryButton("پیام خانواده", iconRes = R.drawable.ic_info) { onNavigate(Destination.FAMILY_MESSAGES) }
-        SecondaryButton("آلارم‌ها و اجازه‌ها", iconRes = R.drawable.ic_alarm) { onNavigate(Destination.ALARMS_PERMISSIONS) }
         SecondaryButton("یادگیری و تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
         SecondaryButton("جفت‌سازی و همگام‌سازی", iconRes = R.drawable.ic_sync) { onNavigate(Destination.PAIRING) }
         SecondaryButton("پشتیبان و بازیابی", iconRes = R.drawable.ic_backup) { onNavigate(Destination.BACKUP) }
-        SecondaryButton("راهنمای مدیر", iconRes = R.drawable.ic_book) { onNavigate(Destination.MANAGER_GUIDE) }
         SecondaryButton("قفل کن", iconRes = R.drawable.ic_lock) { onLock() }
     }
 }
@@ -433,7 +436,7 @@ fun PairingScreen(
     onSyncNow: () -> Unit,
     onDisconnect: () -> Unit,
     onBack: () -> Unit,
-    onRetryFailed: (String?) -> Unit = {},
+    onRetryFailed: (String?, String) -> Unit = { _, _ -> },
     onDeleteFailed: (String) -> Unit = {},
 ) {
     var address by remember(state.savedEndpoint) {
@@ -497,7 +500,7 @@ fun PairingScreen(
                     "تلاش دوباره برای همه",
                     enabled = !state.busy,
                     iconRes = R.drawable.ic_sync,
-                ) { onRetryFailed(null) }
+                ) { onRetryFailed(null, "") }
             }
             state.failedItems.forEach { item ->
                 Card(
@@ -521,11 +524,33 @@ fun PairingScreen(
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.error,
                         )
+                        var dupReason by remember(item.id) {
+                            mutableStateOf("")
+                        }
+                        if (item.needsDuplicateReason) {
+                            Text(
+                                "سرور این ثبت را نگه داشته چون از " +
+                                    "تزریق سریع قبلی زیاد نگذشته بود. " +
+                                    "اگر مطمئنی همین یک تزریق بوده، " +
+                                    "دلیلش را بنویس؛ مثلاً: اصلاحی با " +
+                                    "میان‌وعده یکجا شد.",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            OutlinedTextField(
+                                value = dupReason,
+                                onValueChange = { dupReason = it },
+                                label = { Text("دلیل ادامه (لازم است)") },
+                                modifier = Modifier.fillMaxWidth()
+                                    .heightIn(min = 64.dp),
+                            )
+                        }
                         SecondaryButton(
                             "تلاش دوباره",
-                            enabled = !state.busy,
+                            enabled = !state.busy &&
+                                (!item.needsDuplicateReason ||
+                                    dupReason.trim().length >= 2),
                             iconRes = R.drawable.ic_sync,
-                        ) { onRetryFailed(item.id) }
+                        ) { onRetryFailed(item.id, dupReason) }
                         if (confirmDeleteId == item.id) {
                             Text("این ثبت اشتباه حذف شود؟ روی سرور نیست.")
                             BigButton("بله، حذف کن", danger = true) {

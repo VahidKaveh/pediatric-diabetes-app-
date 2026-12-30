@@ -130,6 +130,10 @@ class MutationQueue(
             "deleteUnknownFood", "toggleFavorite", "saveUsualMeal",
             "deleteUsualMeal", "markEducation", "updateSettings",
             "updateLearningState", "importBackup",
+            // test41: PIN-free family message send/ack are idempotent
+            // on the server (message id / read receipt), safe to queue
+            // offline and flush when the connection returns.
+            "sendFamilyMessage", "ackFamilyMessage",
         )
     }
 
@@ -445,6 +449,44 @@ class MutationQueue(
         store.delete(clientMutationId)
         store.insert(moved)
         return moved
+    }
+
+    /**
+     * test42: a parked meal the server refused only for the missing
+     * duplicate-window reason gets the caregiver's written reason
+     * attached to the SAME queued mutation (same idempotency id —
+     * the refusal recorded nothing on the server), so retrying from
+     * the unsaved inbox can succeed instead of refusing forever.
+     * Only addEntry/updateEntry payloads carry duplicateReason.
+     */
+    fun addDuplicateReasonToFailed(
+        clientMutationId: String, reason: String,
+    ): Boolean {
+        val clean = reason.trim()
+        if (clean.length < 2) return false
+        val item = store.byId(clientMutationId) ?: return false
+        if (item.state != MutationState.FAILED) return false
+        if (item.action !in setOf("addEntry", "updateEntry")) return false
+        val payload = (item.args["payload"] as? Map<*, *>) ?: return false
+        val newPayload = LinkedHashMap<String, Any?>()
+        for ((k, v) in payload) newPayload[k.toString()] = v
+        newPayload["duplicateReason"] = clean
+        val newArgs = LinkedHashMap(item.args).apply {
+            put("payload", newPayload)
+        }
+        val newLocal = item.localEntry?.let { local ->
+            val copy = LinkedHashMap(local)
+            val lp = local["payload"] as? Map<*, *>
+            if (lp != null) {
+                val p2 = LinkedHashMap<String, Any?>()
+                for ((k, v) in lp) p2[k.toString()] = v
+                p2["duplicateReason"] = clean
+                copy["payload"] = p2
+            }
+            copy
+        }
+        store.update(item.copy(args = newArgs, localEntry = newLocal))
+        return true
     }
 
     /** Explicit manager delete from the inbox. Never called implicitly. */

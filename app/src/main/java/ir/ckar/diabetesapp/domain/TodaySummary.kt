@@ -166,7 +166,12 @@ fun pendingDuplicateWarning(
         e.trusted && e.deletedAtMs == null && e.key != pending.key &&
             e.kind == EntryKind.MEAL && e.status == "injected" &&
             ((e.actualUnits ?: e.finalUnits ?: 0.0) > 0) &&
-            pending.occurredAtMs - e.occurredAtMs in 0 until windowMs &&
+            /* test42: the server window is absolute — a rapid
+               stamped after this pending dose (manual time moved
+               it earlier, or another phone logged later) also
+               refuses without a reason. */
+            kotlin.math.abs(pending.occurredAtMs - e.occurredAtMs) <
+                windowMs &&
             (mealAtMs == null || e.occurredAtMs > mealAtMs)
     }
 }

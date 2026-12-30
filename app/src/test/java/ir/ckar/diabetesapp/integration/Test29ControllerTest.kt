@@ -151,7 +151,9 @@ class Test29ControllerTest {
         c.continueWithoutGlucose(); delay(80)
         assertTrue(c.state.value.decision is DoseDecisionUi.Inject)
         c.setWarningsAck(true); delay(40)
-        c.injected(); delay(80)
+        // test42: merged snack inside the duplicate window needs
+        // the written reason, exactly like the server.
+        c.injected("", "اصلاحی با میان‌وعده یکجا شد"); delay(80)
         // test34: merged correction row closes on real confirm.
         assertTrue(store.rows.none {
             it.status == "pending" && it.payload["dosePurpose"] != null
@@ -205,17 +207,16 @@ class Test29ControllerTest {
         )
     }
 
-    /* test34: family message failure never queues PIN-free
-       updateSettings; honest not-delivered text. */
+    /* test41: family message needs no manager PIN; unpaired phone
+       keeps it local with honest text and never queues updateSettings. */
     @Test fun familyMessageUnpairedQueuesPending() = runBlocking {
         val sync = QueueSync()
         val c = controller(sync = sync)
         c.start(); delay(80)
-        c.unlockManager("123456", "123456"); delay(80)
         c.sendFamilyMessage("mother", "سلام"); delay(80)
         val saved = c.state.value.familyMessages.savedFa
         assertNotNull(saved)
-        assertTrue(saved!!.contains("به سرور نرسید"))
+        assertTrue(saved!!.contains("فقط روی همین گوشی ماند"))
         assertTrue(sync.enqueued.none { it.first == "updateSettings" })
     }
 

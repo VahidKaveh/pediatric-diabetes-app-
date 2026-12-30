@@ -340,17 +340,28 @@ class RepositorySyncPort(
     override suspend fun failedItems(): List<FailedQueueItem> =
         withContext(Dispatchers.IO) {
             repo.queue.failed().map { m ->
+                val payload = m.args["payload"] as? Map<*, *>
                 FailedQueueItem(
                     clientMutationId = m.clientMutationId,
                     action = m.action,
                     failedReasonFa = m.failedReasonFa,
                     failedAtMs = m.failedAtMs,
                     localEntry = m.localEntry,
+                    needsDuplicateReason =
+                        m.action in setOf("addEntry", "updateEntry") &&
+                        (m.failedReasonFa?.contains("بازه هشدار") == true) &&
+                        ((payload?.get("duplicateReason") as? String)
+                            ?.trim()?.length ?: 0) < 2,
                 )
             }
         }
     override suspend fun retryFailed(id: String?): MutationQueue.FlushReport? =
         repo.flushQueue(includeFailed = true, onlyFailedId = id)
+    override suspend fun addFailedDuplicateReason(
+        id: String, reason: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        repo.queue.addDuplicateReasonToFailed(id, reason)
+    }
     override suspend fun deleteFailed(id: String): Boolean =
         withContext(Dispatchers.IO) { repo.queue.deleteFailed(id) }
     override suspend fun deleteQueuedOrFailed(id: String): Boolean =

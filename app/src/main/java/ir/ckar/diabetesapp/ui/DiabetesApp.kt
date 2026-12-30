@@ -178,7 +178,7 @@ class AppCallbacks(
     val testAlarm: () -> Unit = {},
     val pair: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     val syncNow: () -> Unit = {},
-    val retryFailed: (String?) -> Unit = {},
+    val retryFailed: (String?, String) -> Unit = { _, _ -> },
     val deleteFailed: (String) -> Unit = {},
     val disconnect: () -> Unit = {},
     val requestAnalysis: () -> Unit = {},

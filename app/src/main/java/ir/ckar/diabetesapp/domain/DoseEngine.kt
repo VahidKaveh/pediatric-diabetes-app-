@@ -233,6 +233,24 @@ fun calculateDose(
     val minutesSinceRapid = ctx.lastRapid?.let {
         (ctx.entryMs - it.atMs) / 60000.0
     }
+    /* test42: ONE duplicate-window rule for every food path, exactly
+       the server's rule: an injected rapid less than duplicateHours
+       before this entry needs a written reason, or the server
+       refuses the record. The merged-snack path used the snack
+       minimum (60 min) instead, so a merged correction+snack about
+       two hours after lunch got no warning, no reason was asked,
+       and the server rejected the save. Nearest past rapid wins;
+       a rapid stamped after this entry is handled by the manual-
+       time gate above, never counted as a prior dose here. */
+    val nearestPastRapidMinutes = (ctx.recentRapids +
+        listOfNotNull(ctx.lastRapid))
+        .filter { it.units > 0 && it.units.isFinite() }
+        .map { (ctx.entryMs - it.atMs) / 60000.0 }
+        .filter { it.isFinite() && it >= 0 }
+        .minOrNull()
+    fun duplicateWarningFor(suggestedUnits: Double): Boolean =
+        suggestedUnits > 0 && nearestPastRapidMinutes != null &&
+            nearestPastRapidMinutes < s.duplicateHours * 60
 
     if (glucose < s.hypoThreshold) {
         return DoseResult(
@@ -381,13 +399,7 @@ fun calculateDose(
                 "وعده طبق دستور پزشک است و اپ خودش کم نمی‌کند. اگر این " +
                 "وعده زودتر از معمول است، از تیم درمان بپرس."
         }
-        /* A rapid stamped AFTER this entry is not a prior dose. */
-        val pastMinutes = (listOfNotNull(minutesSinceRapid) + recentMinutes)
-            .filter { it >= 0 }
-        val nearestRapidMinutes = pastMinutes.minOrNull()
-        val duplicateWarning = suggestedUnits > 0 &&
-            nearestRapidMinutes != null &&
-            nearestRapidMinutes < s.duplicateHours * 60
+        val duplicateWarning = duplicateWarningFor(suggestedUnits)
         return DoseResult(
             outcome = if (suggestedUnits == 0.0) {
                 DoseOutcome.NO_SEPARATE
@@ -544,11 +556,12 @@ fun calculateDose(
                 iobTrust = 1.0,
             )
         }
-        /* The previous meal's rapid ~2 h ago is expected here; only a
-           truly recent rapid (< snack minimum) warns. */
-        val duplicateWarning = mergedSuggestedUnits > 0 &&
-            minutesSinceRapid != null && minutesSinceRapid >= 0 &&
-            minutesSinceRapid < s.snackRule.minMinutesSinceRapid
+        /* test42: merged correction+snack is still ONE rapid inside
+           the server duplicate window after the previous meal, so
+           it warns and asks the reason like every other path; the
+           separate correction row stays closed (not_injected) and
+           is never asked again. */
+        val duplicateWarning = duplicateWarningFor(mergedSuggestedUnits)
         return DoseResult(
             outcome = if (mergedSuggestedUnits == 0.0) {
                 DoseOutcome.NO_SEPARATE
@@ -616,10 +629,10 @@ fun calculateDose(
         suggested += fatExtraStep
         if (outcome == DoseOutcome.NO_SEPARATE) outcome = DoseOutcome.NORMAL
     }
-    val duplicateWarning = suggested > 0 &&
-        advice.minutesSinceRapid != null &&
-        advice.minutesSinceRapid >= 0 &&
-        advice.minutesSinceRapid < s.duplicateHours * 60
+    /* test42: do not trust advice.minutesSinceRapid here — some
+       snack paths return it null while a rapid is still inside
+       the window; the central rule above is the server's rule. */
+    val duplicateWarning = duplicateWarningFor(suggested)
     return DoseResult(
         outcome = outcome, suggestedUnits = suggested,
         formulaUnits = advice.formulaUnits + fatExtraStep,

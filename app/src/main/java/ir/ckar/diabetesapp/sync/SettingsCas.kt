@@ -72,6 +72,26 @@ fun updateSettingsArgs(
     "expectedSettingsUpdatedAt" to expectedSettingsUpdatedAt,
 )
 
+/**
+ * test41: PIN-free alarm-times save. Only the alarm/sleep fields are
+ * extracted from the full settings map — the doctor order and every
+ * other setting never leave the phone on this path, and the server
+ * whitelist-extracts the same fields again, so a forged extra field
+ * cannot change anything else. CAS stamp travels with the save.
+ */
+fun alarmTimesArgs(
+    settings: Map<String, Any?>,
+    expectedSettingsUpdatedAt: String?,
+): Map<String, Any?> = mapOf(
+    "alarms" to settings["alarms"],
+    "nightCheckEnabled" to settings["nightCheckEnabled"],
+    "nightCheckTime" to settings["nightCheckTime"],
+    "remindNight" to settings["remindNight"],
+    "bedtimeTime" to settings["bedtimeTime"],
+    "routineLearning" to settings["routineLearning"],
+    "expectedSettingsUpdatedAt" to expectedSettingsUpdatedAt,
+)
+
 enum class FirstConnectionSettings {
     /** Both sides equal (or both unconfigured): nothing to decide. */
     SAME,

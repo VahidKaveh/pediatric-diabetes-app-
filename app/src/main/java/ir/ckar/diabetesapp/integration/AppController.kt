@@ -120,6 +120,7 @@ import ir.ckar.diabetesapp.sync.newClientMutationId
 import ir.ckar.diabetesapp.sync.num
 import ir.ckar.diabetesapp.sync.obj
 import ir.ckar.diabetesapp.sync.str
+import ir.ckar.diabetesapp.sync.alarmTimesArgs
 import ir.ckar.diabetesapp.sync.settingsStampAfterSave
 import ir.ckar.diabetesapp.sync.updateSettingsArgs
 import ir.ckar.diabetesapp.ui.AlarmTimesUiState
@@ -1278,6 +1279,7 @@ class AppController(
                             constraintNoteFa = p.constraintNoteFa,
                         )
                     },
+                    managerUnlocked = managerSessionValid(),
                     errorFa = st.alarmTimes.errorFa,
                     savedFa = st.alarmTimes.savedFa,
                 ),
@@ -1628,6 +1630,10 @@ class AppController(
                     } ?: "زمان نامشخص",
                     reasonFa = item.failedReasonFa?.takeIf { it.isNotBlank() }
                         ?: "سرور این ثبت را نپذیرفت؛ می‌توانی دوباره تلاش کنی.",
+                    needsDuplicateReason = item.needsDuplicateReason ||
+                        (item.action in setOf("addEntry", "updateEntry") &&
+                            item.failedReasonFa
+                                ?.contains("بازه هشدار") == true),
                 )
             },
         )
@@ -2080,15 +2086,17 @@ class AppController(
             st.destination == Destination.LOG_EDIT ->
                 navigate(Destination.LOG)
             st.destination in setOf(
-                Destination.DOCTOR_ORDER,
-                Destination.ALARMS_PERMISSIONS, Destination.PAIRING,
+                Destination.DOCTOR_ORDER, Destination.PAIRING,
                 Destination.ANALYSIS, Destination.BACKUP,
-                Destination.EMERGENCY_EDIT, Destination.ALARM_TIMES,
-                Destination.FAMILY_MESSAGES, Destination.MANAGER_GUIDE,
+                Destination.EMERGENCY_EDIT,
             ) && managerPin != null -> navigate(Destination.MANAGER_MENU)
             st.destination == Destination.REPORT ||
                 st.destination == Destination.WIDGET_GUIDE ||
-                st.destination == Destination.MOTHER_GUIDE ->
+                st.destination == Destination.MOTHER_GUIDE ||
+                st.destination == Destination.FAMILY_MESSAGES ||
+                st.destination == Destination.ALARM_TIMES ||
+                st.destination == Destination.ALARMS_PERMISSIONS ||
+                st.destination == Destination.MANAGER_GUIDE ->
                 navigate(Destination.MORE)
             st.destination == Destination.EDUCATION -> {
                 highlightedLessonId = null
@@ -2106,7 +2114,7 @@ class AppController(
                 permissions = p.copy(testAlarmFa = it.permissions.testAlarmFa),
                 home = it.home.copy(alarmWarningFa = when {
                     !p.notificationsGranted ->
-                        "اجازه اعلان داده نشده؛ آلارم با برنامه بسته نمی‌آید. از بیشتر ← تنظیمات مدیر ← آلارم‌ها و اجازه‌ها درستش کن."
+                        "اجازه اعلان داده نشده؛ آلارم با برنامه بسته نمی‌آید. از بیشتر ← آلارم‌ها و اجازه‌ها درستش کن."
                     !p.exactAlarmGranted ->
                         "آلارم دقیق فعال نیست؛ یادآوری ممکن است چند دقیقه دیر بیاید."
                     !p.fullScreenGranted ->
@@ -3613,6 +3621,46 @@ class AppController(
                         "عدد واقعی با پیشنهاد فرق دارد؛ دلیلش را در کادر دلیل بنویس.") }
                     return
                 }
+                /* test42: re-check the server duplicate window at
+                   CONFIRM time, not only at decision time. The
+                   manual stamp may have moved, or another phone may
+                   have logged a rapid since the card was shown;
+                   without a reason the server would refuse and park
+                   the record. The official two-hour correction and
+                   the standalone correction already carry their
+                   written reason in the payload, so they pass here
+                   without being asked again. */
+                val confirmAtMs = resolveManualTimeMs(
+                    mealManualTimeHhMm, now(),
+                ) ?: target.occurredAtMs
+                val windowMs = (settings.dose.duplicateHours * 3600000)
+                    .toLong()
+                val effectiveReason = duplicateReason.trim().ifBlank {
+                    (payload["duplicateReason"] as? String)?.trim()
+                        ?: ""
+                }
+                if (windowMs > 0 && effectiveReason.length < 2) {
+                    val targetKey = target.clientMutationId
+                        ?: "local-${target.localId}"
+                    val clash = logEntries().any { e ->
+                        e.trusted && e.deletedAtMs == null &&
+                            e.key != targetKey &&
+                            e.kind == EntryKind.MEAL &&
+                            e.status == "injected" &&
+                            ((e.actualUnits ?: e.finalUnits ?: 0.0) > 0) &&
+                            kotlin.math.abs(
+                                confirmAtMs - e.occurredAtMs,
+                            ) < windowMs
+                    }
+                    if (clash) {
+                        update { it.copy(noticeFa =
+                            "از تزریق سریع قبلی هنوز زیاد نگذشته. " +
+                                "اگر مطمئنی همین یک تزریق است، " +
+                                "دلیلش را در کادر دلیل بنویس؛ " +
+                                "مثلاً: اصلاحی با میان‌وعده یکجا شد.") }
+                        return
+                    }
+                }
                 // finalUnits stays the formula proposal; actualUnits is
                 // what was really injected, with its reason.
                 payload["actualUnits"] = actual
@@ -4134,12 +4182,12 @@ class AppController(
                     // finalUnits (formula proposal) stays untouched.
                     payload["actualUnits"] = value
                     payload["actualReason"] = reasonFa.trim()
-                    val finalU = (e.payload["finalUnits"] as? Number)
-                        ?.toDouble()
-                    if (finalU == null ||
-                        kotlin.math.abs(value - finalU) > 1e-9) {
-                        payload["duplicateReason"] = reasonFa.trim()
-                    }
+                    /* test42: the edit reason is always written, so
+                       an edited meal inside the duplicate window is
+                       not refused by the server for a missing
+                       duplicateReason even when the value equals
+                       the formula. */
+                    payload["duplicateReason"] = reasonFa.trim()
                 }
                 "basal" -> {
                     payload["basalUnits"] = value
@@ -4212,12 +4260,13 @@ class AppController(
     }
 
     /* ---------- manager / PIN / doctor order ---------- */
+    /* test41: only sensitive destinations stay behind the PIN.
+       Family messages, alarm times, alarm permissions and the
+       read-only guide moved to «بیشتر» without a PIN. */
     private val managerDestinations = setOf(
         Destination.MANAGER_MENU, Destination.DOCTOR_ORDER,
-        Destination.ALARMS_PERMISSIONS, Destination.PAIRING,
-        Destination.BACKUP, Destination.ANALYSIS,
-        Destination.EMERGENCY_EDIT, Destination.ALARM_TIMES,
-        Destination.FAMILY_MESSAGES, Destination.MANAGER_GUIDE,
+        Destination.PAIRING, Destination.BACKUP,
+        Destination.ANALYSIS, Destination.EMERGENCY_EDIT,
     )
     fun unlockManager(pinText: String, confirmPinText: String = "") {
         val pin = normalizeDigits(pinText).trim()
@@ -4619,11 +4668,33 @@ class AppController(
         }
     }
 
+    /**
+     * test41: alarm/sleep times save WITHOUT the manager PIN (the
+     * screen moved to «بیشتر»). Safety lock: without a manager
+     * session the critical reminders — night check, basal, two-hour
+     * after meal, hypo retest — cannot be turned OFF (turning one
+     * back ON is always allowed), the night check stays in the
+     * night hours, and sound+vibrate cannot both go off. The server
+     * enforces the same rules on its PIN-free updateAlarmTimes
+     * action, which only accepts alarm/sleep fields; the doctor
+     * order still needs the PIN through updateSettings.
+     */
+    /** Alarm-relevant fields only, for the CAS-retry comparison. */
+    private fun alarmFieldsKey(s: ManagerSettings): String = listOf(
+        s.nightCheckEnabled, s.nightCheckTime, s.remindNight,
+        s.dose.bedtimeTime, s.alarms.toString(),
+        s.routineLearning.enabled, s.routineLearning.pinnedEvents,
+        s.routineLearning.lastAppliedMinutes,
+    ).joinToString("|")
+
     fun saveAlarmTimes(form: AlarmTimesUiState) {
-        if (!managerSessionValid()) {
-            pendingAfterUnlock = Destination.ALARM_TIMES
-            navigate(Destination.MANAGER_PIN); return
-        }
+        launchBusy { saveAlarmTimesInternal(form, retriedAfterCas = false) }
+    }
+
+    private suspend fun saveAlarmTimesInternal(
+        form: AlarmTimesUiState, retriedAfterCas: Boolean,
+    ) {
+        val managerUnlocked = managerSessionValid()
         val repeatMin = normalizeDigits(form.repeatMinutesFa).trim().toIntOrNull()
         if (repeatMin == null || repeatMin !in 1..120) {
             update {
@@ -4633,6 +4704,167 @@ class AppController(
                 ))
             }
             return
+        }
+        if (!managerUnlocked) {
+            fun refuse(msgFa: String) {
+                update {
+                    it.copy(alarmTimes = form.copy(
+                        errorFa = msgFa, savedFa = null,
+                    ))
+                }
+            }
+            val criticalOff = when {
+                settings.nightCheckEnabled && !form.nightEnabled ->
+                    "چک شب"
+                settings.alarms.basalEnabled && !form.basalEnabled ->
+                    "یادآوری انسولین پایه"
+                settings.alarms.twoHourAfterMealEnabled &&
+                    !form.twoHourAfterMealEnabled ->
+                    "یادآوری دو ساعت بعد غذا"
+                settings.alarms.hypoRetestEnabled &&
+                    !form.hypoRetestEnabled ->
+                    "یادآوری تست دوباره افت"
+                settings.alarms.fasting.enabled && !form.fastingEnabled ->
+                    "یادآوری قند ناشتا"
+                settings.alarms.bedtime.enabled && !form.bedtimeEnabled ->
+                    "یادآوری قند قبل خواب"
+                settings.alarms.beforeLunch.enabled &&
+                    !form.beforeLunchEnabled ->
+                    "یادآوری قند قبل ناهار"
+                settings.alarms.beforeDinner.enabled &&
+                    !form.beforeDinnerEnabled ->
+                    "یادآوری قند قبل شام"
+                settings.alarms.sound && !form.sound ->
+                    "صدای آلارم"
+                settings.alarms.bypassSilentDnd && !form.bypassSilentDnd ->
+                    "صدای آلارم در سایلنت و مزاحم نشوید"
+                else -> null
+            }
+            if (criticalOff != null) {
+                refuse("«$criticalOff» برای ایمنی خاموش نمی‌شود. " +
+                    "فقط ساعتش را می‌شود عوض کرد.")
+                return
+            }
+            val enablingCritical =
+                (!settings.nightCheckEnabled && form.nightEnabled) ||
+                (!settings.alarms.basalEnabled && form.basalEnabled) ||
+                (!settings.alarms.twoHourAfterMealEnabled &&
+                    form.twoHourAfterMealEnabled) ||
+                (!settings.alarms.hypoRetestEnabled &&
+                    form.hypoRetestEnabled) ||
+                (!settings.alarms.fasting.enabled && form.fastingEnabled) ||
+                (!settings.alarms.bedtime.enabled && form.bedtimeEnabled) ||
+                (!settings.alarms.beforeLunch.enabled &&
+                    form.beforeLunchEnabled) ||
+                (!settings.alarms.beforeDinner.enabled &&
+                    form.beforeDinnerEnabled)
+            if (!form.sound && !form.vibrate &&
+                (enablingCritical ||
+                    settings.alarms.sound || settings.alarms.vibrate)) {
+                refuse("صدا و لرزش آلارم هر دو با هم خاموش نمی‌شوند؛ " +
+                    "دست‌کم یکی روشن بماند.")
+                return
+            }
+            if (enablingCritical && !form.bypassSilentDnd) {
+                refuse("برای روشن کردن این یادآوری، «صدای آلارم حتی در " +
+                    "سایلنت و مزاحم نشوید» هم باید روشن باشد.")
+                return
+            }
+            if (repeatMin > 30 &&
+                (enablingCritical ||
+                    repeatMin != settings.alarms.repeatMinutes)) {
+                refuse("تکرار آلارم عقب‌افتاده حداکثر ۳۰ دقیقه است تا " +
+                    "چک لازم دیر نشود.")
+                return
+            }
+            // Slot times stay in their part of the day on this path,
+            // so a needed check cannot be moved hours away by mistake.
+            fun minutesOf(t: String): Int? {
+                val parts = normalizeDigits(t).trim().split(":")
+                if (parts.size != 2) return null
+                val h = parts[0].toIntOrNull() ?: return null
+                val m = parts[1].toIntOrNull() ?: return null
+                if (h !in 0..23 || m !in 0..59) return null
+                return h * 60 + m
+            }
+            // Manager-set times may stay as they are; the windows and
+            // ordering below only block MOVING a time somewhere unsafe
+            // on this PIN-free path.
+            // Turning a slot back ON re-validates its time even if
+            // the time string itself is unchanged (a manager may
+            // have left a disabled slot at a stale time).
+            val enablingAny =
+                (!settings.alarms.fasting.enabled && form.fastingEnabled) ||
+                (!settings.alarms.beforeLunch.enabled &&
+                    form.beforeLunchEnabled) ||
+                (!settings.alarms.beforeSnack.enabled &&
+                    form.beforeSnackEnabled) ||
+                (!settings.alarms.beforeDinner.enabled &&
+                    form.beforeDinnerEnabled) ||
+                (!settings.alarms.bedtime.enabled && form.bedtimeEnabled) ||
+                (!settings.nightCheckEnabled && form.nightEnabled)
+            val timesUnchanged = !enablingAny &&
+                normalizeDigits(form.fastingTime).trim() ==
+                    settings.alarms.fasting.time &&
+                normalizeDigits(form.beforeLunchTime).trim() ==
+                    settings.alarms.beforeLunch.time &&
+                normalizeDigits(form.beforeSnackTime).trim() ==
+                    settings.alarms.beforeSnack.time &&
+                normalizeDigits(form.beforeDinnerTime).trim() ==
+                    settings.alarms.beforeDinner.time &&
+                normalizeDigits(form.bedtimeTime).trim() ==
+                    settings.dose.bedtimeTime &&
+                normalizeDigits(form.nightTime).trim() ==
+                    settings.nightCheckTime
+            if (!timesUnchanged) {
+                val windows = listOf(
+                    Triple("قند ناشتا", form.fastingTime, 4 * 60..12 * 60),
+                    Triple("قبل ناهار", form.beforeLunchTime, 9 * 60..16 * 60),
+                    Triple("قبل میان‌وعده", form.beforeSnackTime, 12 * 60..20 * 60),
+                    Triple("قبل شام", form.beforeDinnerTime, 15 * 60..23 * 60),
+                    Triple("چک شب", form.nightTime, 0..5 * 60),
+                )
+                for ((label, time, window) in windows) {
+                    val mins = minutesOf(time)
+                    if (mins == null || mins !in window) {
+                        refuse("ساعت «$label» را در همان بخش روز بگذار؛ " +
+                            "این ساعت قبول نشد.")
+                        return
+                    }
+                }
+                val bedMins = minutesOf(form.bedtimeTime)
+                if (bedMins == null || (bedMins in 2 * 60 until 18 * 60)) {
+                    refuse("ساعت «قبل خواب» باید عصر یا شب باشد؛ " +
+                        "این ساعت قبول نشد.")
+                    return
+                }
+                // Day order: fasting, lunch, snack, dinner, bedtime,
+                // night check, next fasting. A night check before
+                // bedtime is no overnight check at all.
+                val nightMins = minutesOf(form.nightTime)!!
+                val fastingMins = minutesOf(form.fastingTime)!!
+                val lunchMins = minutesOf(form.beforeLunchTime)!!
+                val snackMins = minutesOf(form.beforeSnackTime)!!
+                val dinnerMins = minutesOf(form.beforeDinnerTime)!!
+                if (!(fastingMins < lunchMins && lunchMins < snackMins &&
+                        snackMins < dinnerMins)) {
+                    refuse("ساعت‌های غذا باید به ترتیب روز باشند: " +
+                        "ناشتا، ناهار، میان‌وعده، شام.")
+                    return
+                }
+                if (bedMins >= 18 * 60 && dinnerMins >= bedMins) {
+                    refuse("ساعت «قبل شام» باید قبل از ساعت «قبل خواب» باشد.")
+                    return
+                }
+                if (bedMins < 2 * 60 && nightMins <= bedMins) {
+                    refuse("ساعت «چک شب» باید بعد از ساعت «قبل خواب» باشد.")
+                    return
+                }
+                if (fastingMins <= nightMins) {
+                    refuse("ساعت «قند ناشتا» باید بعد از ساعت «چک شب» باشد.")
+                    return
+                }
+            }
         }
         val bedtimeClean = normalizeDigits(form.bedtimeTime).trim()
         val nightClean = normalizeDigits(form.nightTime).trim()
@@ -4654,9 +4886,15 @@ class AppController(
             ev !in changedBaseEvents && ev !in form.pinnedRoutineEvents
         }
         val nextRoutine = settings.routineLearning.copy(
-            enabled = form.routineLearningEnabled,
+            // Learning on/off and unpinning are manager decisions;
+            // PIN-free save keeps them (server enforces the same).
+            enabled = if (managerUnlocked) form.routineLearningEnabled
+                else settings.routineLearning.enabled,
             pinnedEvents = ir.ckar.diabetesapp.domain
-                .withAlwaysLockedRoutineEvents(form.pinnedRoutineEvents),
+                .withAlwaysLockedRoutineEvents(
+                    if (managerUnlocked) form.pinnedRoutineEvents
+                    else settings.routineLearning.pinnedEvents +
+                        form.pinnedRoutineEvents),
             lastAppliedMinutes = if (form.routineLearningEnabled) filteredApplied else emptyMap(),
             lastAppliedDayKey = if (form.routineLearningEnabled) routineAppliedDayKey else "",
         )
@@ -4700,8 +4938,10 @@ class AppController(
             }
             return
         }
-        launchBusy {
-            val nextMap = settingsToMap(next, settingsMap)
+        val nextMap = settingsToMap(next, settingsMap)
+        if (managerUnlocked) {
+            // Manager session: previous behavior, PIN updateSettings
+            // (may turn critical reminders off on doctor's orders).
             persistManagerSettingsMap(
                 next = next,
                 nextMap = nextMap,
@@ -4716,7 +4956,94 @@ class AppController(
                     update { it.copy(alarmTimes = it.alarmTimes.copy(errorFa = null, savedFa = msg)) }
                 },
             )
+            return
         }
+        val paired = syncConfig.endpoint.isNotBlank() &&
+            secrets.readToken() is SecretRead.Present
+        var savedFa = "زمان‌های آلارم و خواب روی این گوشی ذخیره شد."
+        if (paired) {
+            // PIN-free, online only: only alarm/sleep fields are sent
+            // (alarmTimesArgs) and the server whitelist-extracts them
+            // again; nothing else can change on this path.
+            when (val r = sync.callRead(
+                "updateAlarmTimes",
+                alarmTimesArgs(nextMap, settingsUpdatedAt),
+            )) {
+                is ActionOutcome.Answered -> {
+                    if (r.result["ok"] != true) {
+                        if (r.result["casConflict"] == true &&
+                            !retriedAfterCas
+                        ) {
+                            // Another phone changed settings (or a
+                            // family message landed) since our stamp.
+                            // Pull fresh state; retry the same form
+                            // ONLY if the server alarm fields are
+                            // still the ones this form was based on,
+                            // so a concurrent alarm edit on another
+                            // phone is never silently overwritten.
+                            val baseAlarms = alarmFieldsKey(settings)
+                            runCatching { pullServerState() }
+                            if (alarmFieldsKey(settings) == baseAlarms) {
+                                saveAlarmTimesInternal(
+                                    form, retriedAfterCas = true)
+                            } else {
+                                refreshAll()
+                                update {
+                                    it.copy(alarmTimes =
+                                        it.alarmTimes.copy(
+                                            errorFa = "ساعت‌های آلارم روی " +
+                                                "گوشی دیگر عوض شده است. " +
+                                                "صفحه تازه شد؛ دوباره نگاه " +
+                                                "کن و اگر لازم بود ذخیره کن.",
+                                            savedFa = null,
+                                        ))
+                                }
+                            }
+                            return
+                        }
+                        update {
+                            it.copy(alarmTimes = form.copy(
+                                errorFa = r.result.str("message")
+                                    ?: "سرور تغییر را قبول نکرد؛ روی گوشی هم ذخیره نشد.",
+                                savedFa = null,
+                            ))
+                        }
+                        return
+                    }
+                    settingsStampAfterSave(r.result, null)?.let {
+                        settingsUpdatedAt = it
+                    }
+                    savedFa = "زمان‌های آلارم و خواب روی گوشی و سرور ذخیره شد."
+                }
+                is ActionOutcome.HttpError, is ActionOutcome.NetworkError,
+                is ActionOutcome.Unreadable -> {
+                    val msg = when (r) {
+                        is ActionOutcome.HttpError -> r.messageFa
+                        is ActionOutcome.NetworkError -> r.messageFa
+                        is ActionOutcome.Unreadable -> r.messageFa
+                        else -> ""
+                    }
+                    update {
+                        it.copy(alarmTimes = form.copy(
+                            errorFa = "$msg تغییر روی گوشی ذخیره نشد تا با سرور دو نسخه نشود.",
+                            savedFa = null,
+                        ))
+                    }
+                    return
+                }
+                null -> savedFa =
+                    "زمان‌های آلارم و خواب روی این گوشی ذخیره شد؛ اتصال سرور کامل نیست."
+            }
+        }
+        store.saveSettings(
+            nextMap, settingsUpdatedAt ?: isoOf(now()),
+            "به‌روزرسانی زمان‌های آلارم و خواب", doctorConfirmed = false,
+            before = settingsMap,
+        )
+        settingsMap = nextMap
+        settings = next
+        refreshAll()
+        update { it.copy(alarmTimes = it.alarmTimes.copy(errorFa = null, savedFa = savedFa)) }
     }
 
     fun applyTitration(key: String) {
@@ -4821,8 +5148,14 @@ class AppController(
         }
     }
 
-    /** Retry one parked/failed queue mutation or all failed items. */
-    fun retryFailed(id: String? = null) {
+    /**
+     * Retry one parked/failed queue mutation or all failed items.
+     * test42: when the server refused a meal only for the missing
+     * duplicate-window reason, the caregiver writes the reason in
+     * the unsaved inbox; it is attached to the same queued record
+     * before the retry, so the record can finally save.
+     */
+    fun retryFailed(id: String? = null, duplicateReason: String = "") {
         if (busyGuard.get()) {
             update { it.copy(pairing = it.pairing.copy(
                 messageFa = "یک کار دیگر در حال انجام است؛ چند لحظه صبر کن و دوباره بزن.",
@@ -4831,6 +5164,20 @@ class AppController(
             return
         }
         launchBusy {
+            val needsReason = id != null && cachedFailedItems.any {
+                it.clientMutationId == id &&
+                    (it.needsDuplicateReason ||
+                        it.failedReasonFa?.contains("بازه هشدار") == true)
+            }
+            if (needsReason && duplicateReason.trim().length < 2) {
+                update { it.copy(pairing = it.pairing.copy(
+                    busy = false, messageFa = null,
+                    errorFa = "اول دلیل را زیر همین ثبت بنویس؛ " +
+                        "بدون دلیل سرور دوباره قبولش نمی‌کند.",
+                )) }
+                refreshAll()
+                return@launchBusy
+            }
             update { it.copy(pairing = it.pairing.copy(
                 busy = true, errorFa = null,
                 messageFa = "ثبت‌های ذخیره‌نشده دوباره فرستاده می‌شوند…",
@@ -4844,6 +5191,34 @@ class AppController(
                 if (pre != null) {
                     remoteEditConflictCount = maxOf(
                         remoteEditConflictCount, pre.editConflicts)
+                }
+            }
+            if (id != null && duplicateReason.trim().length >= 2) {
+                val attached = runCatching {
+                    sync.addFailedDuplicateReason(
+                        id, duplicateReason.trim(),
+                    )
+                }.getOrDefault(false)
+                if (!attached) {
+                    update { it.copy(pairing = it.pairing.copy(
+                        busy = false, messageFa = null,
+                        errorFa = "دلیل به این ثبت نچسبید؛ ثبت را " +
+                            "دوباره بررسی کن و بعد تلاش کن.",
+                    )) }
+                    refreshAll()
+                    return@launchBusy
+                }
+                // Keep the local row's payload in step with the
+                // queued record that now carries the reason.
+                val localRow = store.allEntries().firstOrNull {
+                    it.clientMutationId == id
+                }
+                if (localRow != null) {
+                    val p2 = LinkedHashMap(localRow.payload)
+                    p2["duplicateReason"] = duplicateReason.trim()
+                    store.upsert(localRow.copy(payload = p2))
+                    entries = store.allEntries()
+                        .sortedByDescending { it.occurredAtMs }
                 }
             }
             val report = runCatching { sync.retryFailed(id) }.getOrNull()
@@ -5559,11 +5934,14 @@ class AppController(
         refreshAll()
     }
 
+    /**
+     * test41: family messages are open to everyone, no manager PIN.
+     * Sending uses the server's direct sendFamilyMessage action
+     * (device-token auth only); the server stamps the sender device
+     * id itself. Offline, the message is queued (idempotent by id)
+     * and flushes when the connection returns.
+     */
     fun sendFamilyMessage(targetRoleWire: String, bodyFa: String) {
-        if (!managerSessionValid()) {
-            pendingAfterUnlock = Destination.FAMILY_MESSAGES
-            navigate(Destination.MANAGER_PIN); return
-        }
         val clean = bodyFa.trim()
         if (clean.isEmpty()) {
             update {
@@ -5579,7 +5957,9 @@ class AppController(
             targetRole = target,
             bodyFa = clean.take(ir.ckar.diabetesapp.domain.MAX_FAMILY_MESSAGE_LENGTH),
             createdAtMs = now(),
-            senderLabelFa = "مدیر",
+            senderLabelFa = if (familyRoleExplicit) {
+                familyDeviceRole.labelFa
+            } else "خانواده",
             senderDeviceId = syncConfig.deviceId,
         )
         familyMessages = mergeFamilyMessages(listOf(msg), familyMessages)
@@ -5589,39 +5969,45 @@ class AppController(
             val nextMap = LinkedHashMap(prevMap)
             nextMap["familyMessages"] = familyMessages.map(::familyMessageToMap)
             settingsMap = nextMap
-            var statusMsg: String
             val paired = syncConfig.endpoint.isNotBlank() &&
                 secrets.readToken() is SecretRead.Present
             var sent = false
+            var queued = false
             if (paired) {
-                when (val r = sync.callPinWrite(
-                    "updateSettings",
-                    updateSettingsArgs(
-                        nextMap, managerPin!!,
-                        "ارسال پیام خانواده",
-                        doctorConfirmed = false,
-                        expectedSettingsUpdatedAt = settingsUpdatedAt,
-                    ),
-                )) {
-                    is ActionOutcome.Answered -> {
-                        if (r.result["ok"] == true) {
-                            settingsStampAfterSave(r.result, null)?.let {
-                                settingsUpdatedAt = it
-                            }
-                            sent = true
-                        }
-                    }
-                    else -> Unit
+                val args = mapOf<String, Any?>(
+                    "id" to msg.id,
+                    "targetRole" to target.wire,
+                    "bodyFa" to msg.bodyFa,
+                    "createdAtMs" to msg.createdAtMs,
+                    "senderLabelFa" to msg.senderLabelFa,
+                    "senderDeviceId" to msg.senderDeviceId,
+                    "senderRole" to if (familyRoleExplicit) {
+                        familyDeviceRole.wire
+                    } else null,
+                )
+                val r = runCatching {
+                    sync.callRead("sendFamilyMessage", args)
+                }.getOrNull()
+                if (r is ActionOutcome.Answered && r.result["ok"] == true) {
+                    mergeFamilyServerResult(r.result)
+                    sent = true
+                } else {
+                    // Offline or refused for now: queue it; the server
+                    // dedups by message id, so a retry never doubles.
+                    val q = runCatching {
+                        sync.enqueue(
+                            "sendFamilyMessage",
+                            args + ("clientMutationId" to msg.id),
+                            null,
+                        )
+                    }.getOrNull()
+                    queued = q != null
                 }
             }
-            statusMsg = if (sent) {
-                "پیام برای ${target.labelFa} ارسال شد."
-            } else {
-                // test34: never queue updateSettings without the
-                // manager PIN (server rejects it, parks FAILED and
-                // advances the PIN-failure counter). Honest text.
-                "پیام روی این گوشی ثبت شد، ولی به سرور نرسید. " +
-                    "وقتی اینترنت برگشت، مدیر دوباره ارسالش کند."
+            val statusMsg = when {
+                sent -> "پیام برای ${target.labelFa} ارسال شد."
+                queued -> "پیام ثبت شد؛ اینترنت که برگشت خودش ارسال می‌شود."
+                else -> "این گوشی به سرور وصل نیست؛ پیام فقط روی همین گوشی ماند."
             }
             runCatching {
                 store.saveSettings(
@@ -5646,6 +6032,25 @@ class AppController(
             }
             refreshAll()
         }
+    }
+
+    /** Merge a send/ack answer: union of messages + read receipts,
+     * fresh CAS stamp, senderDeviceId preserved (test36/test40). */
+    private fun mergeFamilyServerResult(result: Map<String, Any?>) {
+        val serverMessages = result.list("familyMessages")
+            ?.mapNotNull { familyMessageFromMap(it.asObject()) }
+            .orEmpty()
+        if (serverMessages.isNotEmpty()) {
+            familyMessages = mergeFamilyMessages(familyMessages, serverMessages)
+            persistFamilyState()
+            settingsMap?.let { cur ->
+                val updatedMap = LinkedHashMap(cur)
+                updatedMap["familyMessages"] =
+                    familyMessages.map(::familyMessageToMap)
+                settingsMap = updatedMap
+            }
+        }
+        settingsStampAfterSave(result, null)?.let { settingsUpdatedAt = it }
     }
 
     fun ackFamilyMessage(messageId: String) {
@@ -5680,32 +6085,36 @@ class AppController(
                     before = prevMap,
                 )
             }
-            run {
-                val pairedAck = syncConfig.endpoint.isNotBlank() &&
-                    secrets.readToken() is SecretRead.Present
-                val pin = managerPin
-                if (pairedAck && managerSessionValid() && pin != null) {
-                    val r = runCatching {
-                        sync.callPinWrite(
-                            "updateSettings",
-                            updateSettingsArgs(
-                                nextMap, pin,
-                                "تأیید اینکه پیام خانواده را دیده‌اید",
-                                doctorConfirmed = false,
-                                expectedSettingsUpdatedAt = settingsUpdatedAt,
-                            ),
-                        )
-                    }.getOrNull()
-                    if (r is ActionOutcome.Answered && r.result["ok"] == true) {
-                        settingsStampAfterSave(r.result, null)?.let {
-                            settingsUpdatedAt = it
-                        }
-                        return@launch
-                    }
+            // test41: the receipt goes to the server PIN-free via the
+            // direct ackFamilyMessage action; offline it is queued
+            // (idempotent) instead of waiting for a manager save.
+            val pairedAck = syncConfig.endpoint.isNotBlank() &&
+                secrets.readToken() is SecretRead.Present
+            // Without an explicitly chosen role this phone must not
+            // record a read receipt as «mother» by default; the card
+            // still closes locally and the role picker is open in
+            // «پیام خانواده» without a PIN.
+            if (!pairedAck || !familyRoleExplicit) return@launch
+            val args = mapOf<String, Any?>(
+                "id" to messageId,
+                "role" to familyDeviceRole.wire,
+                "readAtMs" to nowMs,
+            )
+            val r = runCatching {
+                sync.callRead("ackFamilyMessage", args)
+            }.getOrNull()
+            if (r is ActionOutcome.Answered && r.result["ok"] == true) {
+                mergeFamilyServerResult(r.result)
+                refreshAll()
+            } else {
+                runCatching {
+                    sync.enqueue(
+                        "ackFamilyMessage",
+                        args + ("clientMutationId" to
+                            "ack-$messageId-${familyDeviceRole.wire}"),
+                        null,
+                    )
                 }
-                // test34: no PIN-free queue item. The receipt is
-                // stored locally and rides the next manager save;
-                // read receipts union-merge on pull.
             }
         }
     }

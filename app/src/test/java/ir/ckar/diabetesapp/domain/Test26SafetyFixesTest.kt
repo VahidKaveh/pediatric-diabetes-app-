@@ -95,7 +95,10 @@ class Test26SafetyFixesTest {
         assertEquals(DoseOutcome.NORMAL, r.outcome)
         // food 1.5 + correction 1.65 = 3.15 -> 3, rounded once.
         assertEquals(3.0, r.suggestedUnits, 1e-9)
-        assertFalse(r.duplicateWarning)
+        // test42: 2 h after the previous rapid is inside the server
+        // duplicate window (3 h), so the merged snack warns and
+        // asks the reason; without it the server refused the save.
+        assertTrue(r.duplicateWarning)
     }
 
     @Test fun mergedSnackIllnessAsks() {
