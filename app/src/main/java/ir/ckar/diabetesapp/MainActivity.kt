@@ -14,6 +14,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
@@ -32,6 +35,7 @@ import ir.ckar.diabetesapp.ui.AppViewModel
 import ir.ckar.diabetesapp.ui.Destination
 import ir.ckar.diabetesapp.ui.DiabetesApp
 import ir.ckar.diabetesapp.ui.MealKind
+import ir.ckar.diabetesapp.data.AppearanceStore
 import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 import java.io.File
 
@@ -88,6 +92,12 @@ class MainActivity : ComponentActivity() {
         PlatformWorkers.enqueuePeriodicChecks(this)
         PlatformWorkers.enqueueSync(this)
         viewModel.start(destinationFrom(intent))
+        updateVersionFrom(intent)?.let { code ->
+            lifecycleScope.launch {
+                viewModel.controller.ensureLoaded()
+                viewModel.controller.onUpdateNoticeSeen(code)
+            }
+        }
         mealFrom(intent)?.let { viewModel.controller.startMeal(it) }
         refreshPermissions()
         registerNetworkCallback()
@@ -104,7 +114,10 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 viewModel.effects.collect { effect -> handleEffect(effect) }
             }
-            DiabetesTheme {
+            var appearance by remember {
+                mutableStateOf(AppearanceStore.load(this@MainActivity))
+            }
+            DiabetesTheme(appearance) {
                 DiabetesApp(state, viewModel.callbacks(
                     callPhone = { number ->
                         runCatching {
@@ -162,7 +175,10 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     },
-                ))
+                ), appearance = appearance, onAppearanceChange = { next ->
+                    appearance = next
+                    AppearanceStore.save(this@MainActivity, next)
+                })
             }
         }
     }
@@ -170,6 +186,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        updateVersionFrom(intent)?.let { code ->
+            lifecycleScope.launch {
+                viewModel.controller.ensureLoaded()
+                viewModel.controller.onUpdateNoticeSeen(code)
+            }
+        }
         val meal = mealFrom(intent)
         if (meal != null) viewModel.controller.startMeal(meal)
         else viewModel.controller.navigateExternal(destinationFrom(intent))
@@ -245,11 +267,12 @@ class MainActivity : ComponentActivity() {
                     lastNetworkOnline = validated
                     val nowValidated = networkCapabilities.hasCapability(
                         NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    if (nowValidated && !lastNetworkValidated) {
-                        viewModel.controller.onNetworkRestored()
-                    }
+                    /* test48: one restore signal per transition. */
+                    val restored = (nowValidated &&
+                        !lastNetworkValidated) ||
+                        (validated && wasOnline != true)
                     lastNetworkValidated = nowValidated
-                    if (validated && wasOnline != true) {
+                    if (restored) {
                         viewModel.controller.onNetworkRestored()
                     } else if (!validated && wasOnline == true) {
                         viewModel.controller.setNetworkOnline(false)
@@ -264,6 +287,12 @@ class MainActivity : ComponentActivity() {
         val registered = runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess
         if (registered) networkCallback = cb
     }
+
+    private fun updateVersionFrom(intent: Intent?): Long? =
+        intent?.getLongExtra(
+            ir.ckar.diabetesapp.platform.AlarmNotifications
+                .EXTRA_UPDATE_VERSION, 0,
+        )?.takeIf { it > 0 }
 
     private fun destinationFrom(intent: Intent?): Destination {
         val name = intent?.getStringExtra(AlarmScheduler.EXTRA_DESTINATION)

@@ -196,7 +196,10 @@ class Test9BedtimeMergeTest {
         assertTrue(DueKind.TWO_HOUR !in atSlot.due)
     }
 
-    /* Post-meal due before midnight merges too. */
+    /* test48 (audit): a bedtime reading only 50 min after dinner
+       must NOT delete the official two-hour check (due 23:20);
+       merge needs >=70 min after the meal and due <=50 min after
+       the bedtime reading. */
     @Test fun twoHourBeforeMidnightMerges() {
         val entries = listOf(
             basal("2027-01-10T11:00"),
@@ -204,8 +207,7 @@ class Test9BedtimeMergeTest {
             glucose("bed", "2027-01-10T22:10", 150.0, "قبل خواب"),
         )
         val alarms = upcoming("2027-01-10T22:11", entries)
-        assertTrue(alarms.none { it.id.startsWith("twoHour:") })
-        assertEquals(t("2027-01-11T03:00"), alarms.first().atMs)
+        assertTrue(alarms.any { it.id.startsWith("twoHour:") })
     }
 
     /* After the stale due time has passed, the due card must not
@@ -298,10 +300,10 @@ class Test9BedtimeMergeTest {
             "2027-01-10T23:41", normal, alarmsSettings,
             nightCheckEnabled = false,
         )
-        assertTrue(normalAlarms.none { it.id.startsWith("twoHour:") })
+        /* test48: night check off -> the two-hour check is NOT
+           merged away into fasting; it stays due. */
+        assertTrue(normalAlarms.any { it.id.startsWith("twoHour:") })
         assertTrue(normalAlarms.none { it.id == "night" })
-        assertEquals("fasting", normalAlarms.first().id)
-        assertEquals(t("2027-01-11T09:30"), normalAlarms.first().atMs)
 
         val high = listOf(
             basal("2027-01-10T11:00"),
@@ -316,7 +318,9 @@ class Test9BedtimeMergeTest {
             "high recheck kept without night check: $highAlarms",
             highAlarms.any { it.id.startsWith("highRecheck:") },
         )
-        assertEquals(t("2027-01-11T01:40"), highAlarms.first().atMs)
+        /* test48: two-hour check (00:28) also stays, ahead of the
+           high recheck (01:40). */
+        assertEquals(t("2027-01-11T00:28"), highAlarms.first().atMs)
     }
 
     /* test40: a calm snack eaten AFTER the bedtime reading folds

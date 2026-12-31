@@ -5,7 +5,7 @@
  * (2026-12-25 phone report). Ranges mirror the server settings schema
  * and the offline validator. */
 
-import { parseJalali } from "./jalali";
+import { jalaliToGregorian, parseJalali } from "./jalali";
 
 export interface SettingsFieldError {
   /** Stable field id; the settings screen renders `field-<id>` anchors. */
@@ -31,12 +31,21 @@ export function faValue(n: number): string {
  *  Returns null for empty/unreadable text so the field can keep the
  *  typed text (e.g. "۱٫" while the next digit is coming). */
 export function parseDecimalInput(s: string): number | null {
-  const norm = s
+  /* test48: shared grammar with Android — ٬ only in valid
+     thousands grouping; «۱٬۵» is rejected on both sides. */
+  const trimmed = s.trim();
+  if (trimmed.includes("٬")) {
+    if (!/^-?[0-9۰-۹٠-٩]{1,3}(٬[0-9۰-۹٠-٩]{3})+([٫.,][0-9۰-۹٠-٩]+)?$/
+      .test(trimmed)) return null;
+  }
+  const norm = s.replace(/٬/g, "")
     .replace(/[۰-۹]/g, (d) => String(FA_DIGITS.indexOf(d)))
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
     .replace(/[٫,]/g, ".")
     .trim();
-  if (!norm || !/^-?\d*\.?\d*$/.test(norm) || norm === "." || norm === "-") {
+  if (!norm || !/^-?\d*\.?\d*$/.test(norm) || norm === "."
+    || norm === "-" || norm.startsWith(".") || norm.endsWith(".")
+    || norm.startsWith("-.")) {
     return null;
   }
   const n = Number(norm);
@@ -101,13 +110,30 @@ export function validateSettingsFields(raw: unknown): SettingsFieldError[] {
     });
   }
   if (s.childBirthdateJalali !== undefined
-    && s.childBirthdateJalali !== ""
-    && (typeof s.childBirthdateJalali !== "string"
-      || !parseJalali(s.childBirthdateJalali))) {
-    errors.push({
-      field: "childBirthdateJalali", labelFa: "تاریخ تولد",
-      messageFa: "«تاریخ تولد» درست نیست؛ روز، ماه و سال شمسی را کامل وارد کن، مثلاً ۲۸ اردیبهشت ۱۳۹۳. اسفند در سال غیرکبیسه ۲۹ روز دارد.",
-    });
+    && s.childBirthdateJalali !== "") {
+    const birth = typeof s.childBirthdateJalali === "string"
+      ? parseJalali(s.childBirthdateJalali) : null;
+    if (!birth) {
+      errors.push({
+        field: "childBirthdateJalali", labelFa: "تاریخ تولد",
+        messageFa: "«تاریخ تولد» درست نیست؛ روز، ماه و سال شمسی را کامل وارد کن، مثلاً ۲۸ اردیبهشت ۱۳۹۳. اسفند در سال غیرکبیسه ۲۹ روز دارد.",
+      });
+    } else {
+      /* Future birthdate rejected against the Tehran day. */
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Tehran", year: "numeric", month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date());
+      const get = (x: string) =>
+        parts.find((p) => p.type === x)?.value ?? "";
+      const todayIso = `${get("year")}-${get("month")}-${get("day")}`;
+      if (jalaliToGregorian(birth) > todayIso) {
+        errors.push({
+          field: "childBirthdateJalali", labelFa: "تاریخ تولد",
+          messageFa: "«تاریخ تولد» در آینده است؛ سال تولد را دوباره چک کن.",
+        });
+      }
+    }
   }
   if (s.askContactName !== undefined
     && (typeof s.askContactName !== "string" || s.askContactName.trim().length > 40)) {
@@ -117,7 +143,11 @@ export function validateSettingsFields(raw: unknown): SettingsFieldError[] {
     });
   }
 
-  range("basalUnits", "مقدار پایه (واحد)", s.basalUnits, 0.5, 100);
+  /* 0 = clinician order not entered yet (same as Android); it is
+     never dosable, the basal flow blocks on it. */
+  if (s.basalUnits !== 0) {
+    range("basalUnits", "مقدار پایه (واحد)", s.basalUnits, 0.5, 100);
+  }
   time("basalTime", "ساعت پایه", s.basalTime);
 
   const coeff = rec(s.coefficients);
@@ -143,6 +173,15 @@ export function validateSettingsFields(raw: unknown): SettingsFieldError[] {
   range("roundingStep", "کمترین گام قلم انسولین سریع", s.roundingStep, 0.1, 5);
   if (s.penStepBasal !== undefined) {
     range("penStepBasal", "کمترین گام قلم انسولین پایه", s.penStepBasal, 0.1, 5);
+    const basal = num(s.basalUnits);
+    const basalStep = num(s.penStepBasal);
+    if (basal !== null && basalStep !== null && basalStep > 0
+      && Math.abs(basal / basalStep - Math.round(basal / basalStep)) > 0.001) {
+      errors.push({
+        field: "basalUnits", labelFa: "مقدار پایه (واحد)",
+        messageFa: `«مقدار پایه» الان ${faValue(basal)} واحد است و با گام قلم پایه (${faValue(basalStep)} واحد) قابل زدن نیست؛ عدد را مضرب گام قلم وارد کن، نه هر عددی.`,
+      });
+    }
   }
 
   const rule = rec(s.snackRule);
@@ -169,6 +208,19 @@ export function validateSettingsFields(raw: unknown): SettingsFieldError[] {
       fp.lateCheckMinutes, 180, 300, { integer: true });
     range("fatExtraInsulinUnits", "انسولین اضافه اثر دیررس (واحد)",
       fp.extraInsulinUnits, 0, 5);
+    if (fp.doseAdjustmentEnabled === true
+      && fp.doctorConfirmed !== true) {
+      errors.push({
+        field: "fatDoseAdjustment", labelFa: "انسولین اضافه اثر دیررس",
+        messageFa: "انسولین اضافه غذای چرب فقط با تأیید پزشک ذخیره می‌شود؛ تیک تأیید پزشک را بزن یا انسولین اضافه را خاموش کن.",
+      });
+    }
+    if (fp.doseAdjustmentEnabled === true && fp.enabled !== true) {
+      errors.push({
+        field: "fatDoseAdjustment", labelFa: "انسولین اضافه اثر دیررس",
+        messageFa: "اثر دیررس خاموش است ولی انسولین اضافه‌اش روشن مانده؛ اول اثر دیررس رو روشن کن یا انسولین اضافه رو خاموش کن.",
+      });
+    }
     const extra = num(fp.extraInsulinUnits);
     const step = num(s.roundingStep);
     if (extra !== null && step !== null && step > 0 && extra > 0
@@ -181,6 +233,17 @@ export function validateSettingsFields(raw: unknown): SettingsFieldError[] {
   }
 
   range("hypoThreshold", "حد افت قند", s.hypoThreshold, 40, 120);
+  {
+    const thr = num(s.threshold);
+    const hypoThr = num(s.hypoThreshold);
+    if (thr !== null && hypoThr !== null && thr >= 50
+      && hypoThr <= 120 && thr <= hypoThr) {
+      errors.push({
+        field: "threshold", labelFa: "مرز اصلاحی",
+        messageFa: `«مرز اصلاحی» الان ${faValue(thr)} است و باید از «حد افت قند» (${faValue(hypoThr)}) بیشتر باشد؛ وگرنه یک قند هم افت حساب می‌شود هم اصلاحی می‌گیرد.`,
+      });
+    }
+  }
   range("hypoMinutes", "دقیقه تا تست دوباره افت", s.hypoMinutes, 5, 60,
     { integer: true });
   range("duplicateHours", "بازه هشدار دوز تکراری (ساعت)", s.duplicateHours,

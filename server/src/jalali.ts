@@ -60,7 +60,12 @@ export function isValidJalali(d: JalaliDate): boolean {
 
 export function parseJalali(s: string | null | undefined): JalaliDate | null {
   if (!s) return null;
-  const m = s.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  /* test48: same grammar as Android — Persian/Arabic digits and
+     "/" separators parse identically on both sides. */
+  const latin = s
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  const m = latin.trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
   if (!m) return null;
   const d = { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
   return isValidJalali(d) ? d : null;
@@ -84,16 +89,19 @@ export function jalaliToGregorian(d: JalaliDate): string {
 export function ageFromJalali(
   birth: JalaliDate, now: Date,
 ): { years: number; months: number; totalMonths: number } | null {
-  const birthMs = new Date(jalaliToGregorian(birth) + "T00:00:00Z").getTime();
-  if (!Number.isFinite(birthMs) || birthMs > now.getTime()) return null;
-  /* Age in Jalali terms: convert today to Jalali by day count from
-     the birthdate's Gregorian equivalent is overkill; calendar age
-     uses Gregorian anniversary of the converted date, which matches
-     the Jalali birthday within a day. */
-  const b = new Date(birthMs);
-  let years = now.getUTCFullYear() - b.getUTCFullYear();
-  let months = now.getUTCMonth() - b.getUTCMonth();
-  if (now.getUTCDate() < b.getUTCDate()) months -= 1;
+  /* test48: age boundary is the Tehran Jalali day, not UTC — a
+     birthday must flip at Tehran midnight like the phone. */
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran", year: "numeric", month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const get = (x: string) => parts.find((p) => p.type === x)?.value ?? "";
+  const today = gregorianToJalali(
+    `${get("year")}-${get("month")}-${get("day")}`);
+  if (!today) return null;
+  let years = today.year - birth.year;
+  let months = today.month - birth.month;
+  if (today.day < birth.day) months -= 1;
   if (months < 0) { years -= 1; months += 12; }
   if (years < 0) return null;
   return { years, months, totalMonths: years * 12 + months };

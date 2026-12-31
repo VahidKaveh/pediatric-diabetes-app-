@@ -63,11 +63,22 @@ class MigrationRunner(
         // Local-mode entries.
         var entries = 0
         val nowIso = Instant.now().toString()
+        val identicalCounts = mutableMapOf<String, Int>()
         for (e in plan.localEntries) {
-            val mutationId = e.str("clientMutationId")
-            if (mutationId != null &&
-                db.entries().byClientMutationId(mutationId) != null
-            ) continue
+            /* test48: id-less entries get a stable content id;
+               a crash before migrationDone re-runs into dedupe,
+               not duplicates. */
+            val mutationId = e.str("clientMutationId") ?: run {
+                val hash = stableHashHex(
+                    Json.stringify(e, canonical = true))
+                val n = identicalCounts.getOrDefault(hash, 0)
+                identicalCounts[hash] = n + 1
+                if (n == 0) "legacy-entry-$hash"
+                else "legacy-entry-$hash-$n"
+            }
+            if (db.entries().byClientMutationId(mutationId) != null) {
+                continue
+            }
             val kind = e.str("kind") ?: continue
             val status = e.str("status") ?: continue
             val occurredAt = e.str("occurredAt") ?: continue
@@ -112,10 +123,14 @@ class MigrationRunner(
         }
 
         // PIN hash into encrypted storage (never plaintext prefs).
+        var pinFailed = false
         if (plan.pinHash != null &&
             secure.readPinHash() is SecureStore.ReadResult.Absent
         ) {
-            secure.writePinHash(plan.pinHash)
+            if (!secure.writePinHash(plan.pinHash)) {
+                pinFailed = true
+                notes.add("رمز مدیر قدیمی ذخیره نشد؛ مهاجرت کامل حساب نشد و دوباره تلاش می‌شود.")
+            }
         }
 
         // Foods / favorites / meals / education.
@@ -163,30 +178,48 @@ class MigrationRunner(
             db.foods().markEducation(EducationReadEntity(it))
         }
 
-        // Connection: endpoint from legacy config, token preferably the
-        // surviving SecureStore one; plaintext legacy token last resort.
+        /* Connection moves only as a same-origin pair (test48):
+           - an existing native endpoint never receives the legacy
+             token;
+           - the legacy endpoint is imported only with its own
+             legacy token, or with no token at all (re-pair), or
+             when the stored token IS that same legacy token. */
         var tokenImported = false
-        if (secure.readToken() is SecureStore.ReadResult.Absent &&
-            plan.legacyPlainToken != null
-        ) {
-            tokenImported = secure.writeToken(plan.legacyPlainToken)
-        }
         var endpointImported = false
         val cfg = prefs.syncConfigNow()
+        val existingToken = secure.readToken()
         if (cfg.endpoint.isBlank() && plan.endpoint != null &&
             EndpointRules.isUsable(plan.endpoint)
         ) {
-            val hasToken = secure.readToken() is SecureStore.ReadResult.Present
-            prefs.saveConnection(
-                endpoint = plan.endpoint,
-                alternateEndpoint = cfg.alternateEndpoint,
-                deviceName = plan.deviceName ?: cfg.deviceName,
-                deviceId = cfg.deviceId,
-            )
-            endpointImported = true
-            if (!hasToken) {
-                notes.add("آدرس سرور منتقل شد، ولی توکنی نبود. دوباره جفت‌سازی لازم است.")
+            val storedMatchesLegacy = existingToken is
+                SecureStore.ReadResult.Present &&
+                plan.legacyPlainToken != null &&
+                existingToken.value == plan.legacyPlainToken
+            val noStoredToken = existingToken is
+                SecureStore.ReadResult.Absent
+            if (noStoredToken || storedMatchesLegacy) {
+                if (noStoredToken && plan.legacyPlainToken != null) {
+                    tokenImported =
+                        secure.writeToken(plan.legacyPlainToken)
+                }
+                prefs.saveConnection(
+                    endpoint = plan.endpoint,
+                    alternateEndpoint = cfg.alternateEndpoint,
+                    deviceName = plan.deviceName ?: cfg.deviceName,
+                    deviceId = cfg.deviceId,
+                )
+                endpointImported = true
+                if (!tokenImported && !storedMatchesLegacy) {
+                    notes.add("آدرس سرور منتقل شد، ولی توکنی نبود. دوباره جفت‌سازی لازم است.")
+                }
+            } else {
+                notes.add("توکن فعلی گوشی با آدرس قدیمی جفت نیست؛ هیچ‌کدام خودکار عوض نشد. دوباره جفت‌سازی کن.")
             }
+        } else if (cfg.endpoint.isNotBlank() &&
+            plan.legacyPlainToken != null &&
+            existingToken is SecureStore.ReadResult.Absent
+        ) {
+            notes.add("اتصال فعلی گوشی نگه داشته شد و توکن قدیمی روی آن نصب نشد.")
         }
 
         // Per-phone blobs.
@@ -198,7 +231,9 @@ class MigrationRunner(
             prefs.putBlob(AppPrefs.KEY_SETTINGS_DRAFT, it)
         }
 
-        prefs.setMigrationDone()
+        /* Incomplete migration (PIN save failed) must not be
+           marked done; the next launch retries idempotently. */
+        if (!pinFailed) prefs.setMigrationDone()
         return Result(
             queuedImported = queued,
             entriesImported = entries,

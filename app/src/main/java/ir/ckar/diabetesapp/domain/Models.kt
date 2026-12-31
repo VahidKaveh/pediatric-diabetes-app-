@@ -98,7 +98,13 @@ data class LogEntry(
        dropped on decode, so a pending correction merged into a
        snack logged on another phone/server never closed. */
     val mergedCorrection: Boolean = false,
+    /* test47: explicit identity of the pending correction row this
+       meal consumed; closing by glucose value alone is a guess. */
+    val mergedCorrectionEntryId: String? = null,
     val pendingRemindAtMs: Long? = null,
+    /* test49: real injection instant, separate from meal/decision
+       time (occurredAtMs). Overlap/IOB gates use this. */
+    val actualInjectedAtMs: Long? = null,
     val correctionForEntryKey: String? = null,
     val previousRapidUnits: Double? = null,
     val previousRapidAtMs: Long? = null,
@@ -121,6 +127,15 @@ data class LogEntry(
     /** Imported-but-unreviewed / server-refused rows drive nothing. */
     val trusted: Boolean get() = !unverifiedImport && !queueFailed
 
+    /* test49: a queueFailed row was still recorded on this phone:
+       an injected dose in it really happened and must block a
+       second correction; only sync state failed. Unverified
+       imports stay excluded from every safety gate. */
+    val safetyRecord: Boolean get() = !unverifiedImport
+
+    /** Instant the rapid was actually injected. */
+    val rapidAtMs: Long get() = actualInjectedAtMs ?: occurredAtMs
+
     /** A reused older reading on a meal is not a measurement then. */
     val isContextOnly: Boolean
         get() = kind == EntryKind.MEAL &&
@@ -130,7 +145,10 @@ data class LogEntry(
 
     val isPostMealCorrection: Boolean
         get() = dosePurpose == POST_MEAL_CORRECTION_PURPOSE ||
-            dosePurpose == STANDALONE_CORRECTION_PURPOSE
+            dosePurpose == STANDALONE_CORRECTION_PURPOSE ||
+            dosePurpose == "postMealCorrection" ||
+            correctionForEntryKey != null ||
+            label.trim().startsWith("اصلاحی")
 
     companion object {
         const val POST_MEAL_CORRECTION_PURPOSE = "post_meal_correction"
@@ -154,31 +172,44 @@ fun LogEntry.pendingClosedBy(entries: List<LogEntry>): LogEntry? {
         dosePurpose == null || deletedAtMs != null
     ) return null
     return entries.firstOrNull { other ->
-        other.key != key && other.trusted && other.deletedAtMs == null &&
+        other.key != key && other.safetyRecord &&
+            other.deletedAtMs == null &&
             other.kind == EntryKind.MEAL && other.status == "injected" &&
-            other.occurredAtMs >= occurredAtMs - 5 * 60000L &&
-            other.occurredAtMs <= occurredAtMs + 3 * 3600000L &&
             ((other.actualUnits ?: other.finalUnits ?: 0.0) > 0) &&
             (
+                /* test49: an explicit identity link closes the card
+                   whenever the resolving dose was logged (another
+                   phone may sync hours later); the fixed window
+                   below guards only the legacy value fallback. */
+                other.mergedCorrectionEntryId == key ||
+                other.mergedCorrectionEntryId == id ||
                 // The correction itself was injected and logged.
                 (other.isPostMealCorrection &&
                     correctionForEntryKey != null &&
                     other.correctionForEntryKey == correctionForEntryKey) ||
-                    // Merged into an injected meal/snack carrying
-                    // the same glucose reading.
-                    (other.mergedCorrection && !other.isPostMealCorrection &&
+                    // Legacy fallback: merged into an injected
+                    // meal/snack from the SAME fingerstick — same
+                    // value AND measurement times within 2 minutes.
+                    // Value+proximity alone never closes a row: two
+                    // distinct tests can share a value minutes apart.
+                    (other.occurredAtMs >= occurredAtMs - 5 * 60000L &&
+                        other.occurredAtMs <= occurredAtMs + 3 * 3600000L &&
+                        other.mergedCorrection &&
+                        !other.isPostMealCorrection &&
+                        other.mergedCorrectionEntryId == null &&
                         glucose != null && other.glucose != null &&
                         kotlin.math.abs(other.glucose - glucose) < 0.5 &&
-                        /* Same fingerstick, not just same value:
-                           when both measurement times are known
-                           they must agree (tonight both 22:53). */
-                        if (glucoseMeasuredAtMs != null &&
-                            other.glucoseMeasuredAtMs != null
-                        ) kotlin.math.abs(
-                            other.glucoseMeasuredAtMs -
-                                glucoseMeasuredAtMs) <= 10 * 60000L
-                        else other.occurredAtMs - occurredAtMs in
-                            0..60 * 60000L)
+                        run {
+                            val mine = glucoseMeasuredAtMs ?: occurredAtMs
+                            val otherMeasured = other.glucoseMeasuredAtMs
+                                ?: other.glucoseAgeMinutes?.let {
+                                    other.occurredAtMs -
+                                        (it * 60000).toLong()
+                                }
+                            mine != null && otherMeasured != null &&
+                                kotlin.math.abs(
+                                    otherMeasured - mine) <= 2 * 60000L
+                        })
                 )
     }
 }
@@ -187,7 +218,7 @@ fun LogEntry.pendingClosedBy(entries: List<LogEntry>): LogEntry? {
 fun List<LogEntry>.openPendingMeals(): List<LogEntry> =
     filter {
         it.kind == EntryKind.MEAL && it.status == "pending" &&
-            it.deletedAtMs == null && it.trusted &&
+            it.deletedAtMs == null && it.safetyRecord &&
             it.pendingClosedBy(this) == null
     }
 

@@ -246,13 +246,14 @@ class Test26SafetyFixesTest {
         }
     }
 
-    @Test fun standaloneCorrectionDaytimeUnchanged() {
+    @Test fun standaloneCorrectionDaytimeNonActionable() {
         val d = decideStandaloneCorrection(
             glucose = 300.0, nowMs = at("2026-01-12T16:00"),
             entries = emptyList(), dose = DoseSettings(),
             coefficient = 1.5, labelFa = "",
         )
-        assertEquals(PostMealCorrectionOutcome.INJECT, d.outcome)
+        assertEquals(PostMealCorrectionOutcome.BLOCKED, d.outcome)
+        assertEquals(0.0, d.suggestedUnits, 0.001)
     }
 
     /* ---------- mother copy / guidance ---------- */

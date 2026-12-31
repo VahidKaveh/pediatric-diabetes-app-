@@ -67,7 +67,8 @@ class Test36DoctorReportTest {
                 occurredAtMs = ms("2026-01-05T19:21:00Z"), glucose = 175.0, label = "قبل خواب"),
         )
         val r = doctorTableRows(logs, ms("2026-01-05T00:00:00Z"), ms("2026-01-06T00:00:00Z")).single()
-        org.junit.Assert.assertTrue(listOf(297.0) == r.glucoseMorningBefore)
+        org.junit.Assert.assertTrue("row=$r",
+            listOf(297.0) == r.glucoseMorningBefore)
         org.junit.Assert.assertTrue(listOf(316.0) == r.glucoseNoonBefore)
         org.junit.Assert.assertTrue(listOf(289.0) == r.glucoseNoonAfter)
         org.junit.Assert.assertTrue(listOf(244.0) == r.glucoseNightBefore)

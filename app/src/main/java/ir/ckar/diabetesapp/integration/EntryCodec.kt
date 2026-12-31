@@ -69,11 +69,13 @@ fun StoredEntry.toLogEntry(): LogEntry {
         actualUnits = p.num("actualUnits"),
         finalUnits = p.num("finalUnits"),
         rawDose = p.num("rawDose"),
-        coefficient = p.num("coefficient"),
+        coefficient = p.num("plannedCoefficient") ?: p.num("coefficient"),
         correction = p.num("correction"),
         dosePurpose = p.str("dosePurpose"),
         mergedCorrection = p.bool("mergedCorrection") == true,
+        mergedCorrectionEntryId = p.str("mergedCorrectionEntryId"),
         pendingRemindAtMs = p.num("pendingRemindAtMs")?.toLong(),
+        actualInjectedAtMs = p.num("actualInjectedAtMs")?.toLong(),
         correctionForEntryKey = p.str("correctionForEntryKey"),
         previousRapidUnits = p.num("previousRapidUnits"),
         previousRapidAtMs = p.num("previousRapidAtMs")?.toLong()
@@ -124,6 +126,11 @@ fun StoredEntry.toWireMap(): Map<String, Any?> = linkedMapOf(
     "payload" to payload,
     "clientMutationId" to clientMutationId,
     "deletedAt" to deletedAtIso,
+    /* test48: backup/local round-trip keeps identity, CAS base
+       and edit history instead of silently dropping them. */
+    "id" to serverId,
+    "updatedAt" to baseUpdatedAtIso,
+    "history" to history,
 )
 
 /** Parse a server/backup/legacy entry map into a stored row. */
@@ -188,15 +195,20 @@ fun normalizeGlucoseLabel(label: String?, context: String?): String {
         "bedtime", "beforesleep", "beforebed" -> "قبل خواب"
         "twohoursafterbreakfast", "twohoursafterlunch",
         "twohoursafterdinner", "twohoursaftersnack",
-        "twohoursaftermeal", "postmeal", "2haftermeal" ->
+        "twohoursaftermeal", "2haftermeal" ->
             "دو ساعت بعد غذا"
+        /* test49: bare postmeal is not the two-hour check. */
+        "postmeal" -> "بعد غذا"
         "fasting", "beforebreakfast" -> "ناشتا / قبل صبحانه"
         "beforelunch" -> "قبل ناهار"
         "beforesnack" -> "قبل میان‌وعده"
         "beforedinner" -> "قبل شام"
         "night", "nightcheck", "threeam", "3am" -> "۳ بامداد"
+        /* test48: a bare «after lunch» context is NOT evidence of
+           the two-hour check (12:20 after a 12:00 lunch). Only an
+           explicit two-hour label earns that category. */
         "afterbreakfast", "afterlunch", "afterdinner",
-        "aftersnack", "aftermeal" -> "دو ساعت بعد غذا"
+        "aftersnack", "aftermeal" -> "بعد غذا"
         "latefatprotein", "latecheck" -> "دیررس بعد غذای چرب"
         "other" -> "دیگر"
         else -> ""

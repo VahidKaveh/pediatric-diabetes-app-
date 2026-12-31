@@ -159,6 +159,46 @@ modifier = Modifier,
     }
 }
 
+/**
+ * test50 gentle card entrance: fade + small rise, staggered by
+ * [index] so the home page settles top-to-bottom instead of popping
+ * in all at once. Honors the system reduce-motion setting (the same
+ * LocalReduceMotion the page transitions use): then content is
+ * simply there, no movement at all. Purely visual — content is
+ * composed and clickable from the first frame.
+ */
+// Process-level: the staggered entrance plays once per app run.
+// Leaving Home disposes its composition; without this, every return
+// would replay the whole fade/slide in front of the mother.
+private var entrancePlayedOnce = false
+
+@Composable
+fun Entrance(index: Int = 0, content: @Composable () -> Unit) {
+    val reduceMotion = ir.ckar.diabetesapp.ui.theme.LocalReduceMotion.current
+    var shown by remember { mutableStateOf(reduceMotion || entrancePlayedOnce) }
+    LaunchedEffect(Unit) { shown = true; entrancePlayedOnce = true }
+    val risePx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        28.dp.toPx()
+    }
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = if (reduceMotion) 0 else 320,
+            delayMillis = if (reduceMotion) 0 else (index.coerceIn(0, 6) * 60),
+            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+        ),
+        label = "entrance",
+    )
+    Box(
+        Modifier.fillMaxWidth().graphicsLayer {
+            // Alpha floor: content is never fully invisible while
+            // it is already composed, tappable and in semantics.
+            alpha = 0.15f + 0.85f * progress
+            translationY = (1f - progress) * risePx
+        },
+    ) { content() }
+}
+
 enum class Tone { PLAIN, ACCENT, GOOD, WARN, DANGER }
 
 private fun toneIcon(tone: Tone): Int = when (tone) {
@@ -263,7 +303,9 @@ fun InfoCard(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            AnimatedVisibility(visible = (titleFa != null && !expandable) || expanded, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            /* test48: alwaysExpanded shows the FULL text even
+               without a title (hypo instruction was summary-only). */
+            AnimatedVisibility(visible = alwaysExpanded || expanded || (titleFa != null && !expandable), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Text(
                     // Full-width readable body; never repeats the
                     // summary already shown in the heading above.
@@ -321,17 +363,24 @@ fun SecondaryButton(
     enabled: Boolean = true,
     @DrawableRes iconRes: Int? = null,
     modifier: Modifier = Modifier.fillMaxWidth(),
+    minHeight: androidx.compose.ui.unit.Dp = 56.dp,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed && enabled) 0.97f else 1f, label = "pressScale")
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interaction,
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
         ),
-        modifier = modifier.heightIn(min = 56.dp),
+        modifier = modifier.heightIn(min = minHeight)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
     ) {
         if (iconRes != null) {
             Icon(painterResource(iconRes), contentDescription = null, Modifier.size(22.dp))
@@ -358,16 +407,10 @@ fun BigNumberField(
     OutlinedTextField(
         value = value,
         onValueChange = { raw ->
-            val normalized = normalizeDigits(raw)
-            var seenDot = false
-            val filtered = normalized.filter {
-                when {
-                    it.isDigit() -> true
-                    decimal && it == '.' && !seenDot -> { seenDot = true; true }
-                    else -> false
-                }
-            }
-            onValueChange(filtered)
+            /* test48: never silently drop a separator — pasting
+               70.0 into an integer field used to become 700. */
+            ir.ckar.diabetesapp.ui.sanitizeNumberInput(raw, decimal)
+                ?.let { onValueChange(it) }
         },
         label = { Text(labelFa, style = MaterialTheme.typography.bodyLarge) },
         supportingText = {

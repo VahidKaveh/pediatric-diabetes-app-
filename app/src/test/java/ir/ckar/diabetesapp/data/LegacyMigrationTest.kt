@@ -28,8 +28,12 @@ class LegacyMigrationTest {
         val p = plan(dump)
         assertEquals(4, p.queue.size)
         assertEquals("keep-me", p.queue[0].clientMutationId)
-        assertEquals("gen-1", p.queue[1].clientMutationId)
-        assertEquals("gen-1", p.queue[1].args["clientMutationId"])
+        /* test48: id-less item gets a stable content id (rerun-safe). */
+        assertTrue(p.queue[1].clientMutationId.startsWith("legacy-"))
+        assertEquals(p.queue[1].clientMutationId,
+            p.queue[1].args["clientMutationId"])
+        assertEquals(p.queue[1].clientMutationId,
+            plan(dump).queue[1].clientMutationId)
         assertEquals(MutationState.FAILED, p.queue[2].state)
         assertTrue("pin" !in p.queue[2].args)
         assertEquals(MutationState.FAILED, p.queue[3].state)

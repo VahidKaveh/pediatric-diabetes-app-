@@ -891,22 +891,23 @@ async function validateMeal(
       hypoThreshold: s.hypoThreshold,
       currentFoodUnits: foodUnits,
     });
+    // Sol smartness audit: learning never changes the dose.
     learningInput = {
-      iobTrust: learned.iobTrust,
-      biasUnits: snackBiasUnits(learned, divisor, coefficient),
+      iobTrust: 1,
+      biasUnits: 0,
       similarHigh: learned.similarHigh,
-      applyToDose: s.learning.applyToDose === true,
-      doctorConfirmed: s.learning.doctorConfirmed === true,
+      applyToDose: false,
+      doctorConfirmed: false,
     };
   } else if (mealKey === "snack" && snackSnapshot?.learning
     && typeof snackSnapshot.learning === "object") {
     const snap = snackSnapshot.learning as Record<string, unknown>;
     const snapSimilar = snap.similarHigh as Record<string, unknown> | null;
     learningInput = {
-      iobTrust: num(snap.iobTrust) ?? 1,
-      biasUnits: num(snap.biasUnits) ?? 0,
-      applyToDose: snap.applyToDose === true,
-      doctorConfirmed: snap.doctorConfirmed === true,
+      iobTrust: 1,
+      biasUnits: 0,
+      applyToDose: false,
+      doctorConfirmed: false,
       similarHigh: snapSimilar
         && num(snapSimilar.startGlucose) !== null
         && num(snapSimilar.endGlucose) !== null

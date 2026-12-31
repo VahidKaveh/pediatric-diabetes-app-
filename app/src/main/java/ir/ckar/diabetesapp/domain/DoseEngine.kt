@@ -64,6 +64,22 @@ data class DoseContext(
        not resurrect the full formula correction. */
     val mergedCorrectionDeductionUnits: Double = 0.0,
     val mergedCorrectionActiveInsulin: Double? = null,
+    /* test47: raw correction decided on the correction card, with
+       the meal coefficient. Merging must reuse THIS number, never
+       rebuild it with the snack coefficient. */
+    val mergedCorrectionRawUnits: Double? = null,
+    val mergedCorrectionEntryId: String? = null,
+    /* test49: when the correction card was decided, and whether
+       revalidation found it consumed/invalidated since (another
+       rapid, or the same correction logged on another phone). */
+    val mergedCorrectionDecidedAtMs: Long? = null,
+    val mergedCorrectionInvalidated: Boolean = false,
+    /* DeepSeek test49: an unverified imported rapid may be a real
+       injection; it must ask, never silently allow stacking. */
+    val unverifiedRecentRapid: Boolean = false,
+    /* test47: a correction for this reading/meal was already
+       injected (any path); a new dose must not add it again. */
+    val correctionAlreadyGiven: Boolean = false,
     /* test29: entryMs may be a manual past stamp; safety gates use
        wall-clock now. A rapid/pending after the manual stamp and up
        to wall now must never be invisible to the gate. */
@@ -130,7 +146,11 @@ fun calculateDose(
         !foodUnits.isFinite() || foodUnits < 0 ||
         (s.correctionCoefficient != null &&
             (!s.correctionCoefficient.isFinite() ||
-                s.correctionCoefficient <= 0)) ||
+                s.correctionCoefficient <= 0 ||
+                /* test47: one shared coefficient per doctor order;
+                   a separate correction coefficient is a corrupt
+                   setting, never a different formula. */
+                kotlin.math.abs(s.correctionCoefficient - coefficient) > 1e-9)) ||
         !s.hypoThreshold.isFinite() || s.hypoThreshold <= 0 ||
         !s.ketoneThreshold.isFinite() || s.ketoneThreshold <= 0 ||
         !s.duplicateHours.isFinite() || s.duplicateHours < 0 ||
@@ -153,10 +173,63 @@ fun calculateDose(
             iobTrust = 1.0,
         )
     }
-    val corrCoeff = s.correctionCoefficient ?: coefficient
     val foodInsulin = foodUnits * coefficient
-    val correction = if (ctx.glucoseContextOnly) 0.0 else {
-        computeCorrectionRaw(glucose, s.threshold, s.correctionDivisor, corrCoeff)
+    val correction = when {
+        ctx.mergedCorrection &&
+            ctx.mergedCorrectionRawUnits != null &&
+            ctx.mergedCorrectionRawUnits.isFinite() &&
+            ctx.mergedCorrectionRawUnits >= 0 ->
+            ctx.mergedCorrectionRawUnits
+        ctx.glucoseContextOnly -> 0.0
+        else -> computeCorrectionRaw(
+            glucose, s.threshold, s.correctionDivisor, coefficient)
+    }
+    if (ctx.mergedCorrection &&
+        (ctx.mergedCorrectionRawUnits == null ||
+            !ctx.mergedCorrectionRawUnits.isFinite() ||
+            ctx.mergedCorrectionRawUnits < 0) &&
+        s.coefficients.values.distinct().size > 1
+    ) {
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = 0.0, learningSuggestion = null,
+            normalFinalUnits = 0.0, foodInsulin = foodInsulin,
+            correction = 0.0, fatProteinExtraUnits = 0.0,
+            raw = foodInsulin, roundedUp = false,
+            exactThreshold = glucose == s.threshold,
+            reasonFa = "مقدار خام اصلاحی یکجاشده معلوم نیست؛ با ضریب " +
+                "این خوراکی دوباره ساخته نمی‌شود. قند تازه بگیر یا " +
+                "از تیم درمان بپرس.",
+            activeInsulin = null, minutesSinceRapid = null,
+            duplicateWarning = false, ketoneAlert = false,
+            warningsFa = emptyList(), iobTrust = 1.0,
+        )
+    }
+    /* Zero-food main meal with a correction is a standalone
+       correction in disguise: non-actionable. */
+    if (meal != MealKey.SNACK && foodUnits <= 0 &&
+        !ctx.mergedCorrection && !ctx.glucoseContextOnly &&
+        glucose > s.threshold
+    ) {
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = roundDoctor(correction, s.roundingStep,
+                glucose, s.threshold),
+            learningSuggestion = null,
+            normalFinalUnits = roundDoctor(correction, s.roundingStep,
+                glucose, s.threshold),
+            foodInsulin = 0.0,
+            correction = correction, fatProteinExtraUnits = 0.0,
+            raw = correction, roundedUp = false,
+            exactThreshold = false,
+            reasonFa = "خوراکی واحد غذا ندارد و این اصلاحی مستقل است؛ " +
+                "در متن دستور پزشک (همراه وعده و دو ساعت بعد وعده) " +
+                "نیست و خودکار داده نمی‌شود. اگر می‌خورد خوراکی " +
+                "انتخاب کن تا با غذا حساب شود.",
+            activeInsulin = null, minutesSinceRapid = null,
+            duplicateWarning = false, ketoneAlert = false,
+            warningsFa = emptyList(), iobTrust = 1.0,
+        )
     }
     val fatExtra = fatProteinExtraUnits(
         ctx.fatProteinHigh || ctx.highFatProtein, s.fatProtein,
@@ -164,9 +237,29 @@ fun calculateDose(
     val step = s.roundingStep
     /* Fat/protein extra is added AFTER formula rounding, in whole pen
        steps, exempt from snack IOB subtraction. */
-    val fatExtraStep = if (fatExtra > 0) {
-        ceil(fatExtra / step - 1e-9) * step
-    } else 0.0
+    /* test47: a fat/protein extra the pen cannot dial (e.g. 0.1
+       with a 1-unit pen) must never silently become a full step. */
+    if (fatExtra > 0 &&
+        kotlin.math.abs(fatExtra / step -
+            kotlin.math.round(fatExtra / step)) > 1e-9
+    ) {
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = 0.0, learningSuggestion = null,
+            normalFinalUnits = 0.0, foodInsulin = foodInsulin,
+            correction = correction, fatProteinExtraUnits = 0.0,
+            raw = foodInsulin + correction, roundedUp = false,
+            exactThreshold = glucose == s.threshold,
+            reasonFa = "انسولین اضافه چربی/پروتئین در تنظیمات با گام " +
+                "قلم نمی‌خواند؛ مدیر آن را درست کند. الان خودکار نزن.",
+            activeInsulin = null, minutesSinceRapid = null,
+            duplicateWarning = false, ketoneAlert = false,
+            warningsFa = listOf(
+                "مقدار اضافه چربی/پروتئین قابل تنظیم روی قلم نیست."),
+            iobTrust = 1.0,
+        )
+    }
+    val fatExtraStep = if (fatExtra > 0) fatExtra else 0.0
     val raw = foodInsulin + correction
     val exactThreshold = glucose == s.threshold
     /* Exactly at the threshold the regimen rounds DOWN with no
@@ -315,6 +408,77 @@ fun calculateDose(
                 warningsFa = warningsFa, iobTrust = 1.0,
             )
         }
+    }
+
+    /* test49: a merged card that was consumed or overtaken by
+       another rapid since it was decided must not issue a dose. */
+    val rapidAfterMergedDecision = ctx.mergedCorrection &&
+        ctx.mergedCorrectionDecidedAtMs != null &&
+        (ctx.recentRapids + listOfNotNull(ctx.lastRapid)).any {
+            it.units > 0 && it.atMs > ctx.mergedCorrectionDecidedAtMs &&
+                it.atMs <= wallNowMs
+        }
+    if (ctx.mergedCorrection &&
+        (ctx.mergedCorrectionInvalidated || rapidAfterMergedDecision) &&
+        normalFinalUnits > 0
+    ) {
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = normalFinalUnits, learningSuggestion = null,
+            normalFinalUnits = normalFinalUnits,
+            foodInsulin = foodInsulin, correction = correction,
+            fatProteinExtraUnits = fatExtraStep, raw = raw,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
+            reasonFa = "این اصلاحی دیگر معتبر نیست؛ یا روی گوشی " +
+                "دیگری ثبت شده یا بعد از کارت اصلاحی یک انسولین " +
+                "سریع دیگر زده شده است. قند تازه بگیر و از مدیر " +
+                "یا تیم درمان بپرس؛ خودکار نزن.",
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = true, ketoneAlert = ketoneAlert,
+            warningsFa = warningsFa, iobTrust = 1.0,
+        )
+    }
+    if (ctx.unverifiedRecentRapid && normalFinalUnits > 0) {
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = normalFinalUnits, learningSuggestion = null,
+            normalFinalUnits = normalFinalUnits,
+            foodInsulin = foodInsulin, correction = correction,
+            fatProteinExtraUnits = fatExtraStep, raw = raw,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
+            reasonFa = "یک انسولین سریع واردشده و بازبینی‌نشده در " +
+                "دفتر هست؛ اول مدیر آن را بررسی کند، بعد دوز تازه " +
+                "حساب می‌شود تا پشت سر هم نشود.",
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = true, ketoneAlert = ketoneAlert,
+            warningsFa = warningsFa, iobTrust = 1.0,
+        )
+    }
+    /* test47: an unconfirmed insulin or an already-injected
+       correction blocks EVERY new positive dose, main meals
+       included — a warning alone is not a gate. A merged
+       correction's own row is excluded by the caller. */
+    if (normalFinalUnits > 0 &&
+        (ctx.pendingInsulin || ctx.correctionAlreadyGiven)
+    ) {
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = normalFinalUnits, learningSuggestion = null,
+            normalFinalUnits = normalFinalUnits,
+            foodInsulin = foodInsulin, correction = correction,
+            fatProteinExtraUnits = fatExtraStep, raw = raw,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
+            reasonFa = if (ctx.pendingInsulin) {
+                "یک انسولین ثبت شده ولی هنوز معلوم نیست زده شده یا نه. " +
+                    "اول همان را روشن کن؛ الان خودکار انسولین نزن."
+            } else {
+                "اصلاحی این قند قبلاً تزریق شده است؛ دوباره اصلاحی " +
+                    "حساب نمی‌شود. اگر قند بالا ماند از تیم درمان بپرس."
+            },
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = true, ketoneAlert = ketoneAlert,
+            warningsFa = warningsFa, iobTrust = 1.0,
+        )
     }
 
     if (ctx.glucoseContextOnly && foodUnits > 0) {
@@ -522,6 +686,8 @@ fun calculateDose(
                 pendingInsulin = ctx.pendingInsulin,
                 standaloneMinMinutes = max(180.0, s.duplicateHours * 60.0),
                 mergedCorrection = true,
+                mergedCorrectionDecidedAtMs =
+                    ctx.mergedCorrectionDecidedAtMs,
                 wallNowMs = ctx.wallNowMs,
             ),
         )
@@ -623,16 +789,29 @@ fun calculateDose(
         SnackOutcome.RECHECK -> DoseOutcome.RECHECK
         SnackOutcome.ASK -> DoseOutcome.ASK
     }
+    var snackReasonFa = advice.reasonFa
     if (fatExtraStep > 0 &&
         (outcome == DoseOutcome.NORMAL || outcome == DoseOutcome.NO_SEPARATE)
     ) {
         suggested += fatExtraStep
-        if (outcome == DoseOutcome.NO_SEPARATE) outcome = DoseOutcome.NORMAL
+        if (outcome == DoseOutcome.NO_SEPARATE) {
+            outcome = DoseOutcome.NORMAL
+            /* test47: the text must match the final decision — a
+               «لازم نیست» beside a positive dose is a trap. */
+            snackReasonFa = "خوراکی خودش انسولین جدا نمی‌خواست، ولی " +
+                "برای اثر دیررس چربی/پروتئین طبق تنظیم صریح مدیر/دکتر " +
+                "${faNum(fatExtraStep)} واحد اضافه حساب شد؛ فقط همین " +
+                "را بزن."
+        } else {
+            snackReasonFa += " برای اثر دیررس چربی/پروتئین طبق تنظیم " +
+                "صریح مدیر/دکتر ${faNum(fatExtraStep)} واحد هم اضافه شد."
+        }
     }
     /* test42: do not trust advice.minutesSinceRapid here — some
        snack paths return it null while a rapid is still inside
        the window; the central rule above is the server's rule. */
-    val duplicateWarning = duplicateWarningFor(suggested)
+    val duplicateWarning = duplicateWarningFor(
+        maxOf(suggested, normalFinalUnits))
     return DoseResult(
         outcome = outcome, suggestedUnits = suggested,
         formulaUnits = advice.formulaUnits + fatExtraStep,
@@ -641,7 +820,7 @@ fun calculateDose(
         foodInsulin = foodInsulin, correction = correction,
         fatProteinExtraUnits = fatExtraStep, raw = raw,
         roundedUp = roundedUp, exactThreshold = exactThreshold,
-        reasonFa = advice.reasonFa,
+        reasonFa = snackReasonFa,
         activeInsulin = advice.activeInsulin,
         minutesSinceRapid = advice.minutesSinceRapid,
         duplicateWarning = duplicateWarning, ketoneAlert = ketoneAlert,

@@ -4,8 +4,136 @@ package ir.ckar.diabetesapp.domain
  * titration untouched while guaranteeing zero technical jargon on
  * mother-facing screens. */
 
+/* test51: the fixed sentence under every learning suggestion.
+   The dose is the doctor's; a suggestion never changes it. */
 const val LEARNING_NOT_AUTO_APPLIED_FA =
-    "دوز عوض نشده؛ همون دستور دکتره."
+    "دوز را خودت عوض نکن."
+
+/** test51: simple-ratio evidence for the mother — «۴ بار از ۶ بار»,
+ *  never a percent and never a model term. Counts come from the
+ *  suggestion's own pattern/sample counts; where the two are the
+ *  same number by construction (correction / snack-trust / hypo /
+ *  basal-timing) a plain count sentence is used instead of a
+ *  meaningless ratio. */
+fun simpleSuggestionEvidenceFa(suggestion: LearningSuggestion): String {
+    val p = faNum(suggestion.patternCount)
+    val s = faNum(suggestion.sampleCount)
+    val id = suggestion.id
+    return when {
+        id.startsWith("coef-up-") ->
+            "در $s وعده اخیر، $p بار قند دو ساعت بعد بالا بوده."
+        id.startsWith("coef-down-") ->
+            "در $s وعده اخیر، $p بار قند دو ساعت بعد پایین بوده."
+        id == "snack-pattern-high" ->
+            "در $s میان‌وعده اخیر، $p بار قند بعدش بالا بوده."
+        id.startsWith("food-pattern-") ->
+            "در $s وعده اخیر با این خوراکی، $p بار قند بالا بوده."
+        id == "basal-fasting-high" ->
+            "در $s تست ناشتای اخیر، $p بار قند بالا بوده."
+        id == "basal-night-low" ->
+            "قند شب یا ناشتا $p بار پایین ثبت شده."
+        id == "correction-sensitivity" ->
+            "در $s وعده اخیر، اثر اصلاحی با انتظار فرق داشته."
+        id == "snack-iob-trust" ->
+            "در $s میان‌وعده اخیر، اثر انسولین قبلی فرق داشته."
+        id == "fat-protein-late-rise" ->
+            "در $s وعده چرب اخیر، $p بار قند دیرتر بالا رفته."
+        id == "fat-protein-tip-effect" ->
+            "در $s وعده چرب اخیر این الگو دیده شده."
+        id == "morning-rise" ->
+            "در $s شب اخیر، $p بار قند تا صبح زیاد بالا رفته."
+        id == "hypo-pattern" ->
+            "در دو هفته اخیر $p بار افت قند ثبت شده."
+        id == "basal-timing-spread" ->
+            "در $s تزریق پایه اخیر، ساعت تزریق جابه‌جا بوده."
+        else -> "این الگو $p بار از $s بار دیده شده."
+    }
+}
+
+/* ---------- test51 suggestion feedback (hide / doctor) ---------- */
+
+/** What the family did with a suggestion: raised it with the
+ *  doctor, or asked not to see it for now. Both hide it the same
+ *  way; the action is kept so the record stays honest. */
+enum class SuggestionFeedbackAction { DOCTOR_DONE, HIDE_FOR_NOW }
+
+data class SuggestionFeedback(
+    val suggestionId: String,
+    val action: SuggestionFeedbackAction,
+    val atMs: Long,
+    /* Pattern/sample counts at feedback time: the baseline for
+       «a meaningful new pattern brings it back». Null patternCount
+       = baseline unknown (old/partial record): the early-return
+       rule then never fires and only the 21 days apply. */
+    val patternCount: Int?,
+    val sampleCount: Int,
+)
+
+const val SUGGESTION_HIDE_DAYS = 21
+/* More than 2 NEW pattern cases since the feedback = a meaningful
+   new pattern; the suggestion returns even inside the 21 days. */
+const val SUGGESTION_NEW_PATTERN_CASES = 3
+
+/** Hidden while inside 21 days of the feedback AND no meaningful
+ *  new pattern (≥3 new pattern cases) has appeared since. A
+ *  resolved pattern produces no suggestion at all, so nothing here
+ *  can resurrect a stale card. Feedback never touches dose,
+ *  coefficient, basal or any alarm. */
+fun isSuggestionHidden(
+    suggestion: LearningSuggestion,
+    feedback: SuggestionFeedback?,
+    nowMs: Long,
+): Boolean {
+    if (feedback == null || feedback.suggestionId != suggestion.id) {
+        return false
+    }
+    /* Clock skew: a feedback stamped in the future (clock set
+       forward, then corrected) must not hide for atMs+21d. Beyond
+       a small tolerance it is ignored — showing the suggestion is
+       the safe direction. */
+    if (feedback.atMs > nowMs + 5 * 60000L) return false
+    if (nowMs - feedback.atMs >= SUGGESTION_HIDE_DAYS * 86400000L) {
+        return false
+    }
+    val baseline = feedback.patternCount
+    if (baseline != null &&
+        suggestion.patternCount - baseline >=
+        SUGGESTION_NEW_PATTERN_CASES
+    ) {
+        return false
+    }
+    return true
+}
+
+/** Pattern counts are window counts and can DECREASE as old cases
+ *  age out. Lower a feedback baseline to the current count when it
+ *  drops, so «3 new cases» is measured from the trough, not from a
+ *  stale peak that new cases must first climb back to. */
+fun rebaseSuggestionFeedbacks(
+    suggestions: List<LearningSuggestion>,
+    feedbacks: List<SuggestionFeedback>,
+): List<SuggestionFeedback> = feedbacks.map { fb ->
+    val current = suggestions.firstOrNull { it.id == fb.suggestionId }
+    val baseline = fb.patternCount
+    if (current != null && baseline != null &&
+        current.patternCount < baseline
+    ) {
+        fb.copy(patternCount = current.patternCount)
+    } else {
+        fb
+    }
+}
+
+fun visibleSuggestions(
+    suggestions: List<LearningSuggestion>,
+    feedbacks: List<SuggestionFeedback>,
+    nowMs: Long,
+): List<LearningSuggestion> {
+    val byId = feedbacks.associateBy { it.suggestionId }
+    return suggestions.filter {
+        !isSuggestionHidden(it, byId[it.id], nowMs)
+    }
+}
 
 /** Convert a domain LearningSuggestion into one short, jargon-free
  * Persian sentence for the mother. */
@@ -79,7 +207,8 @@ fun simplifyMotherTitrationFa(
     if (proposal != null) {
         return when (proposal.kind) {
             TitrationKind.BASAL_DOWN ->
-                "قند ناشتا امروز پایین بوده." to
+                /* test48: cause may be any low today, not fasting. */
+                "امروز قند پایین ثبت شده." to
                     "مدیر انسولین پایه رو بررسی کنه؛ خودکار عوض نمی‌شه."
             TitrationKind.BASAL_UP ->
                 "قند ناشتا دو روز بالا بوده." to

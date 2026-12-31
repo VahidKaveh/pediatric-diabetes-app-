@@ -13,7 +13,7 @@ enum class Destination {
     MANAGER_PIN, MANAGER_MENU, DOCTOR_ORDER, ALARMS_PERMISSIONS,
     EMERGENCY_EDIT, ALARM_TIMES, FAMILY_MESSAGES,
     PAIRING, ANALYSIS, BACKUP, BASAL, EDUCATION, WIDGET_GUIDE,
-    MOTHER_GUIDE, MANAGER_GUIDE
+    MOTHER_GUIDE, MANAGER_GUIDE, APPEARANCE
 }
 
 enum class MealKind(val labelFa: String) {
@@ -28,16 +28,32 @@ sealed interface NextStepUi {
         val actionLabelFa: String,
         val target: Destination,
         val summaryFa: String? = null,
+        /* test51: one plain «چرا؟» sentence. */
+        val whyFa: String? = null,
     ) : NextStepUi
     data class MealStart(
         val meal: MealKind,
         val detailFa: String,
         val summaryFa: String? = null,
+        val whyFa: String? = null,
     ) : NextStepUi
-    data class Future(val titleFa: String, val timeFa: String, val tomorrow: Boolean) : NextStepUi
+    data class Future(
+        val titleFa: String, val timeFa: String, val tomorrow: Boolean,
+        val whyFa: String? = null,
+    ) : NextStepUi
     data object AllDone : NextStepUi
     data object Loading : NextStepUi
 }
+
+/** test51: an extra due action on Home. Safety extras render as
+ *  full cards with their own button (never folded); routine extras
+ *  render as one folded «کار دیگر» line each. */
+data class ExtraTaskUi(
+    val titleFa: String,
+    val whyFa: String,
+    val actionLabelFa: String,
+    val target: Destination,
+)
 
 data class HomeUiState(
     val dateFa: String = "",
@@ -69,6 +85,10 @@ data class HomeUiState(
     val injectionWarningFa: String? = null,
     /** One compact unread targeted family message, if any. */
     val familyMessage: FamilyMessageUi? = null,
+    /* test51: safety due items beyond the main action — always
+       fully visible; routine due items folded as «کار دیگر». */
+    val safetyTasks: List<ExtraTaskUi> = emptyList(),
+    val foldedTasks: List<ExtraTaskUi> = emptyList(),
 )
 
 data class MealGuidanceUi(
@@ -156,6 +176,23 @@ data class MealUiState(
     val guidance: MealGuidanceUi? = null,
     val manualTimeHhMm: String? = null,
     val nowTimeHhMm: String = "12:00",
+    /* test51: up to 3 frequent-food chips for THIS meal, from the
+       family's own log. Tapping only finds the food; the amount
+       (and therefore the dose) is never set automatically. */
+    val frequentChips: List<FrequentChipUi> = emptyList(),
+)
+
+data class FrequentChipUi(
+    val foodId: String,
+    val nameFa: String,
+)
+
+/** test51: one plain learning suggestion with its simple-ratio
+ *  evidence and the fixed do-not-change-dose sentence. */
+data class LearningSuggestionUi(
+    val id: String,
+    val textFa: String,
+    val evidenceFa: String,
 )
 
 /**
@@ -185,6 +222,9 @@ sealed interface DoseDecisionUi {
         val bedtimeChoice: Boolean = false,
         /* Plain suggestion from local learning; never auto-applied. */
         val learningNoteFa: String? = null,
+        /* test51: structured form of the same suggestion so the
+           «با دکتر مطرح شد» / «فعلاً نبینم» buttons can act on it. */
+        val learningSuggestion: LearningSuggestionUi? = null,
     ) : DoseDecisionUi
     data class NoInject(
         val reasonFa: String,
@@ -192,6 +232,7 @@ sealed interface DoseDecisionUi {
         val duplicateWarning: Boolean = false,
         val summaryFa: String? = null,
         val learningNoteFa: String? = null,
+        val learningSuggestion: LearningSuggestionUi? = null,
     ) : DoseDecisionUi
     data class Ask(val reasonFa: String, val askWhoFa: String, val summaryFa: String? = null) : DoseDecisionUi
     data class RecheckGlucose(val reasonFa: String, val summaryFa: String? = null) : DoseDecisionUi
@@ -388,6 +429,23 @@ fun faNumber(value: Double, decimals: Int = 0): String =
         .replace('.', '٫')
 
 /** Accept Persian/Arabic digits typed on any keyboard; return ASCII digits. */
+/** Sanitizes numeric input; null = reject the edit (keep old value).
+ *  Integer field: "70.0" -> "70", "70.5" rejected, junk rejected.
+ *  Decimal field: one dot, digits only. */
+fun sanitizeNumberInput(raw: String, decimal: Boolean): String? {
+    val norm = normalizeDigits(raw.trim())
+    if (norm.isEmpty()) return ""
+    if (decimal) {
+        return if (Regex("^\\d*(\\.\\d*)?$").matches(norm) &&
+            norm != ".") norm else null
+    }
+    if (Regex("^\\d+$").matches(norm)) return norm
+    val d = norm.toDoubleOrNull() ?: return null
+    if (!d.isFinite() || d < 0 || d != kotlin.math.floor(d)) return null
+    if (!Regex("^\\d+(\\.0+)?$").matches(norm)) return null
+    return d.toLong().toString()
+}
+
 fun normalizeDigits(text: String): String = buildString(text.length) {
     for (c in text) append(
         when (c) {

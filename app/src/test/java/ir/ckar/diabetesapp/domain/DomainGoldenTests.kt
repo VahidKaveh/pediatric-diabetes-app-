@@ -138,7 +138,7 @@ fun main() {
         DoseContext(entryMs = t("2026-01-10T13:00")),
     )
     eq("250 correction (100/100)*1.2=1.2", corr250.correction, 1.2)
-    eq("250 correction 1.2 rounds to nearest 1", corr250.suggestedUnits, 1.0)
+    eq("250 zero-food standalone non-actionable", corr250.suggestedUnits, 0.0)
 
     /* ---- stale glucose > 30 min ---- */
     val now = t("2026-01-10T16:00")
@@ -602,13 +602,13 @@ fun main() {
         decidePostMealCorrection(
             200.0, t("2026-01-11T21:00"),
             listOf(dinnerForCorrection),
-            doctorDose.copy(correctionCoefficient = 1.0),
+            doctorDose.copy(coefficients = MealKey.entries.associateWith { 1.0 }),
         ).suggestedUnits,
         1.0)
     val exactHalfDown = decidePostMealCorrection(
         175.0, t("2026-01-11T21:00"),
         listOf(dinnerForCorrection),
-        doctorDose.copy(correctionCoefficient = 2.0),
+        doctorDose.copy(coefficients = MealKey.entries.associateWith { 2.0 }),
     )
     eq("post-meal raw 0.5 at 175 family-rule down",
         exactHalfDown.suggestedUnits, 0.0)
@@ -637,12 +637,12 @@ fun main() {
         glucose = 240.0, foodUnits = 1.0, actualUnits = 2.0,
         finalUnits = 2.0,
     )
-    eq("post-meal other rapid after meal blocked",
+    eq("post-meal food after meal starts new cycle",
         decidePostMealCorrection(
             260.0, t("2026-01-11T21:00"),
             listOf(dinnerForCorrection, snackRapidAfter), doctorDose,
         ).outcome,
-        PostMealCorrectionOutcome.BLOCKED)
+        PostMealCorrectionOutcome.NONE)
     val pendingRapid = meal(
         "pending-rapid", t("2026-01-11T20:55"), status = "pending",
         meal = MealKey.SNACK, glucose = 240.0, foodUnits = 1.0,

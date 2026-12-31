@@ -71,7 +71,9 @@ fun coefficientWatch(
         .filter {
             it.occurredAtMs <= reading.occurredAtMs &&
                 reading.occurredAtMs - it.occurredAtMs in
-                45L * 60000..210L * 60000
+                /* test47: the two-hour check window is 90..150 min; a
+           reading 45 min after a meal is not two-hour evidence. */
+        90L * 60000..150L * 60000
         }.maxByOrNull { it.occurredAtMs }
     fun mealCoefficientOf(reading: LogEntry): Double? {
         val meal = linkedMealOf(reading)
@@ -106,13 +108,37 @@ fun coefficientWatch(
         else post[post.lastIndex] = r
     }
     val latest = post.lastOrNull() ?: return null
+    /* test47: a newer two-hour reading at/below target ends the
+       card even when its meal is unusable for counting (not
+       injected / previous coefficient) — it must not vanish from
+       the end-of-card logic. */
+    val latestRawPost = readings(entries, setOf("دو ساعت بعد غذا"))
+        .filter { it.occurredAtMs <= nowMs }
+        .maxByOrNull { it.occurredAtMs }
+    if (latestRawPost != null &&
+        latestRawPost.occurredAtMs > latest.occurredAtMs &&
+        latestRawPost.glucose!! <= rule.targetHigh
+    ) return null
     /* test38: the watch card ends when its evidence goes stale
        (48 h without a newer two-hour reading), when a reading at
        or below target breaks the streak, or when the proposal
        takes over. The streak count itself is unchanged. */
     if (nowMs - latest.occurredAtMs > 48L * 3600 * 1000) return null
-    val streakReadings = post.asReversed()
-        .takeWhile { it.glucose!! > rule.targetHigh }.asReversed()
+    /* test49: a normal two-hour reading breaks the streak even
+       when its meal is ineligible for counting (no_insulin /
+       old coefficient): high, high, normal, high is not three
+       consecutive highs. Walk the raw readings backwards; count
+       only eligible highs until the first normal reading. */
+    val eligibleKeys = post.map { it.key }.toSet()
+    val rawPost = readings(entries, setOf("دو ساعت بعد غذا"))
+        .filter { it.occurredAtMs <= nowMs }
+        .sortedBy { it.occurredAtMs }
+    val streakReadings = mutableListOf<LogEntry>()
+    for (r in rawPost.asReversed()) {
+        if (r.glucose!! <= rule.targetHigh) break
+        if (r.key in eligibleKeys) streakReadings += r
+    }
+    streakReadings.reverse()
     val streak = streakReadings.size
     if (streak < 2) return null
 
@@ -212,6 +238,28 @@ data class EffectiveBasal(
     val lowAtMs: Long? = null,
 )
 
+
+/** All glucose readings on [day] by their own timestamps, nested
+ * hypo readings included (test47 shared low detection). */
+private fun lowReadingsOnDay(
+    entries: List<LogEntry>, day: java.time.LocalDate, nowMs: Long,
+): List<Pair<Long, Double>> = entries.flatMap { e ->
+    if (!e.trusted || e.deletedAtMs != null) {
+        emptyList()
+    } else {
+        val own = if (e.glucose != null && e.glucose.isFinite() &&
+            !e.isContextOnly && e.occurredAtMs <= nowMs &&
+            dayOf(e.occurredAtMs) == day &&
+            e.kind in setOf(
+                EntryKind.GLUCOSE, EntryKind.MEAL, EntryKind.HYPO)
+        ) listOf(e.occurredAtMs to e.glucose) else emptyList()
+        own + e.readings.filter {
+            it.glucose.isFinite() && dayOf(it.atMs) == day &&
+                it.atMs <= nowMs
+        }.map { it.atMs to it.glucose }
+    }
+}.sortedBy { it.first }
+
 fun effectiveBasalToday(
     entries: List<LogEntry>,
     dose: DoseSettings,
@@ -234,24 +282,12 @@ fun effectiveBasalToday(
             it.split(":").getOrNull(2) == today.toString()
     }
     if (appliedToday) return EffectiveBasal(base, false)
-    val lows = entries.flatMap { e ->
-        if (!e.trusted || e.deletedAtMs != null ||
-            e.occurredAtMs > nowMs ||
-            dayOf(e.occurredAtMs) != today) {
-            emptyList()
-        } else {
-            val own = if (e.glucose != null && e.glucose.isFinite() &&
-                !e.isContextOnly &&
-                e.kind in setOf(
-                    EntryKind.GLUCOSE, EntryKind.MEAL, EntryKind.HYPO)
-            ) listOf(e.occurredAtMs to e.glucose) else emptyList()
-            own + e.readings.filter {
-                it.glucose.isFinite() && dayOf(it.atMs) == today &&
-                    it.atMs <= nowMs
-            }.map { it.atMs to it.glucose }
-        }
-    }.filter { it.second < rule.targetLow }
-        .sortedBy { it.first }
+    /* test47: nested hypo readings carry their own time — a
+       session started yesterday 23:50 with a 00:05 reading today
+       still lowers today's basal. The parent row's day must not
+       hide today's nested reading. */
+    val lows = lowReadingsOnDay(entries, today, nowMs)
+        .filter { it.second < rule.targetLow }
     val low = lows.firstOrNull() ?: return EffectiveBasal(base, false)
     return EffectiveBasal(
         units = base - rule.basalStepUnits,
@@ -276,17 +312,8 @@ fun titrationProposals(
         .sortedBy { it.occurredAtMs }
     val latestFasting = fasting.lastOrNull()
     val effBasal = effectiveBasalToday(entries, dose, rule, nowMs)
-    val lowToday = entries.any { e ->
-        e.trusted && e.deletedAtMs == null &&
-            dayOf(e.occurredAtMs) == dayOf(nowMs) &&
-            e.occurredAtMs <= nowMs && !e.isContextOnly &&
-            ((e.glucose ?: Double.POSITIVE_INFINITY) < rule.targetLow ||
-                e.readings.any {
-                    it.glucose < rule.targetLow &&
-                        dayOf(it.atMs) == dayOf(nowMs) &&
-                        it.atMs <= nowMs
-                })
-    }
+    val lowToday = lowReadingsOnDay(entries, dayOf(nowMs), nowMs)
+        .any { it.second < rule.targetLow }
     if (effBasal.reduced) {
         val key = "basal-down:low:${dayOf(nowMs)}:" +
             "${dose.basalUnits}->${effBasal.units}"

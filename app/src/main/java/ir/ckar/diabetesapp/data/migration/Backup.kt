@@ -187,34 +187,45 @@ fun planRestore(
         }
     }
 
+    val seenCustomKeys = HashSet(existingCustomFoodKeys)
     val customFoods = (root.list("customFoods") ?: emptyList())
         .mapNotNull { it.asObject() }
         .filter { f ->
             val key = f.str("clientKey")
+            /* test48: validate the REAL label fields the dose math
+               divides by, and dedupe within the file itself. */
             key != null && key.length in 8..80 &&
-                key !in existingCustomFoodKeys &&
+                seenCustomKeys.add(key) &&
                 (f.str("name")?.trim()?.length ?: 0) in 2..80 &&
                 (f.num("units")?.let { it > 0 && it <= 20 } ?: true) &&
                 (f.num("carbsG")?.let { it >= 0 && it <= 300 } ?: true) &&
                 (f.num("fatG")?.let { it >= 0 && it <= 200 } ?: true) &&
-                (f.num("proteinG")?.let { it >= 0 && it <= 200 } ?: true)
+                (f.num("proteinG")?.let { it >= 0 && it <= 200 } ?: true) &&
+                (f.num("labelCarbsG")?.let {
+                    it.isFinite() && it in 0.0..1000.0
+                } ?: true) &&
+                (f.num("labelAmount")?.let {
+                    it.isFinite() && it > 0 && it <= 100000.0
+                } ?: true)
         }.take(RESTORE_BATCH_FOODS)
+    val seenUnknown = HashSet(existingUnknownFoodNames)
     val unknownFoods = (root.list("unknownFoods") ?: emptyList())
         .mapNotNull { it.asObject() }
         .filter { u ->
             val name = u.str("name")?.trim()
             !name.isNullOrEmpty() && name.length <= 80 &&
-                name !in existingUnknownFoodNames
+                seenUnknown.add(name)
         }.take(RESTORE_BATCH_FOODS)
     val favorites = (root.list("favorites") ?: emptyList())
         .mapNotNull { it as? String }
         .filter { it.length in 1..80 && it !in existingFavorites }
         .distinct().take(500)
+    val seenMeals = HashSet(existingUsualMealNames)
     val usualMeals = (root.list("usualMeals") ?: emptyList())
         .mapNotNull { it.asObject() }
         .filter { m ->
             val name = m.str("name")?.trim()
-            !name.isNullOrEmpty() && name !in existingUsualMealNames &&
+            !name.isNullOrEmpty() && seenMeals.add(name) &&
                 name.length <= 80 && (m.list("items")?.size ?: 0) in 1..30
         }.take(RESTORE_BATCH_MEALS)
     val education = (root.list("educationRead") ?: emptyList())
@@ -269,22 +280,37 @@ private fun isStructurallyDoseRecord(
  * Numbers themselves restore unchanged.
  */
 fun stripDoctorFlags(settings: Map<String, Any?>): Map<String, Any?> {
-    val out = LinkedHashMap(settings)
+    /* test48: recursive — a nested dose.* copy carried the flags
+       straight past the root-only strip. Every representation is
+       neutralized; the family rounding rule (a separate setting)
+       is untouched. */
+    fun walk(map: Map<String, Any?>): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for ((k, v) in map) {
+            out[k] = when {
+                k == "doctorConfirmed" ||
+                    k == "exactThresholdDoctorConfirmed" ||
+                    k == "ketoneDoctorConfirmed" -> false
+                k == "exactThresholdBehavior" -> "down"
+                k == "exactThresholdUp" -> false
+                k == "applyToDose" -> false
+                k == "doseAdjustmentEnabled" -> false
+                v is Map<*, *> -> @Suppress("UNCHECKED_CAST")
+                    walk(v as Map<String, Any?>)
+                v is List<*> -> v.map { item ->
+                    if (item is Map<*, *>) {
+                        @Suppress("UNCHECKED_CAST")
+                        walk(item as Map<String, Any?>)
+                    } else item
+                }
+                else -> v
+            }
+        }
+        return out
+    }
+    val out = LinkedHashMap(walk(settings))
     out["exactThresholdDoctorConfirmed"] = false
     out["exactThresholdBehavior"] = "down"
     out["ketoneDoctorConfirmed"] = false
-    out.obj("snackRule")?.let {
-        out["snackRule"] = LinkedHashMap(it).apply { put("doctorConfirmed", false) }
-    }
-    out.obj("learning")?.let {
-        out["learning"] = LinkedHashMap(it).apply {
-            put("doctorConfirmed", false); put("applyToDose", false)
-        }
-    }
-    out.obj("fatProtein")?.let {
-        out["fatProtein"] = LinkedHashMap(it).apply {
-            put("doctorConfirmed", false); put("doseAdjustmentEnabled", false)
-        }
-    }
     return out
 }

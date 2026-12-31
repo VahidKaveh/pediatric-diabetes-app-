@@ -116,9 +116,11 @@ class BackendAuditRegressionTest {
         assertEquals(expectedRaw, mealRes.correction, 0.001)
         assertEquals(expectedRaw, postMeal.rawCorrection, 0.001)
         assertEquals(expectedRaw, standalone.rawCorrection, 0.001)
-        assertEquals(2.0, mealRes.suggestedUnits, 0.001)
+        assertEquals(0.0, mealRes.suggestedUnits, 0.001)
         assertEquals(2.0, postMeal.suggestedUnits, 0.001)
-        assertEquals(2.0, standalone.suggestedUnits, 0.001)
+        // test47: standalone is non-actionable; formula shown only.
+        assertEquals(0.0, standalone.suggestedUnits, 0.001)
+        assertEquals(2.0, standalone.formulaUnits, 0.001)
 
         // Exact half (family rule, NOT doctor rule): 180 -> down, 181 -> up.
         assertEquals(2.0, roundDoctor(2.5, 1.0, 180.0), 0.001)

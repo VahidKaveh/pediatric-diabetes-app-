@@ -41,6 +41,9 @@ data class EntryEntity(
     val syncState: String = "LOCAL_ONLY",
     val createdAt: String,
     val updatedAt: String,
+    /** Server version this row is based on (CAS expectedVersion);
+        kept apart from local updatedAt (schema v2, test48). */
+    val baseUpdatedAtIso: String? = null,
 )
 
 @Entity(tableName = "mutation_queue")

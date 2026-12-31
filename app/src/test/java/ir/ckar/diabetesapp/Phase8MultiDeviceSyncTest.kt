@@ -174,7 +174,7 @@ class Phase8MultiDeviceSyncTest {
             return id
         }
 
-        override suspend fun flush(includeFailed: Boolean): MutationQueue.FlushReport {
+        override suspend fun flush(includeFailed: Boolean, excludeActions: Set<String>): MutationQueue.FlushReport {
             if (!online) {
                 return MutationQueue.FlushReport(
                     sent = 0,
@@ -222,7 +222,7 @@ class Phase8MultiDeviceSyncTest {
             else ActionOutcome.Answered(mapOf("ok" to true))
 
         override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) {}
-        override suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>) = 0
+        override suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>, versionsByMutation: Map<String, String?>) = 0
     }
 
     private class RecordingPlatform : PlatformPort {

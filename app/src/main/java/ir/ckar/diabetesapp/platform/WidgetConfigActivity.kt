@@ -31,6 +31,7 @@ import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.Page
 import ir.ckar.diabetesapp.ui.components.ScreenTitle
 import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.data.AppearanceStore
 import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 
 /**
@@ -55,7 +56,7 @@ class WidgetConfigActivity : ComponentActivity() {
         }
         val initial = NextStepWidget.configOf(this, widgetId)
         setContent {
-            DiabetesTheme {
+            DiabetesTheme(AppearanceStore.load(this)) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                 WidgetConfigContent(
                     initial = initial,

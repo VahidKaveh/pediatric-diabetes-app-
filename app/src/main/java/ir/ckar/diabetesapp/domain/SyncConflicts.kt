@@ -15,6 +15,7 @@ enum class SyncConflictKind {
     REMOTE_EDIT_CONFLICT,
     DUPLICATE_BASAL,
     DUPLICATE_MEAL_INJECTION,
+    DUPLICATE_CORRECTION,
     CONFLICTING_GLUCOSE,
 }
 
@@ -92,28 +93,98 @@ fun detectSyncConflicts(
         }
     }
 
-    // 3. Two glucose readings within 5 minutes that disagree by >= 15 mg/dL
+    // 2b. test48: two injected CORRECTIONS for the same meal /
+    // same reading are their own conflict — excluding corrections
+    // from the meal-injection check must not hide a double dose.
+    val corrections = active
+        .filter {
+            it.kind == EntryKind.MEAL && it.status == "injected" &&
+                it.isPostMealCorrection &&
+                ((it.actualUnits ?: it.finalUnits ?: 0.0) > 0)
+        }
+        .distinctBy { it.key }
+        .sortedBy { it.occurredAtMs }
+    correctionLoop@ for (i in corrections.indices) {
+        for (j in i + 1 until corrections.size) {
+            val a = corrections[i]
+            val b = corrections[j]
+            val sameMeal = a.correctionForEntryKey != null &&
+                a.correctionForEntryKey == b.correctionForEntryKey
+            val sameReading = a.glucose != null &&
+                a.glucose == b.glucose &&
+                abs(a.occurredAtMs - b.occurredAtMs) <= 30 * 60_000L
+            val nearInTime =
+                abs(a.occurredAtMs - b.occurredAtMs) <= NEAR_MEAL_MS
+            if (sameMeal || sameReading || nearInTime) {
+                conflicts += SyncConflict(
+                    kind = SyncConflictKind.DUPLICATE_CORRECTION,
+                    titleFa = "دو اصلاحی برای یک وعده",
+                    messageFa = "دو تزریق اصلاحی نزدیک به هم ثبت شده. دفتر رو بررسی کن تا اصلاحی تکراری نمونه.",
+                    entryKeys = listOf(a.key, b.key),
+                )
+                break@correctionLoop
+            }
+        }
+    }
+
+    // 2c. test49: merged correction in a meal vs a standalone /
+    // post-meal correction for the SAME reading on another phone:
+    // different groups, same correction counted twice.
+    val mergedMeals = active.filter {
+        it.kind == EntryKind.MEAL && it.status == "injected" &&
+            !it.isPostMealCorrection &&
+            (it.mergedCorrection || it.mergedCorrectionEntryId != null)
+    }.distinctBy { it.key }
+    crossLoop@ for (m in mergedMeals) {
+        for (c in corrections) {
+            if (c.key == m.key) continue
+            val explicit = m.mergedCorrectionEntryId != null &&
+                (m.mergedCorrectionEntryId == c.key ||
+                    m.mergedCorrectionEntryId == c.id)
+            val sameReading = m.glucose != null && c.glucose != null &&
+                abs(m.glucose - c.glucose) < 0.5 &&
+                abs((m.glucoseMeasuredAtMs ?: m.occurredAtMs) -
+                    (c.glucoseMeasuredAtMs ?: c.occurredAtMs)) <=
+                    30 * 60_000L
+            if (explicit || sameReading) {
+                conflicts += SyncConflict(
+                    kind = SyncConflictKind.DUPLICATE_CORRECTION,
+                    titleFa = "دو اصلاحی برای یک قند",
+                    messageFa = "اصلاحی یک قند هم با غذا یکجا شده هم " +
+                        "جدا ثبت شده. دفتر رو بررسی کن تا اصلاحی " +
+                        "تکراری نمونه.",
+                    entryKeys = listOf(m.key, c.key),
+                )
+                break@crossLoop
+            }
+        }
+    }
+
+    // 3. Glucose readings within 5 minutes that disagree by >= 15.
+    // test48: ALL pairs in the window (140/150/160 at 0/2/4 min:
+    // adjacent diffs are 10, the ends differ by 20), measured time.
     val readings = active
         .filter { it.kind == EntryKind.GLUCOSE && it.glucose != null }
         .distinctBy { it.key }
         .sortedBy { it.glucoseMeasuredAtMs ?: it.occurredAtMs }
-    for (i in 1 until readings.size) {
-        val prev = readings[i - 1]
-        val cur = readings[i]
-        val g1 = prev.glucose ?: continue
-        val g2 = cur.glucose ?: continue
-        val t1 = prev.glucoseMeasuredAtMs ?: prev.occurredAtMs
-        val t2 = cur.glucoseMeasuredAtMs ?: cur.occurredAtMs
-        if (abs(t2 - t1) <= NEAR_GLUCOSE_MS &&
-            abs(g1 - g2) >= GLUCOSE_DIFF_MGDL
-        ) {
-            conflicts += SyncConflict(
-                kind = SyncConflictKind.CONFLICTING_GLUCOSE,
-                titleFa = "دو قند متفاوت",
-                messageFa = "دو عدد قند متفاوت در چند دقیقه ثبت شده. عدد درست رو در دفتر نگه دار.",
-                entryKeys = listOf(prev.key, cur.key),
-            )
-            break
+    glucoseLoop@ for (i in readings.indices) {
+        for (j in i + 1 until readings.size) {
+            val a = readings[i]
+            val b = readings[j]
+            val t1 = a.glucoseMeasuredAtMs ?: a.occurredAtMs
+            val t2 = b.glucoseMeasuredAtMs ?: b.occurredAtMs
+            if (t2 - t1 > NEAR_GLUCOSE_MS) break
+            val g1 = a.glucose ?: continue
+            val g2 = b.glucose ?: continue
+            if (abs(g1 - g2) >= GLUCOSE_DIFF_MGDL) {
+                conflicts += SyncConflict(
+                    kind = SyncConflictKind.CONFLICTING_GLUCOSE,
+                    titleFa = "دو قند متفاوت",
+                    messageFa = "دو عدد قند متفاوت در چند دقیقه ثبت شده. عدد درست رو در دفتر نگه دار.",
+                    entryKeys = listOf(a.key, b.key),
+                )
+                break@glucoseLoop
+            }
         }
     }
 

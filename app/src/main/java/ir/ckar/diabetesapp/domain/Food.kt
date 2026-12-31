@@ -39,6 +39,9 @@ data class FoodItem(
     val confidenceFa: String = "",
     val uncertaintyNoteFa: String = "",
     val familyRule: Boolean = false,
+    /* test47: countable carbs when they differ from total carbs
+       (sugar alcohols); value and range share one basis. */
+    val countableCarbsTypicalG: Double? = null,
     val fatTypicalG: Double? = null,
     val fatMinG: Double? = null,
     val fatMaxG: Double? = null,
@@ -94,6 +97,18 @@ fun customaryUnitOf(food: FoodItem): CustomaryUnit {
     if (amount != null && amount > 0 && !unit.isNullOrBlank()) {
         return CustomaryUnit(unit, 1.0 / amount)
     }
+    /* test47: derive from the structured reference amount —
+       «۶ عدد متوسط» steps by one piece (1/6), never «۱ عدد» = the
+       whole reference. */
+    val info = foodAmountInfo(food)
+    val infoAmount = info.amountPerRef
+    if (infoAmount != null && infoAmount > 0 &&
+        info.amountUnitFa in setOf(
+            "قاشق", "لیوان", "عدد", "برش", "حبه", "مشت", "کاسه",
+            "پیمانه", "کف دست")
+    ) {
+        return CustomaryUnit(info.amountUnitFa, 1.0 / infoAmount)
+    }
     return when {
         "قاشق" in label -> CustomaryUnit("قاشق", 0.2)
         "لیوان" in label -> CustomaryUnit("لیوان", 0.5)
@@ -111,8 +126,15 @@ fun customaryUnitOf(food: FoodItem): CustomaryUnit {
 /** Quantity in customary units for display (e.g. 10 spoons). */
 fun customaryAmountOf(food: FoodItem, quantity: Double): Double {
     val amount = food.amountPerRef
-    return if (amount != null && amount > 0) quantity * amount
-    else quantity / customaryUnitOf(food).step *
+    if (amount != null && amount > 0) return quantity * amount
+    val info = foodAmountInfo(food)
+    val infoAmount = info.amountPerRef
+    if (infoAmount != null && infoAmount > 0 &&
+        info.amountUnitFa in setOf(
+            "قاشق", "لیوان", "عدد", "برش", "حبه", "مشت", "کاسه",
+            "پیمانه", "کف دست")
+    ) return quantity * infoAmount
+    return quantity / customaryUnitOf(food).step *
         when (customaryUnitOf(food).labelFa) {
             "قاشق" -> 1.0
             else -> customaryUnitOf(food).step
@@ -270,8 +292,13 @@ fun effectiveFoodUnits(food: FoodItem, factor: Double): Double {
     if (!factor.isFinite() || factor <= 0 ||
         !typical.isFinite() || typical <= 0
     ) return 0.0
-    val carbs = food.carbsTypicalG
+    val carbs = food.countableCarbsTypicalG ?: food.carbsTypicalG
     val carbUnits = (if (carbs.isFinite() && carbs > 0) carbs else 0.0) / 15
+    /* test47: ordinary foods scale from exact countable carbs with
+       NO intermediate rounding (peanuts 45.3 g = 7.55/15, not
+       0.33 x 1.51). Documented family exceptions keep the typical
+       value for the first reference; excess scales by real carbs. */
+    if (!food.familyRule) return carbUnits * factor
     if (typical > carbUnits + 0.05 && factor > 1) {
         return typical + (factor - 1) * carbUnits
     }
@@ -630,6 +657,82 @@ val FREQUENT_SEED_IDS = listOf(
     "barley-bread", "cooked-rice", "estamboli", "chicken", "doogh",
     "cucumber", "mixed-nuts", "egg", "plain-cheese",
 )
+
+/* test51 phase-1 smartness: frequent-food chips for one meal.
+ * Ranked by time-decayed frequency (half-life ~21 days) from the
+ * family's own trusted log, per meal. A chip only FINDS the food
+ * on the food screen — it never sets an amount and never touches
+ * the dose; the mother still picks the quantity herself. */
+data class FrequentFoodChip(
+    val foodId: String,
+    val score: Double,
+    val count: Int,
+    val lastAtMs: Long,
+)
+
+const val FREQUENT_CHIP_HALF_LIFE_DAYS = 21.0
+const val FREQUENT_CHIP_LIMIT = 3
+
+fun frequentFoodChips(
+    entries: List<LogEntry>,
+    meal: MealKey,
+    nowMs: Long,
+    limit: Int = FREQUENT_CHIP_LIMIT,
+    /* When given, only foods still in the bank are ranked, so
+       stale ids can never consume chip slots (review51). */
+    validFoodIds: Set<String>? = null,
+): List<FrequentFoodChip> {
+    if (limit <= 0) return emptyList()
+    val scores = LinkedHashMap<String, Double>()
+    val counts = LinkedHashMap<String, Int>()
+    val lastAt = LinkedHashMap<String, Long>()
+    for (e in entries) {
+        if (e.kind != EntryKind.MEAL || e.meal != meal) continue
+        /* Only food that was actually eaten teaches the chips:
+           pending / not-injected / draft / deleted / correction
+           rows and future-stamped rows never count. */
+        if (e.status != "injected" && e.status != "no_insulin") continue
+        if (!e.trusted || e.deletedAtMs != null) continue
+        if (e.isPostMealCorrection || e.unconfirmedDraft) continue
+        if (e.occurredAtMs > nowMs + 5 * 60000) continue
+        val ageDays = maxOf(
+            0.0, (nowMs - e.occurredAtMs) / 86400000.0,
+        )
+        val weight = Math.pow(
+            0.5, ageDays / FREQUENT_CHIP_HALF_LIFE_DAYS,
+        )
+        val seenInMeal = mutableSetOf<String>()
+        for (item in e.items) {
+            val foodId = item.foodId ?: continue
+            if (foodId.isEmpty() || foodId.startsWith("unknown:")) {
+                continue
+            }
+            if (validFoodIds != null && foodId !in validFoodIds) {
+                continue
+            }
+            if (!seenInMeal.add(foodId)) continue
+            scores[foodId] = (scores[foodId] ?: 0.0) + weight
+            counts[foodId] = (counts[foodId] ?: 0) + 1
+            if (e.occurredAtMs > (lastAt[foodId] ?: 0L)) {
+                lastAt[foodId] = e.occurredAtMs
+            }
+        }
+    }
+    return scores.entries
+        .map { (foodId, score) ->
+            FrequentFoodChip(
+                foodId = foodId, score = score,
+                count = counts[foodId] ?: 0,
+                lastAtMs = lastAt[foodId] ?: 0L,
+            )
+        }
+        .sortedWith(
+            compareByDescending<FrequentFoodChip> { it.score }
+                .thenByDescending { it.lastAtMs }
+                .thenBy { it.foodId },
+        )
+        .take(limit)
+}
 
 fun frequentFoods(
     entries: List<LogEntry>, limit: Int = FOOD_PAGE_SIZE,

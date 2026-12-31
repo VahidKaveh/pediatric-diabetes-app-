@@ -43,6 +43,10 @@ data class QueuedMutation(
     val createdAtMs: Long = 0,
     /** Monotonic enqueue order; flush order. */
     val seq: Long = 0,
+    /** test48: family/server identity this write belongs to
+     *  (mirrored in args["_connectionId"] for Room persistence).
+     *  A flush under another connection never sends it. */
+    val connectionId: String? = null,
 )
 
 interface QueueStore {
@@ -84,12 +88,37 @@ fun classifyHttpStatus(status: Int): FlushDisposition =
 
 val PIN_ARG_KEYS = setOf("pin", "managerPin", "currentPin", "newPin")
 
-fun argsContainPin(args: Map<String, Any?>): Boolean =
-    args.any { (k, v) -> k in PIN_ARG_KEYS && v is String && v.isNotEmpty() }
+/** test48: ANY reserved PIN key with a value, whatever its type
+ *  (numeric 1234, JsonNumber, boolean, map), is a PIN in the
+ *  queue. Nested maps/lists are checked too. */
+fun argsContainPin(args: Map<String, Any?>): Boolean {
+    fun hit(v: Any?): Boolean = when (v) {
+        is Map<*, *> -> v.any { (k, value) ->
+            (k.toString() in PIN_ARG_KEYS && value != null &&
+                value != "") || hit(value)
+        }
+        is Iterable<*> -> v.any { hit(it) }
+        else -> false
+    }
+    return hit(args)
+}
 
-/** Strip PIN keys (legacy queued writes); returns cleaned copy. */
-fun stripPinArgs(args: Map<String, Any?>): Map<String, Any?> =
-    args.filterKeys { it !in PIN_ARG_KEYS }
+/** Strip PIN keys recursively (legacy queued writes). */
+fun stripPinArgs(args: Map<String, Any?>): Map<String, Any?> {
+    fun clean(v: Any?): Any? = when (v) {
+        is Map<*, *> -> v.entries
+            .filter { it.key.toString() !in PIN_ARG_KEYS }
+            .associate { it.key.toString() to clean(it.value) }
+        is Iterable<*> -> v.map { clean(it) }
+        else -> v
+    }
+    @Suppress("UNCHECKED_CAST")
+    return clean(args) as Map<String, Any?>
+}
+
+/** Reserved local-only arg keys, never sent to the server. */
+const val CONNECTION_ARG = "_connectionId"
+const val DELETE_AFTER_SEND_ARG = "_deleteAfterSend"
 
 /**
  * Stable fingerprint binding an idempotency key to its exact body
@@ -98,7 +127,10 @@ fun stripPinArgs(args: Map<String, Any?>): Map<String, Any?> =
  * Local use only; the server keeps its own binding.
  */
 fun mutationBodyFingerprint(action: String, args: Map<String, Any?>): String {
-    val clean = args.filterKeys { it != "clientMutationId" && it !in PIN_ARG_KEYS }
+    val clean = args.filterKeys {
+        it != "clientMutationId" && it !in PIN_ARG_KEYS &&
+            it != CONNECTION_ARG && it != DELETE_AFTER_SEND_ARG
+    }
     val text = action + "\n" + Json.stringify(clean, canonical = true)
     val digest = MessageDigest.getInstance("SHA-256")
         .digest(text.toByteArray(Charsets.UTF_8))
@@ -138,16 +170,28 @@ class MutationQueue(
     }
 
     /** Fill numeric server id into held updateEntry/deleteEntry items after pull. */
-    fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>): Int {
+    fun resolveUpdateIds(
+        serverIdsByMutation: Map<String, Any?>,
+        versionsByMutation: Map<String, String?> = emptyMap(),
+    ): Int {
         var fixed = 0
         for (item in store.all()) {
-            if (item.action !in setOf("updateEntry", "deleteEntry") ||
-                item.args["id"] != null
-            ) continue
-            val key = item.args["entryClientMutationId"] as? String ?: continue
-            val serverId = serverIdsByMutation[key] ?: continue
+            if (item.action !in setOf("updateEntry", "deleteEntry")) {
+                continue
+            }
+            val key = item.args["entryClientMutationId"] as? String
+                ?: continue
+            val serverId = serverIdsByMutation[key]
+            val version = versionsByMutation[key]
+            val needId = item.args["id"] == null && serverId != null
+            /* test49: server CAS is mandatory; fill the version
+               the pull just proved, incl. legacy queued items. */
+            val needVersion = item.args["expectedVersion"] == null &&
+                !version.isNullOrBlank()
+            if (!needId && !needVersion) continue
             store.update(item.copy(args = LinkedHashMap(item.args).apply {
-                put("id", serverId)
+                if (needId) put("id", serverId)
+                if (needVersion) put("expectedVersion", version)
             }))
             fixed++
         }
@@ -164,6 +208,51 @@ class MutationQueue(
 
     fun all(): List<QueuedMutation> = store.all().sortedBy { it.seq }
 
+    /** test48: bind every unbound queued write to [connectionId]
+     *  (used at pair/disconnect so yesterday's queue can never
+     *  ride tomorrow's pairing to another family/server). */
+    fun bindUnbound(connectionId: String?): Int {
+        if (connectionId.isNullOrBlank()) return 0
+        var n = 0
+        for (item in store.all()) {
+            if (item.connectionId == null &&
+                item.args[CONNECTION_ARG] == null
+            ) {
+                store.update(item.copy(
+                    connectionId = connectionId,
+                    args = LinkedHashMap(item.args).apply {
+                        put(CONNECTION_ARG, connectionId)
+                    },
+                ))
+                n++
+            }
+        }
+        return n
+    }
+
+    /** Move writes bound to [from] to [to] (identity upgrade of
+        the SAME proven connection; never across families). */
+    fun rebind(from: String?, to: String?): Int {
+        if (from.isNullOrBlank() || to.isNullOrBlank() || from == to) {
+            return 0
+        }
+        var n = 0
+        for (item in store.all()) {
+            if (item.connectionId == from ||
+                item.args[CONNECTION_ARG] == from
+            ) {
+                store.update(item.copy(
+                    connectionId = to,
+                    args = LinkedHashMap(item.args).apply {
+                        put(CONNECTION_ARG, to)
+                    },
+                ))
+                n++
+            }
+        }
+        return n
+    }
+
     /** Explicit manager delete of one parked item + dependents. */
     fun deleteFailed(id: String): Boolean {
         val item = store.byId(id) ?: return false
@@ -171,20 +260,46 @@ class MutationQueue(
         store.all().filter {
             it.args["entryClientMutationId"] == id
         }.forEach { store.delete(it.clientMutationId) }
-        store.delete(id)
+        deleteOrTombstone(item)
         return true
     }
 
-    /** test28: delete a wrong entry still queued (pending or
-        failed) so it can never sync later and resurrect. */
+    /** test28/test48: delete a wrong entry still queued so it can
+        never sync later and resurrect. If the send is IN FLIGHT,
+        the delete is persisted as a tombstone on the item; when
+        the outcome lands, an accepted addEntry gets a compensating
+        deleteEntry queued, a refused one is simply dropped. */
     fun deleteQueuedOrFailed(id: String): Boolean {
         val dependents = store.all().filter {
             it.args["entryClientMutationId"] == id
         }
         dependents.forEach { store.delete(it.clientMutationId) }
-        val existed = store.byId(id) != null
-        if (existed) store.delete(id)
-        return existed || dependents.isNotEmpty()
+        val item = store.byId(id)
+        if (item != null) deleteOrTombstone(item)
+        return item != null || dependents.isNotEmpty()
+    }
+
+    private val inFlight = mutableSetOf<String>()
+    /* test49: ids whose send finished but whose outcome is still
+       being handled; a delete in that window must tombstone too,
+       or the accepted record survives with no compensation. The
+       set is cleared between flush iterations / at flush end. */
+    private val processing = mutableSetOf<String>()
+    private val inFlightLock = Any()
+
+    private fun deleteOrTombstone(item: QueuedMutation) {
+        synchronized(inFlightLock) {
+        if (item.clientMutationId in inFlight ||
+            item.clientMutationId in processing) {
+            store.update(item.copy(
+                args = LinkedHashMap(item.args).apply {
+                    put(DELETE_AFTER_SEND_ARG, true)
+                },
+            ))
+        } else {
+            store.delete(item.clientMutationId)
+        }
+        }
     }
 
     /**
@@ -196,12 +311,22 @@ class MutationQueue(
         action: String,
         args: Map<String, Any?>,
         localEntry: Map<String, Any?>? = null,
+        connectionId: String? = null,
     ): EnqueueResult {
-        if (argsContainPin(args)) return EnqueueResult.RejectedPin
+        if (argsContainPin(args) ||
+            (localEntry != null && argsContainPin(localEntry))
+        ) return EnqueueResult.RejectedPin
         require(action in ALLOWED_ACTIONS) { "unknown sync action: $action" }
         val existingId = args["clientMutationId"] as? String
         val id = if (!existingId.isNullOrBlank()) existingId else idGen()
-        val stampedArgs = LinkedHashMap(args).apply { put("clientMutationId", id) }
+        val boundConnection = connectionId
+            ?: args[CONNECTION_ARG] as? String
+        val stampedArgs = LinkedHashMap(args).apply {
+            put("clientMutationId", id)
+            if (boundConnection != null) {
+                put(CONNECTION_ARG, boundConnection)
+            }
+        }
         val stampedEntry = localEntry?.let {
             LinkedHashMap(it).apply { put("clientMutationId", id) }
         }
@@ -215,7 +340,7 @@ class MutationQueue(
         val m = QueuedMutation(
             clientMutationId = id, action = action, args = stampedArgs,
             localEntry = stampedEntry, createdAtMs = clockMs(),
-            seq = store.nextSeq(),
+            seq = store.nextSeq(), connectionId = boundConnection,
         )
         return if (store.insert(m)) EnqueueResult.Queued(m)
         else {
@@ -254,7 +379,27 @@ class MutationQueue(
         transport: MutationTransport,
         includeFailed: Boolean = false,
         onlyFailedId: String? = null,
+        /* test47: actions held back (unresolved edit conflict). */
+        excludeActions: Set<String> = emptySet(),
+        /* test48: current family/server identity. Writes bound to
+           another connection are never sent under this one. */
+        connectionId: String? = null,
     ): FlushReport {
+        /* Legacy cleanup: a PIN that somehow reached the store
+           (old build, migration) is stripped before any send. */
+        for (stored in store.all()) {
+            if (argsContainPin(stored.args) ||
+                (stored.localEntry != null &&
+                    argsContainPin(stored.localEntry))
+            ) {
+                store.update(stored.copy(
+                    args = stripPinArgs(stored.args),
+                    localEntry = stored.localEntry?.let {
+                        stripPinArgs(it)
+                    },
+                ))
+            }
+        }
         var sent = 0
         var parked = 0
         var stopReason: String? = null
@@ -286,11 +431,24 @@ class MutationQueue(
             .mapNotNull { it.args["clientKey"] as? String }
             .toMutableSet()
 
+        val acceptedThisFlush = mutableSetOf<String>()
         for (snapshot in all()) {
+            synchronized(inFlightLock) { processing.clear() }
             // Re-read: the item may have been deleted/re-keyed/retried
             // while a previous send was awaiting the network.
             val item = store.byId(snapshot.clientMutationId) ?: continue
-            if (item.state == MutationState.FAILED &&
+            if (item.action in excludeActions) continue
+            /* test48: bound to another family/server — hold it,
+               visible in the queue, never send it here. */
+            val boundTo = item.connectionId
+                ?: item.args[CONNECTION_ARG] as? String
+            if (boundTo != null && boundTo != connectionId) continue
+            val depKey0 = item.args["entryClientMutationId"] as? String
+            /* test48: a dependent parked behind its addEntry becomes
+               sendable in the SAME flush once that add is accepted. */
+            val dependentFreed = depKey0 != null &&
+                depKey0 in acceptedThisFlush
+            if (item.state == MutationState.FAILED && !dependentFreed &&
                 (!includeFailed ||
                     (onlyFailedId != null && item.clientMutationId != onlyFailedId))
             ) continue
@@ -331,12 +489,92 @@ class MutationQueue(
                 continue
             }
 
-            when (val outcome = transport.send(itemToSend)) {
+            synchronized(inFlightLock) { inFlight += item.clientMutationId }
+            val outcome = try {
+                transport.send(itemToSend)
+            } finally {
+                synchronized(inFlightLock) {
+                    inFlight -= item.clientMutationId
+                    processing += item.clientMutationId
+                }
+            }
+            /* test48: deleted while in flight? The tombstone flag
+               on the stored item decides the compensation. */
+            val deleteAfterSend = store.byId(item.clientMutationId)
+                ?.args?.get(DELETE_AFTER_SEND_ARG) == true
+            if (deleteAfterSend) {
+                when (outcome) {
+                    is TransportOutcome.Accepted -> {
+                        /* test49: compensation first — process death
+                           between delete and enqueue must not lose
+                           the compensating delete. A duplicate
+                           delete after re-send is harmless. */
+                        if (item.action == "addEntry") {
+                            /* Compensating delete for the record the
+                               server just accepted. */
+                            enqueue(
+                                "deleteEntry",
+                                mapOf(
+                                    "id" to outcome.result["id"],
+                                    "entryClientMutationId" to
+                                        item.clientMutationId,
+                                ),
+                                connectionId = boundTo ?: connectionId,
+                            )
+                        }
+                        store.delete(item.clientMutationId)
+                        sent++; acceptedIds += item.clientMutationId
+                        continue
+                    }
+                    is TransportOutcome.Refused -> {
+                        /* Server refused: nothing exists to delete. */
+                        store.delete(item.clientMutationId)
+                        continue
+                    }
+                    is TransportOutcome.HttpError -> {
+                        if (classifyHttpStatus(outcome.status) ==
+                            FlushDisposition.PARK_AND_CONTINUE
+                        ) {
+                            store.delete(item.clientMutationId)
+                            continue
+                        }
+                        /* Unknown outcome: keep the tombstone; the
+                           next flush resends the SAME id (server
+                           idempotency), then deletes. */
+                        touchAttempt(item)
+                        stopReason = outcome.messageFa
+                        break
+                    }
+                    is TransportOutcome.NetworkError -> {
+                        touchAttempt(item)
+                        stopReason = outcome.messageFa
+                        break
+                    }
+                    is TransportOutcome.Unreadable -> {
+                        if (item.attempts + 1 >= 3) {
+                            /* Parked WITH the tombstone visible;
+                               manager retry reconciles then deletes. */
+                            parkItem(item.copy(
+                                args = LinkedHashMap(item.args).apply {
+                                    put(DELETE_AFTER_SEND_ARG, true)
+                                },
+                            ), outcome.messageFa)
+                            continue
+                        }
+                        touchAttempt(item)
+                        stopReason = outcome.messageFa
+                        break
+                    }
+                }
+            }
+            when (outcome) {
                 is TransportOutcome.Accepted -> {
                     if (itemToSend.action == "addEntry") {
                         outcome.result["id"]?.let {
                             acceptedEntryIds[itemToSend.clientMutationId] = it
                         }
+                        failedEntryIds -= item.clientMutationId
+                        acceptedThisFlush += item.clientMutationId
                     }
                     store.delete(item.clientMutationId)
                     sent++; acceptedIds += item.clientMutationId
@@ -385,6 +623,7 @@ class MutationQueue(
                 }
             }
         }
+        synchronized(inFlightLock) { processing.clear() }
         return FlushReport(
             sent = sent, parked = parked,
             stoppedEarly = stopReason != null, stopReasonFa = stopReason,
@@ -410,8 +649,11 @@ class MutationQueue(
     }
 
     private fun park(item: QueuedMutation, reasonFa: String) {
+        /* test49: write onto the CURRENT row; the snapshot may
+           predate a delete tombstone added during the send. */
+        val current = store.byId(item.clientMutationId) ?: item
         store.update(
-            item.copy(
+            current.copy(
                 state = MutationState.FAILED,
                 failedReasonFa = reasonFa,
                 failedAtMs = clockMs(),
@@ -421,7 +663,8 @@ class MutationQueue(
     }
 
     private fun touchAttempt(item: QueuedMutation) {
-        store.update(item.copy(attempts = item.attempts + 1))
+        val current = store.byId(item.clientMutationId) ?: return
+        store.update(current.copy(attempts = current.attempts + 1))
     }
 
     /**
@@ -448,6 +691,18 @@ class MutationQueue(
         )
         store.delete(clientMutationId)
         store.insert(moved)
+        /* test48: dependents follow the re-key atomically — an
+           edit queued behind the failed add must point at the new
+           id, not the deleted one. */
+        for (dep in store.all()) {
+            if (dep.args["entryClientMutationId"] == clientMutationId) {
+                store.update(dep.copy(
+                    args = LinkedHashMap(dep.args).apply {
+                        put("entryClientMutationId", newId)
+                    },
+                ))
+            }
+        }
         return moved
     }
 
@@ -467,6 +722,18 @@ class MutationQueue(
         val item = store.byId(clientMutationId) ?: return false
         if (item.state != MutationState.FAILED) return false
         if (item.action !in setOf("addEntry", "updateEntry")) return false
+        /* test48: changing the body under the same idempotency key
+           is allowed ONLY after the server's explicit duplicate-
+           reason refusal (nothing was recorded). After an unknown
+           outcome (unreadable/network park) the same body must be
+           reconciled first — a different body can be refused as a
+           key/body mismatch or double-record. */
+        val reason0 = item.failedReasonFa.orEmpty()
+        if (!reason0.contains("دلیل") ||
+            !(reason0.contains("هشدار") ||
+                reason0.contains("تکراری") ||
+                reason0.contains("فاصله"))
+        ) return false
         val payload = (item.args["payload"] as? Map<*, *>) ?: return false
         val newPayload = LinkedHashMap<String, Any?>()
         for ((k, v) in payload) newPayload[k.toString()] = v

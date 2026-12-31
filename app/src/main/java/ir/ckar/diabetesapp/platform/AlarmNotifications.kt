@@ -45,6 +45,9 @@ object AlarmNotifications {
     const val EXTRA_CHOICE = "confirm_choice"
     const val EXTRA_HYPO = "glucose_hypo"
     const val REMOTE_INPUT_GLUCOSE = "glucose_value"
+    const val ACTION_UPDATE_DISMISSED =
+        "ir.ckar.diabetesapp.action.UPDATE_NOTICE_DISMISSED"
+    const val EXTRA_UPDATE_VERSION = "update_version_code"
 
     fun post(context: Context, alarm: ScheduledAlarm, errorFa: String? = null) {
         /* test28: a follow-up past its horizon is stale; never
@@ -231,6 +234,70 @@ object AlarmNotifications {
             .build()
         context.getSystemService(NotificationManager::class.java)
             ?.notify("family-$messageId", 1003, notification)
+    }
+
+    /** test51: "new version available" — one notification, tap
+     *  opens the app on Home where the update card/install button
+     *  is. Auto-cancels on tap; the controller also cancels it
+     *  once the installed version catches up. */
+    fun postAppUpdate(
+        context: Context, versionName: String?, versionCode: Long,
+    ) {
+        NotificationChannels.ensure(context)
+        val openIntent = Intent(context, MainActivity::class.java)
+            .apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(AlarmScheduler.EXTRA_DESTINATION, "HOME")
+                putExtra(EXTRA_UPDATE_VERSION, versionCode)
+                data = Uri.parse("diabetes-update:///$versionCode")
+            }
+        val openPending = PendingIntent.getActivity(
+            context, 1004, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE,
+        )
+        val bodyFa = "نسخه تازه" +
+            (versionName?.let { " ($it)" } ?: "") +
+            " آماده است. بزن تا برنامه باز شود و از همان‌جا آپدیت کنی."
+        val publicVersion = NotificationCompat.Builder(
+            context, NotificationChannels.APP_UPDATE)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("به‌روزرسانی برنامه")
+            .setContentText("برنامه را باز کن.")
+            .build()
+        val notification = NotificationCompat.Builder(
+            context, NotificationChannels.APP_UPDATE)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("نسخه تازه برنامه آماده است")
+            .setContentText(bodyFa)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyFa))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setContentIntent(openPending)
+            .setDeleteIntent(PendingIntent.getBroadcast(
+                context, 1005,
+                Intent(context, AlarmActionReceiver::class.java)
+                    .setAction(ACTION_UPDATE_DISMISSED)
+                    .putExtra(EXTRA_UPDATE_VERSION, versionCode),
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE,
+            ))
+            .setAutoCancel(true)
+            .addExtras(android.os.Bundle().apply {
+                putLong(EXTRA_UPDATE_VERSION, versionCode)
+            })
+            .build()
+        context.getSystemService(NotificationManager::class.java)
+            ?.notify("app-update", 1004, notification)
+    }
+
+    fun cancelAppUpdate(context: Context) {
+        context.getSystemService(NotificationManager::class.java)
+            ?.cancel("app-update", 1004)
     }
 
     fun cancelFamilyMessage(context: Context, messageId: String) {

@@ -21,6 +21,9 @@ fun faDigits(text: String): String =
     text.map { c -> if (c in '0'..'9') FA_DIGITS[c - '0'] else c }.joinToString("")
 
 fun faNum(value: Double, decimals: Int = 0): String {
+    /* test48: non-finite values render as «نامشخص», never crash
+       a report (NaN.roundToInt throws). */
+    if (!value.isFinite()) return "نامشخص"
     val s = if (decimals <= 0) value.roundToInt().toString()
     else "%.${decimals}f".format(java.util.Locale.US, value)
     return faDigits(s).replace('.', '٫')
@@ -72,7 +75,16 @@ fun isoOf(epochMs: Long): String = Instant.ofEpochMilli(epochMs).toString()
 /** "HH:MM" -> minutes of day, null when malformed/out of range. */
 fun timeToMinutes(time: String?): Int? {
     if (time == null) return null
-    val m = Regex("""^(\d{1,2}):(\d{2})$""").matchEntire(time.trim()) ?: return null
+    /* test48: Persian/Arabic digits parse like Latin («۱۰:۳۰»). */
+    val normalized = time.trim().map { c ->
+        when (c) {
+            in '۰'..'۹' -> '0' + (c - '۰')
+            in '٠'..'٩' -> '0' + (c - '٠')
+            '：' -> ':'
+            else -> c
+        }
+    }.joinToString("")
+    val m = Regex("""^(\d{1,2}):(\d{2})$""").matchEntire(normalized) ?: return null
     val h = m.groupValues[1].toInt()
     val min = m.groupValues[2].toInt()
     return if (h in 0..23 && min in 0..59) h * 60 + min else null
@@ -184,6 +196,9 @@ fun resolveBasalTimeMs(
         ) return nowMs
         resolveManualTimeMs(manualHhMm, nowMs)?.let { return it }
     }
+    /* Established family rule (test26): no manual pick = the
+       doctor-scheduled hour today (never future); a different
+       actual time is entered manually. */
     val todayMs = tehranSlotMs(nowMs, scheduledMins)
     return minOf(todayMs, nowMs)
 }

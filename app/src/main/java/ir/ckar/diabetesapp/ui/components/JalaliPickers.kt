@@ -122,11 +122,11 @@ fun TimeFaPickerDialog(
                 StepperRow("ساعت", faNum(hour), { hour = (hour + 23) % 24 }, { hour = (hour + 1) % 24 })
                 StepperRow(
                     "دقیقه", faNum(minute),
-                    { minute = (minute + 55) % 60 },
-                    { minute = (minute + 5) % 60 },
+                    { minute = (minute + 59) % 60 },
+                    { minute = (minute + 1) % 60 },
                 )
                 Text(
-                    "دقیقه پنج‌تا پنج‌تا عوض می‌شود.",
+                    "دقیقه یکی‌یکی عوض می‌شود تا ساعت واقعی دقیق ثبت شود.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

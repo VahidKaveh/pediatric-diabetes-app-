@@ -45,7 +45,7 @@ class Test34Phase1ControllerTest {
             pending += action to args
             return (args["clientMutationId"] as? String) ?: "q-${enqueued.size}"
         }
-        override suspend fun flush(includeFailed: Boolean): MutationQueue.FlushReport {
+        override suspend fun flush(includeFailed: Boolean, excludeActions: Set<String>): MutationQueue.FlushReport {
             val accepted = pending.mapNotNull {
                 it.second["clientMutationId"] as? String
             } + pending.mapNotNull {
@@ -80,6 +80,7 @@ class Test34Phase1ControllerTest {
         override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) {}
         override suspend fun resolveUpdateIds(
             serverIdsByMutation: Map<String, Any?>,
+        versionsByMutation: Map<String, String?>,
         ): Int = 0
     }
 
@@ -135,6 +136,20 @@ class Test34Phase1ControllerTest {
     @Test fun confirmAlarmUsesDecidedAtWithManualPastTime() = runBlocking {
         val store = IntegrationTest.FakeStore()
         val now = tehranWallToMs("2027-01-12T15:00")!!
+        store.rows += StoredEntry(
+            clientMutationId = "lunch-1", kind = "meal",
+            status = "injected",
+            occurredAtIso = "2027-01-12T09:30:00Z",
+            occurredAtMs = now - 2 * 3600_000L,
+            payload = mapOf(
+                "meal" to "lunch", "glucose" to 200.0,
+                "foodUnits" to 4.0, "coefficient" to 1.5,
+                "finalUnits" to 6.0, "actualUnits" to 6.0,
+                "items" to listOf(mapOf<String, Any?>(
+                    "name" to "نان", "foodId" to "barley-bread",
+                    "factor" to 1.0)),
+            ),
+        )
         val c = controller(store = store, clockMs = now)
         c.start(); delay(60)
         c.setMealManualTime("13:00")
@@ -205,10 +220,26 @@ class Test34Phase1ControllerTest {
     @Test fun deferButtonWorksOnResult() = runBlocking {
         val store = IntegrationTest.FakeStore()
         val now = tehranWallToMs("2027-01-12T15:00")!!
+        store.rows += StoredEntry(
+            clientMutationId = "lunch-1", kind = "meal",
+            status = "injected",
+            occurredAtIso = "2027-01-12T09:30:00Z",
+            occurredAtMs = now - 2 * 3600_000L,
+            payload = mapOf(
+                "meal" to "lunch", "glucose" to 200.0,
+                "foodUnits" to 4.0, "coefficient" to 1.5,
+                "finalUnits" to 6.0, "actualUnits" to 6.0,
+                "items" to listOf(mapOf<String, Any?>(
+                    "name" to "نان", "foodId" to "barley-bread",
+                    "factor" to 1.0)),
+            ),
+        )
         val c = controller(store = store, clockMs = now)
         c.start(); delay(60)
         c.saveGlucose("310", emptyList(), null); delay(80)
-        assertEquals(Destination.RESULT, c.state.value.destination)
+        assertEquals("decision=" + c.state.value.decision +
+            " notice=" + c.state.value.noticeFa,
+            Destination.RESULT, c.state.value.destination)
         c.deferPendingInsulin(); delay(80)
         assertEquals(Destination.HOME, c.state.value.destination)
         val draft = store.rows.first { it.kind == "meal" && it.status == "pending" }

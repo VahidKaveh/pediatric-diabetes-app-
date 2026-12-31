@@ -54,13 +54,20 @@ class AlarmReceiver : BroadcastReceiver() {
             attempt = intent.getIntExtra(
                 AlarmScheduler.EXTRA_ATTEMPT, 0),
         )
-        /* test35: before ANY alarm rings (glucose slot, basal,
-           insulin confirmation, safety rechecks), pull the server
-           briefly so a check/injection logged on another phone
-           cancels this phone's alarm and notification. Bounded and
-           fail-safe: on timeout/offline the alarm still fires.
-           Safety alarms get a shorter budget. */
-        if (alarm.kind != "test") {
+        /* test48: a SAFETY alarm (hypo/ketone recheck, insulin
+           confirmation, any urgent occurrence) fires IMMEDIATELY
+           from the local registry — never behind a sync. Sync and
+           reconciliation run after firing and dismiss it if
+           another phone already completed the check. Ordinary
+           alarms keep the bounded pre-fire pull (test35) with a
+           hard total budget, so a check logged on another phone
+           still cancels them before they ring. */
+        if (alarm.kind == "test") {
+            fire(context, alarm, id)
+            return
+        }
+        if (isSafetyAlarm(alarm.kind, alarm.urgent, alarm.actionKinds)) {
+            fire(context, alarm, id, registered = registered != null)
             val pending = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -71,31 +78,64 @@ class AlarmReceiver : BroadcastReceiver() {
                         )
                     runCatching {
                         controller.preFireSync(
-                            if (isSafetyAlarm(alarm.kind, alarm.urgent,
-                                    alarm.actionKinds)) 6_000L
-                            else 9_000L)
+                            NON_URGENT_PRE_FIRE_SYNC_TIMEOUT_MS)
                     }
                     runCatching { controller.refreshAlarmsBlocking() }
-                    val stillWanted = AlarmScheduler.byId(context, id)
-                    if (stillWanted == null) {
-                        AlarmScheduler.dismissNotification(context, id)
-                        return@launch
-                    }
-                    fire(context, stillWanted, id)
                 } finally {
                     pending.finish()
                 }
             }
             return
         }
-        fire(context, alarm, id)
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val controller = ir.ckar.diabetesapp.integration
+                    .AppFactory.controller(
+                        context.applicationContext,
+                        CoroutineScope(Dispatchers.Default),
+                    )
+                runCatching {
+                    controller.preFireSync(
+                        NON_URGENT_PRE_FIRE_SYNC_TIMEOUT_MS)
+                }
+                /* Bounded refresh too: the whole pre-fire path has
+                   a deadline, then the alarm fires regardless. */
+                runCatching {
+                    controller.refreshAlarmsBlocking(
+                        NON_URGENT_PRE_FIRE_SYNC_TIMEOUT_MS)
+                }
+                val stillWanted = AlarmScheduler.byId(context, id)
+                if (stillWanted == null) {
+                    AlarmScheduler.dismissNotification(context, id)
+                    return@launch
+                }
+                fire(context, stillWanted, id)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 
-    private fun fire(context: Context, alarm: ScheduledAlarm, id: String) {
+    private fun fire(
+        context: Context, alarm: ScheduledAlarm, id: String,
+        registered: Boolean = true,
+    ) {
         val now = System.currentTimeMillis()
-        val fired = alarm.copy(attempt = alarm.attempt + 1)
-        AlarmNotifications.post(context, fired)
-
+        /* test48: claim + post atomically against the registry.
+           A cancellation that landed after this receiver read the
+           occurrence wins: nothing posts, no follow-up is armed
+           from the stale copy. The unregistered test alarm posts
+           directly. */
+        val fired = if (alarm.kind == "test" || !registered) {
+            /* Unregistered occurrence (registry lost, PendingIntent
+               survived): a safety alarm still fires and re-arms. */
+            alarm.copy(attempt = alarm.attempt + 1).also {
+                AlarmNotifications.post(context, it)
+            }
+        } else {
+            AlarmScheduler.claimAndPost(context, alarm) ?: return
+        }
         val next = nextAlarmFollowUpMs(
             kind = fired.kind,
             dueAtMs = fired.dueAtMs,
@@ -104,8 +144,12 @@ class AlarmReceiver : BroadcastReceiver() {
             repeatMinutes = fired.repeatMinutes,
         )
         if (next != null) {
-            AlarmScheduler.schedule(
-                context, fired.copy(triggerAtMillis = next))
+            if (fired.kind == "test" || !registered) {
+                AlarmScheduler.schedule(
+                    context, fired.copy(triggerAtMillis = next))
+            } else {
+                AlarmScheduler.scheduleIfCurrent(context, fired, next)
+            }
         } else if (fired.kind == "test") {
             AlarmScheduler.cancel(context, fired.id)
             // The test notification itself must stay visible.
@@ -115,8 +159,13 @@ class AlarmReceiver : BroadcastReceiver() {
             // (trigger in the past) so boot/worker reconciliation
             // re-derives it from the log instead of forgetting a
             // check the domain may still want.
-            AlarmScheduler.remember(
-                context, fired.copy(triggerAtMillis = now))
+            if (registered) {
+                AlarmScheduler.rememberIfCurrent(
+                    context, fired.copy(triggerAtMillis = now))
+            } else {
+                AlarmScheduler.remember(
+                    context, fired.copy(triggerAtMillis = now))
+            }
         }
         PlatformWorkers.enqueueRefreshNow(context)
         PlatformWorkers.enqueueSync(context)
@@ -130,6 +179,29 @@ class AlarmReceiver : BroadcastReceiver() {
  */
 class AlarmActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action ==
+            AlarmNotifications.ACTION_UPDATE_DISMISSED
+        ) {
+            val code = intent.getLongExtra(
+                AlarmNotifications.EXTRA_UPDATE_VERSION, 0)
+            if (code > 0) {
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val controller = ir.ckar.diabetesapp
+                            .integration.AppFactory.controller(
+                                context.applicationContext,
+                                CoroutineScope(Dispatchers.Default),
+                            )
+                        controller.ensureLoaded()
+                        controller.onUpdateNoticeSeen(code)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            return
+        }
         val id = intent.getStringExtra(AlarmScheduler.EXTRA_ID)
             ?: return
         when (intent.action) {
@@ -151,8 +223,9 @@ class AlarmActionReceiver : BroadcastReceiver() {
         if (alarm.kind == "test") return
         val sooner = System.currentTimeMillis() + 2 * 60000L
         if (alarm.triggerAtMillis > sooner) {
-            AlarmScheduler.schedule(
-                context, alarm.copy(triggerAtMillis = sooner))
+            /* test49: only if still current — a sync may have
+               cancelled it after this read; never resurrect. */
+            AlarmScheduler.scheduleIfCurrent(context, alarm, sooner)
         }
     }
 
@@ -192,7 +265,9 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     if (alarmKind == "ketoneRecheck" ||
                         "ketoneRecheck" in actionKinds
                     ) {
-                        alarm?.let {
+                        /* test49: re-read; a cancelled ketone alarm
+                           must not be reposted from the stale copy. */
+                        AlarmScheduler.byId(context, id)?.let {
                             AlarmNotifications.post(
                                 context, it,
                                 errorFa = "قند ثبت شد؛ کتون را هم " +
@@ -229,7 +304,13 @@ class AlarmActionReceiver : BroadcastReceiver() {
                         CoroutineScope(Dispatchers.Default),
                     )
                 controller.ensureLoaded()
-                if (controller.confirmFromNotificationSuspend(injected)) {
+                /* test47: bind the answer to the record in the
+                   alarm id (confirm-<entryKey>[@<atMs>]). */
+                val entryId = id.removePrefix("confirm-")
+                    .substringBefore("@")
+                    .takeIf { id.startsWith("confirm-") && it.isNotBlank() }
+                if (controller.confirmFromNotificationSuspend(
+                        injected, entryId)) {
                     AlarmScheduler.dismissNotification(context, id)
                 } else {
                     // Duplicate-dose / warning guard refused the

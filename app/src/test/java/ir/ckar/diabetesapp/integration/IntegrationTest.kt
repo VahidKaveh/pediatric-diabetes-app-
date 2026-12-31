@@ -118,15 +118,20 @@ class IntegrationTest {
             return (args["clientMutationId"] as? String)
                 ?: "mut-${++idSeq}"
         }
-        override suspend fun flush(includeFailed: Boolean) =
+        override suspend fun flush(includeFailed: Boolean, excludeActions: Set<String>) =
             MutationQueue.FlushReport(enqueued.size, 0, false, null, 0)
         override suspend fun queueCounts() = 0 to 0
+        var stateResult: Map<String, Any?>? = null
         override suspend fun callRead(
             action: String, args: Map<String, Any?>,
         ): ActionOutcome? = if (pullFails && action == "getState") {
             ActionOutcome.NetworkError("سرور جواب نداد؛ اینترنت را بررسی کن.")
         } else ActionOutcome.Answered(
-            mapOf("ok" to true, "entries" to emptyList<Any?>())
+            if (action == "getState" && stateResult != null) {
+                stateResult!!
+            } else {
+                mapOf("ok" to true, "entries" to emptyList<Any?>())
+            }
         )
         var savedSyncAtMs: Long? = null
         var savedSyncErrorFa: String? = null
@@ -136,6 +141,7 @@ class IntegrationTest {
         }
         override suspend fun resolveUpdateIds(
             serverIdsByMutation: Map<String, Any?>,
+        versionsByMutation: Map<String, String?>,
         ): Int = 0
         override suspend fun callPinWrite(
             action: String, args: Map<String, Any?>,
@@ -170,6 +176,28 @@ class IntegrationTest {
         ) { advices += Triple(titleFa, bodyFa, destination) }
         override fun legacyWebViewPresent() = legacy
         override fun legacyTokenPresent() = legacyToken
+        var versionCode: Long = 0
+        override fun appVersionCode() = versionCode
+        val updateNotices = mutableListOf<String?>()
+        var updateNoticeCancels = 0
+        override fun notifyAppUpdate(
+            versionName: String?, versionCode: Long,
+        ) {
+            updateNotices += versionName
+            noticeActive = true
+            noticeActiveVersion = versionCode
+        }
+        override fun cancelAppUpdateNotice() {
+            updateNoticeCancels += 1
+            noticeActive = false
+            noticeActiveVersion = 0
+        }
+        var noticeEligible = true
+        override fun appUpdateNoticeEligible() = noticeEligible
+        var noticeActive = false
+        var noticeActiveVersion: Long = 0
+        override fun appUpdateNoticeActiveVersion() =
+            if (noticeActive) noticeActiveVersion else 0
     }
 
     private var clock = 1767225600000L // synthetic instant
@@ -532,7 +560,8 @@ class IntegrationTest {
         })
         c.mergeCorrectionWithFood(); settle()
         assertEquals(Destination.MEAL, c.state.value.destination)
-        assertTrue(store.rows.none {
+        // test47: correction row closes on final confirm, not here.
+        assertTrue(store.rows.any {
             it.status == "pending" &&
                 it.payload["dosePurpose"] != null
         })
@@ -762,11 +791,12 @@ class IntegrationTest {
         settle()
         assertEquals(
             1, store.rows.count { it.kind == "glucose" })
-        // Watch + phone both answering is one reading, not two.
+        // test47: same value without alarm identity is a second
+        // real reading; dedupe needs the stable alarm id.
         assertEquals(true, c.saveGlucoseFromNotification("145", false))
         settle()
         assertEquals(
-            1, store.rows.count { it.kind == "glucose" })
+            2, store.rows.count { it.kind == "glucose" })
         // A normal value needs no follow-up advice alert.
         assertTrue(platform.advices.isEmpty())
         // A low value from the watch must alert back: entering it
@@ -816,6 +846,35 @@ class IntegrationTest {
         assertEquals(true, c.confirmFromNotification(true))
         settle()
         assertEquals("injected", store.rows.first().status)
+    }
+
+    @Test fun notificationConfirmBoundToEntryId() = runBlocking {
+        val store = FakeStore()
+        for ((id, mins) in listOf("pend-a" to 40L, "pend-b" to 20L)) {
+            store.rows += StoredEntry(
+                localId = mins, clientMutationId = id,
+                kind = "meal", status = "pending",
+                occurredAtIso = "2026-01-01T00:00:00Z",
+                occurredAtMs = clock - mins * 60000L,
+                payload = mapOf(
+                    "meal" to "lunch", "glucose" to 180.0,
+                    "foodUnits" to 5.0, "finalUnits" to 6.0,
+                ),
+            )
+        }
+        val c = controller(store = store)
+        c.start(); settle()
+        // Unknown id confirms nothing.
+        assertEquals(false, c.confirmFromNotification(true, "nope"))
+        settle()
+        assertTrue(store.rows.all { it.status == "pending" })
+        // Exact id confirms only that row.
+        assertEquals(true, c.confirmFromNotification(true, "pend-b"))
+        settle()
+        assertEquals("pending",
+            store.rows.first { it.clientMutationId == "pend-a" }.status)
+        assertEquals("injected",
+            store.rows.first { it.clientMutationId == "pend-b" }.status)
     }
 
 }

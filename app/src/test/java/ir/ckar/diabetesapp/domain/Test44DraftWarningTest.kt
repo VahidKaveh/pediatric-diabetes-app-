@@ -44,14 +44,15 @@ class Test44BedtimeChoiceTest {
     @Test fun bedtime201Coefficient2Correction1() {
         val d = decideStandaloneCorrection(
             glucose = 201.0, nowMs = t("2026-12-30T23:00"),
-            entries = emptyList(), dose = DoseSettings(),
+            entries = emptyList(),
+            dose = DoseSettings(coefficients =
+                MealKey.entries.associateWith { 2.0 }),
             coefficient = 2.0, labelFa = "قبل خواب",
         )
         org.junit.Assert.assertEquals(
-            PostMealCorrectionOutcome.INJECT, d.outcome)
-        org.junit.Assert.assertEquals(1.0, d.suggestedUnits, 0.001)
-        assertTrue(d.reasonFa.contains("چیزی نمی‌خورد"))
-        assertTrue(d.reasonFa.contains("می‌خواهد بخورد"))
+            PostMealCorrectionOutcome.BLOCKED, d.outcome)
+        org.junit.Assert.assertEquals(0.0, d.suggestedUnits, 0.001)
+        assertTrue(d.reasonFa.contains("خودکار"))
     }
     @Test fun nightCheckStillBlocked() {
         val d = decideStandaloneCorrection(

@@ -14,8 +14,12 @@ const val ENTRY_EASY_EDIT_MS = 2 * 3600_000L
 fun entryEditAccess(
     occurredAtMs: Long, nowMs: Long, sameDay: Boolean,
 ): EntryEditAccess = when {
-    nowMs - occurredAtMs <= ENTRY_EASY_EDIT_MS -> EntryEditAccess.EASY
+    /* Future-dated (clock/manual): easy. */
+    occurredAtMs > nowMs -> EntryEditAccess.EASY
+    /* test48: previous day is stricter even inside 2 h
+       (23:30 entry edited at 00:15 needs PIN + reason). */
     !sameDay -> EntryEditAccess.MANAGER_WITH_REASON
+    nowMs - occurredAtMs <= ENTRY_EASY_EDIT_MS -> EntryEditAccess.EASY
     else -> EntryEditAccess.MANAGER
 }
 

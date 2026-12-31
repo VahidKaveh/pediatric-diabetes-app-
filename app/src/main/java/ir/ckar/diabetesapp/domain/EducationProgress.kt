@@ -29,13 +29,18 @@ data class PersonalEducationProgress(
 /** Stable key isolating progress per role and per device. */
 fun educationProfileKey(role: FamilyDeviceRole, deviceId: String?): String {
     val cleanRole = if (role == FamilyDeviceRole.ALL) FamilyDeviceRole.MOTHER.wire else role.wire
-    val cleanDev = deviceId
-        ?.trim()
-        ?.lowercase()
-        ?.replace(Regex("[^a-z0-9_-]"), "")
-        ?.take(32)
-        ?.takeIf { it.isNotEmpty() }
-        ?: "local"
+    /* test48: lossless encoding — "phone.01" and "phone01" must
+       not collide; long ids hash instead of truncating. */
+    val rawDev = deviceId?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanDev = when {
+        rawDev == null -> "local"
+        rawDev.length <= 24 -> "d" + rawDev.toByteArray(Charsets.UTF_8)
+            .joinToString("") { "%02x".format(it) }
+        else -> "h" + java.security.MessageDigest
+            .getInstance("SHA-256")
+            .digest(rawDev.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }.take(40)
+    }
     return "$cleanRole:$cleanDev"
 }
 

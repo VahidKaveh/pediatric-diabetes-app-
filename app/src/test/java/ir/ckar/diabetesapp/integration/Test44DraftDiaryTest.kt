@@ -2,6 +2,7 @@ package ir.ckar.diabetesapp.integration
 
 import ir.ckar.diabetesapp.domain.tehranWallToMs
 import ir.ckar.diabetesapp.ui.DoseDecisionUi
+import ir.ckar.diabetesapp.ui.MealKind
 import ir.ckar.diabetesapp.sync.ActionOutcome
 import ir.ckar.diabetesapp.sync.PairOutcome
 import kotlinx.coroutines.CoroutineScope
@@ -26,7 +27,7 @@ class Test44DraftDiaryTest {
             return (args["clientMutationId"] as? String)
                 ?: "q-${enqueued.size}"
         }
-        override suspend fun flush(includeFailed: Boolean) =
+        override suspend fun flush(includeFailed: Boolean, excludeActions: Set<String>) =
             ir.ckar.diabetesapp.sync.MutationQueue.FlushReport(
                 0, 0, false, null, 0)
         override suspend fun queueCounts() = 0 to 0
@@ -42,7 +43,8 @@ class Test44DraftDiaryTest {
         override suspend fun saveSyncStatus(atMs: Long?,
             errorFa: String?) {}
         override suspend fun resolveUpdateIds(
-            serverIdsByMutation: Map<String, Any?>): Int = 0
+            serverIdsByMutation: Map<String, Any?>,
+            versionsByMutation: Map<String, String?>): Int = 0
     }
 
     private fun draft() = StoredEntry(
@@ -102,7 +104,7 @@ class Test44DraftDiaryTest {
 }
 
 class Test44BedtimeFlowTest {
-    @Test fun bedtime201TwoWaysAndMergeOneRecord() = runBlocking {
+    @Test fun bedtime201StandaloneBlockedSnackOneRecord() = runBlocking {
         val store = IntegrationTest.FakeStore()
         var seq = 0
         val c = AppController(
@@ -119,7 +121,7 @@ class Test44BedtimeFlowTest {
                     args: Map<String, Any?>,
                     localEntry: Map<String, Any?>?) =
                     (args["clientMutationId"] as? String) ?: "q"
-                override suspend fun flush(includeFailed: Boolean) =
+                override suspend fun flush(includeFailed: Boolean, excludeActions: Set<String>) =
                     ir.ckar.diabetesapp.sync.MutationQueue.FlushReport(
                         0, 0, false, null, 0)
                 override suspend fun queueCounts() = 0 to 0
@@ -135,7 +137,8 @@ class Test44BedtimeFlowTest {
                 override suspend fun saveSyncStatus(atMs: Long?,
                     errorFa: String?) {}
                 override suspend fun resolveUpdateIds(
-                    serverIdsByMutation: Map<String, Any?>): Int = 0
+                    serverIdsByMutation: Map<String, Any?>,
+                    versionsByMutation: Map<String, String?>): Int = 0
             },
             platform = IntegrationTest.FakePlatform(),
             clockMs = { tehranWallToMs("2026-12-30T23:00")!! },
@@ -143,18 +146,10 @@ class Test44BedtimeFlowTest {
         )
         c.start(); delay(80)
         c.saveGlucose("201", emptyList(), null); delay(80)
-        val card = c.state.value.decision
-        assertTrue(card is DoseDecisionUi.Inject)
-        card as DoseDecisionUi.Inject
-        assertTrue(card.bedtimeChoice)
-        assertTrue(card.canMergeWithFood)
-        assertEquals("۱", card.unitsFa)
-        // Draft hidden from diary before final confirm.
-        assertTrue(c.state.value.logEntries.none {
-            it.titleFa.contains("اصلاحی") })
-        c.mergeCorrectionWithFood(); delay(80)
-        // Merging the local draft creates no diary meal record.
+        // test47: standalone correction is non-actionable.
+        assertTrue(c.state.value.decision !is DoseDecisionUi.Inject)
         assertTrue(store.rows.none { it.kind == "meal" })
+        c.startMeal(MealKind.SNACK); delay(80)
         c.searchFood("اوریو")
         c.changeQuantity(c.state.value.meal.foods.first().id, 2.0)
         c.mealContinue()

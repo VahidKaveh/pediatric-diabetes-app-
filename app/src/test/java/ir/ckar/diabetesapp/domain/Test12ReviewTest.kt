@@ -90,10 +90,10 @@ class Test12ReviewTest {
             300.0, t("2027-01-10T23:00"), emptyList(), dose, 1.5,
             "قبل خواب",
         )
-        // test44: bedtime offers the two-way choice instead.
-        assertEquals(PostMealCorrectionOutcome.INJECT, bedtime.outcome)
-        assertTrue(bedtime.reasonFa.contains("چیزی نمی‌خورد"))
-        assertTrue(bedtime.reasonFa.contains("می‌خواهد بخورد"))
+        // test47: standalone never actionable, bedtime included.
+        assertEquals(PostMealCorrectionOutcome.BLOCKED, bedtime.outcome)
+        assertEquals(0.0, bedtime.suggestedUnits, 0.001)
+        assertTrue(bedtime.reasonFa.contains("خودکار"))
     }
 
     @Test fun standaloneAntiStackingRealPathAndHonestIob() {
@@ -108,7 +108,8 @@ class Test12ReviewTest {
         val later = decideStandaloneCorrection(
             300.0, t("2027-01-10T17:20"), recent, dose, 1.5, "",
         )
-        assertEquals(PostMealCorrectionOutcome.INJECT, later.outcome)
+        assertEquals(PostMealCorrectionOutcome.BLOCKED, later.outcome)
+        assertEquals(0.0, later.suggestedUnits, 0.001)
         assertTrue(later.reasonFa.contains("کم نشد"))
         assertTrue(!later.reasonFa.contains("در نظر گرفته شد"))
     }

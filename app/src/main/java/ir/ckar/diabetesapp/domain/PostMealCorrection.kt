@@ -60,21 +60,30 @@ fun decidePostMealCorrection(
     /* test29: nowMs may be a manual past stamp; gates use wall now. */
     wallNowMs: Long = nowMs,
     hypoInProgress: Boolean = false,
+    /* test49: identity/time of the actual fingerstick. */
+    glucoseMeasuredAtMs: Long? = null,
 ): PostMealCorrectionDecision {
     val wallMs = maxOf(wallNowMs, nowMs)
     if (!glucose.isFinite() || glucose <= dose.threshold) {
         return PostMealCorrectionDecision(PostMealCorrectionOutcome.NONE)
     }
     val mainMeals = setOf(MealKey.BREAKFAST, MealKey.LUNCH, MealKey.DINNER)
+    val measuredMs = glucoseMeasuredAtMs ?: nowMs
+    /* test49: eligibility is the real main meal, not its injection
+       status — a no_insulin dinner still has a doctor-ordered
+       two-hour check. Previous-rapid accounting below stays
+       injected-only. */
     val meal = entries.filter { e ->
-        e.trusted && e.deletedAtMs == null && !e.isPostMealCorrection &&
+        e.safetyRecord && e.deletedAtMs == null &&
+            !e.isPostMealCorrection &&
             e.kind == EntryKind.MEAL && e.meal in mainMeals &&
             e.status in listOf("injected", "no_insulin", "not_injected") &&
-            e.occurredAtMs <= nowMs
+            ((e.foodUnits ?: 0.0) > 0 || e.status == "injected") &&
+            e.occurredAtMs <= measuredMs
     }.maxByOrNull { it.occurredAtMs }
         ?: return PostMealCorrectionDecision(PostMealCorrectionOutcome.NONE)
 
-    val elapsedMinutes = (nowMs - meal.occurredAtMs) / 60000.0
+    val elapsedMinutes = (measuredMs - meal.occurredAtMs) / 60000.0
     // Doctor order is the two-hour check: 90..150 min for a 120-min
     // target. A bedtime reading hours later is NOT this correction.
     val windowStart = maxOf(60, twoHourMinutes - 30).toDouble()
@@ -83,8 +92,23 @@ fun decidePostMealCorrection(
         return PostMealCorrectionDecision(PostMealCorrectionOutcome.NONE)
     }
 
+    /* Food eaten after the meal starts a new cycle: the old
+       meal's correction must not stack on it. */
+    val foodAfter = entries.any { e ->
+        e.safetyRecord && e.deletedAtMs == null && !e.isPostMealCorrection &&
+            e.kind == EntryKind.MEAL && e.key != meal.key &&
+            e.status in listOf("injected", "no_insulin", "not_injected") &&
+            ((e.foodUnits ?: 0.0) > 0 || e.status == "injected") &&
+            e.occurredAtMs > meal.occurredAtMs &&
+            e.occurredAtMs <= nowMs
+    }
+    if (foodAfter) {
+        return PostMealCorrectionDecision(PostMealCorrectionOutcome.NONE)
+    }
     val mealCoeff = dose.coefficients[meal.meal] ?: Double.NaN
-    val coeff = dose.correctionCoefficient ?: mealCoeff
+    /* test47: one shared coefficient; a separate correction
+       coefficient never changes the doctor formula. */
+    val coeff = mealCoeff
     val previousUnits = if (meal.status == "injected") {
         meal.actualUnits ?: meal.finalUnits
     } else null
@@ -119,7 +143,20 @@ fun decidePostMealCorrection(
         reasonFa = reason,
         shortFa = short.ifBlank { reason },
     )
-    if (!coeff.isFinite() || coeff <= 0 || !dose.threshold.isFinite() ||
+    /* test47: a historical manual record never creates a current
+       injection instruction. */
+    if (wallMs - nowMs > 30 * 60000L || wallMs - measuredMs > 30 * 60000L) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            reason = "این قند با ساعت قدیمی ثبت شده؛ برای تزریق الان " +
+                "قند تازه بگیر. ثبت تاریخی دستور تزریق فعلی نمی‌سازد.",
+            short = "قند تازه بگیر؛ این ثبت قدیمی است.",
+        )
+    }
+    if (!coeff.isFinite() || coeff <= 0 ||
+        (dose.correctionCoefficient != null &&
+            kotlin.math.abs(dose.correctionCoefficient - coeff) > 1e-9) ||
+        !dose.threshold.isFinite() ||
         dose.threshold <= 0 || !dose.correctionDivisor.isFinite() ||
         dose.correctionDivisor <= 0 || !dose.roundingStep.isFinite() ||
         dose.roundingStep <= 0
@@ -140,14 +177,17 @@ fun decidePostMealCorrection(
             short = "افت قند هنوز تمام نشده؛ اصلاحی نزن.",
         )
     }
+    /* test47: illness/ketone state is judged at wall-clock now,
+       not at a manual past stamp — a sick entry logged after the
+       manual time still blocks a dose given now. */
     val illRecent = illnessNow || ketoneNow == "large" || entries.any { e ->
-        e.trusted && e.deletedAtMs == null &&
-            e.occurredAtMs <= nowMs + 5 * 60000L &&
+        e.safetyRecord && e.deletedAtMs == null &&
+            e.occurredAtMs <= wallMs + 5 * 60000L &&
             (((e.sickDay || e.symptoms.isNotEmpty() ||
                 e.snackContext.illness || e.snackContext.fever) &&
-                e.occurredAtMs >= nowMs - 12 * 3600000L) ||
+                e.occurredAtMs >= wallMs - 12 * 3600000L) ||
                 (e.ketoneResult == "large" &&
-                    e.occurredAtMs >= nowMs - 4 * 3600000L))
+                    e.occurredAtMs >= wallMs - 4 * 3600000L))
     }
     if (illRecent) {
         return base(
@@ -173,7 +213,7 @@ fun decidePostMealCorrection(
     }
 
     val already = entries.filter { e ->
-        e.trusted && e.deletedAtMs == null && e.isPostMealCorrection &&
+        e.safetyRecord && e.deletedAtMs == null && e.isPostMealCorrection &&
             e.correctionForEntryKey == meal.key &&
             e.status in listOf("pending", "injected", "not_injected")
     }.maxByOrNull { it.occurredAtMs }
@@ -188,18 +228,39 @@ fun decidePostMealCorrection(
     }
 
     val otherRapid = entries.filter { e ->
-        e.trusted && e.deletedAtMs == null && e.key != meal.key &&
+        /* DeepSeek test49: unverified imported rapid also blocks. */
+        e.deletedAtMs == null && e.key != meal.key &&
             e.kind == EntryKind.MEAL && e.status == "injected" &&
-            e.occurredAtMs > meal.occurredAtMs && e.occurredAtMs <= wallMs &&
+            /* test47: a distinct rapid stamped at the same minute
+               as the meal is still another injection. */
+            e.rapidAtMs >= meal.occurredAtMs && e.rapidAtMs <= wallMs &&
             ((e.actualUnits ?: e.finalUnits ?: 0.0) > 0)
-    }.maxByOrNull { it.occurredAtMs }
+    }.maxByOrNull { it.rapidAtMs }
     if (otherRapid != null) {
         val units = otherRapid.actualUnits ?: otherRapid.finalUnits
         return base(
             PostMealCorrectionOutcome.BLOCKED,
             reason = "بعد از ${meal.meal!!.fa} یک انسولین سریع دیگر ثبت شده" +
-                (units?.let { " (${faNum(it)} واحد ساعت ${tehranTimeFa(otherRapid.occurredAtMs)})" } ?: "") +
+                (units?.let { " (${faNum(it)} واحد ساعت ${tehranTimeFa(otherRapid.rapidAtMs)})" } ?: "") +
                 "؛ اصلاحی خودکار نمی‌دهم تا پشت سر هم نشود. از مدیر یا تیم درمان بپرس.",
+        )
+    }
+
+    /* DeepSeek test49 r2: unverified rapid before the meal is
+       still possibly-active insulin at correction time. */
+    val unverifiedRapid = entries.any { e ->
+        e.unverifiedImport && e.deletedAtMs == null &&
+            e.key != meal.key && e.kind == EntryKind.MEAL &&
+            e.status == "injected" &&
+            ((e.actualUnits ?: e.finalUnits ?: 0.0) > 0) &&
+            wallMs - e.rapidAtMs in 0..4 * 3600000L
+    }
+    if (unverifiedRapid) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            reason = "یک انسولین سریع واردشده و بازبینی‌نشده در " +
+                "دفتر هست؛ اول مدیر آن را بررسی کند تا اصلاحی " +
+                "پشت سر هم نشود.",
         )
     }
 
@@ -213,16 +274,16 @@ fun decidePostMealCorrection(
        one step; a formula that rounded to zero stays zero. */
     val overlapRapids = if (previousUnits != null && previousUnits > 0) {
         entries.filter { e ->
-            e.trusted && e.deletedAtMs == null && e.key != meal.key &&
+            e.safetyRecord && e.deletedAtMs == null && e.key != meal.key &&
                 e.kind == EntryKind.MEAL && e.status == "injected" &&
-                e.occurredAtMs < meal.occurredAtMs &&
-                meal.occurredAtMs - e.occurredAtMs <
+                e.rapidAtMs < meal.occurredAtMs &&
+                meal.occurredAtMs - e.rapidAtMs <
                 (OVERLAP_WINDOW_MINUTES * 60000).toLong() &&
                 ((e.actualUnits ?: e.finalUnits ?: 0.0) > 0)
         }
     } else emptyList()
     val hasOverlap = overlapRapids.isNotEmpty()
-    val latestOverlap = overlapRapids.maxByOrNull { it.occurredAtMs }
+    val latestOverlap = overlapRapids.maxByOrNull { it.rapidAtMs }
     val suggested = if (hasOverlap && formulaUnits >= dose.roundingStep) {
         maxOf(dose.roundingStep, formulaUnits - dose.roundingStep)
     } else formulaUnits
@@ -238,7 +299,7 @@ fun decidePostMealCorrection(
         ) + overlapRapids.sumOf { e ->
             quadraticActiveInsulin(
                 e.actualUnits ?: e.finalUnits ?: 0.0,
-                (nowMs - e.occurredAtMs) / 60000.0, durationHours,
+                (nowMs - e.rapidAtMs) / 60000.0, durationHours,
             )
         }
     } else null
@@ -280,7 +341,7 @@ fun decidePostMealCorrection(
             overlapUnits = latestOverlap?.let {
                 it.actualUnits ?: it.finalUnits
             },
-            overlapAt = latestOverlap?.occurredAtMs,
+            overlapAt = latestOverlap?.rapidAtMs,
         )
     } else {
         base(
@@ -296,7 +357,7 @@ fun decidePostMealCorrection(
             overlapUnits = latestOverlap?.let {
                 it.actualUnits ?: it.finalUnits
             },
-            overlapAt = latestOverlap?.occurredAtMs,
+            overlapAt = latestOverlap?.rapidAtMs,
         )
     }
 }

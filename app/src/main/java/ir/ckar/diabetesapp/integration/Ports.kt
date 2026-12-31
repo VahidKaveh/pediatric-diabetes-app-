@@ -105,7 +105,10 @@ interface SyncPort {
         action: String, args: Map<String, Any?>,
         localEntry: Map<String, Any?>?,
     ): String? // clientMutationId, null if refused
-    suspend fun flush(includeFailed: Boolean = false): MutationQueue.FlushReport?
+    suspend fun flush(
+        includeFailed: Boolean = false,
+        excludeActions: Set<String> = emptySet(),
+    ): MutationQueue.FlushReport?
     suspend fun queueCounts(): Pair<Int, Int> // pending, failed
     suspend fun callRead(action: String, args: Map<String, Any?>): ActionOutcome?
     /** Online-only PIN write; never queued, PIN never persisted. */
@@ -113,7 +116,10 @@ interface SyncPort {
     /** Persist last successful sync time / last plain error for UI. */
     suspend fun saveSyncStatus(atMs: Long?, errorFa: String?)
     /** Fill server ids into held updateEntry queue items. */
-    suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>): Int
+    suspend fun resolveUpdateIds(
+        serverIdsByMutation: Map<String, Any?>,
+        versionsByMutation: Map<String, String?> = emptyMap(),
+    ): Int
     /** Mutation ids still PENDING / FAILED in the offline queue. */
     suspend fun queuePendingIds(): Set<String> = emptySet()
     suspend fun queueFailedIds(): Set<String> = emptySet()
@@ -182,7 +188,20 @@ interface PlatformPort {
     ) {}
     /** Heads-up for a new family message; stays until seen. */
     fun notifyFamilyMessage(messageId: String, titleFa: String, bodyFa: String) {}
+    /** test48: cancel one-shot advice notifications (superseded). */
+    fun cancelAdvice() {}
     fun cancelFamilyMessage(messageId: String) {}
+    /** test51: one-shot "new version available" notification;
+     *  tap opens Home (update card). Cancel after update. */
+    fun notifyAppUpdate(versionName: String?, versionCode: Long) {}
+    /** False when notifications are blocked (permission/channel):
+     *  the one-time notice must not be consumed then. */
+    fun appUpdateNoticeEligible(): Boolean = true
+    /** Version code of our update notification in the tray, or 0;
+     *  used to confirm a pending post of exactly that version
+     *  without alerting twice. */
+    fun appUpdateNoticeActiveVersion(): Long = 0
+    fun cancelAppUpdateNotice() {}
     /** Legacy WebView data present on disk (detect only, never parse). */
     fun legacyWebViewPresent(): Boolean
     fun legacyTokenPresent(): Boolean

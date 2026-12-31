@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Native database. Name is new (the 1.8.21 log lived in WebView
@@ -21,7 +23,7 @@ import androidx.room.RoomDatabase
         UsualMealEntity::class, EducationReadEntity::class,
         ProcessedMutationEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,8 +46,19 @@ abstract class AppDatabase : RoomDatabase() {
                     // No destructive fallback, ever: a schema bump without
                     // a written migration must fail loudly in testing,
                     // not wipe the family log on the phone.
+                    .addMigrations(MIGRATION_1_2)
                     .build()
                     .also { instance = it }
             }
+
+        /** v2 (test48): server-version column for CAS. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE entries ADD COLUMN " +
+                        "baseUpdatedAtIso TEXT",
+                )
+            }
+        }
     }
 }

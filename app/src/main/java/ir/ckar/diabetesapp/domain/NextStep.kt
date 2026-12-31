@@ -55,6 +55,17 @@ data class NextStepInput(
 
 enum class DueKind { BASAL, NIGHT, TWO_HOUR, BEDTIME, CHECK }
 
+/* test51 phase-1 smartness: one due item with its plain «چرا؟»
+ * sentence and whether it is a safety item. Safety items (hypo /
+ * ketone recheck, night check) are NEVER collapsed behind the
+ * «کار دیگر» fold on Home; only routine due items may fold. */
+data class DueItem(
+    val kind: DueKind,
+    val whyFa: String,
+    val safety: Boolean,
+    val titleFa: String? = null,
+)
+
 data class NextStepDecision(
     val due: List<DueKind>,
     val mealStart: MealKey?,
@@ -64,7 +75,49 @@ data class NextStepDecision(
     /* Plain title when due contains CHECK (an overdue safety
        recheck: hypo/ketone/sick/high/late-fat), else null. */
     val dueTitleFa: String? = null,
+    /* test51: per-due-item why/safety, same order as [due]. */
+    val dueItems: List<DueItem> = emptyList(),
+    /* test51: one plain «چرا؟» sentence for a meal-start or
+       future step; null when there is nothing to explain. */
+    val whyFa: String? = null,
 )
+
+/** test51 Home presentation plan: exactly ONE main action.
+ *  [safetyExtras] stay fully visible (never folded, never
+ *  hidden); [folded] routine items sit behind «کار دیگر». */
+data class HomeActionPlan(
+    val primary: DueItem?,
+    val safetyExtras: List<DueItem>,
+    val folded: List<DueItem>,
+)
+
+fun homeActionPlan(
+    decision: NextStepDecision,
+    /* True when Home's top card is taken by the hypo-in-progress
+       or pending-injection card: the primary due item is then NOT
+       rendered as the main card, so it must join the extras below
+       (safety full card / folded routine) instead of vanishing. */
+    primaryDisplaced: Boolean = false,
+): HomeActionPlan {
+    val items = decision.dueItems.ifEmpty {
+        /* Legacy synthesis has no CHECK subtype metadata: a due
+           CHECK is an overdue safety recheck by construction, so
+           classify it safety conservatively, never routine. */
+        decision.due.map {
+            DueItem(
+                it, "",
+                it == DueKind.NIGHT || it == DueKind.CHECK,
+            )
+        }
+    }
+    val primary = items.firstOrNull()
+    val rest = if (primaryDisplaced) items else items.drop(1)
+    return HomeActionPlan(
+        primary = primary,
+        safetyExtras = rest.filter { it.safety },
+        folded = rest.filter { !it.safety },
+    )
+}
 
 /* A meal-start card may show from 30 min before its routine time
  * until 2 h after it, and only while no newer food cycle is open:
@@ -108,12 +161,26 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     fun dayOf(e: LogEntry) = tehranDayKey(e.occurredAtMs)
     val basalMin = timeToMinutes(input.basalTime) ?: 0
 
-    /* Only a DONE basal clears the due card. */
+    /* test49: one basal rule everywhere (card/alarm/due): a DONE
+       basal recorded today counts, even at 06:30 for an 11:00
+       slot — the card must not say «not done» and invite a
+       second basal while the alarm already moved to tomorrow. */
     val basalToday = entries.any {
         it.kind == EntryKind.BASAL && it.trusted && it.status == "done" &&
-            dayOf(it) == today && minutesOf(it) >= basalMin - 240
+            dayOf(it) == today
     }
-    val basalDue = input.remindBasal && !basalToday && nowMin >= basalMin
+    /* Sol audit: yesterday's unlogged basal stays visible after
+       midnight (follow-up wording, never a catch-up instruction). */
+    val basalYesterdayDone = entries.any {
+        it.kind == EntryKind.BASAL && it.trusted && it.status == "done" &&
+            dayOf(it) == tehranDayKey(nowMs - 86400000)
+    }
+    val basalHistory = entries.any {
+        it.occurredAtMs < tehranSlotMs(nowMs, basalMin) - 86400000
+    }
+    val basalDue = input.remindBasal && !basalToday &&
+        (nowMin >= basalMin ||
+            (basalHistory && !basalYesterdayDone))
 
     /* Bedtime merge (test9): a recorded bedtime glucose covers the
        post-meal two-hour check of a meal eaten before it when that
@@ -134,9 +201,12 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     /* Identical boundary to checkAlarms: the earlier of the night
        check and the morning fasting slot (anchor + 8 h when fasting
        is disabled). Without an anchor nothing merges. */
+    /* test48: identical to checkAlarms — no night check means no
+       covering wake-up, so the official two-hour check stays. */
     val sleepBoundaryMs = if (bedtimeAnchor == null) Long.MAX_VALUE
+    else if (nightBoundaryMs == null) bedtimeAnchor.occurredAtMs
     else minOf(
-        nightBoundaryMs ?: Long.MAX_VALUE,
+        nightBoundaryMs,
         if (input.fastingEnabled) nextSlotAfterMs(
             bedtimeAnchor.occurredAtMs,
             timeToMinutes(input.fastingTime) ?: 9 * 60,
@@ -154,13 +224,22 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
             input.hypoThreshold, input.ketoneThreshold,
         )
 
+    /* test48: ONE completion rule for card and alarm. A real
+       fingerstick inside a meal row counts at its MEASURED time
+       (165 measured 13:55 inside the 14:05 food row completes the
+       lunch check on the card exactly as in checkAlarms). */
     val readings = entries
         .filter {
             (it.kind == EntryKind.GLUCOSE || it.kind == EntryKind.MEAL) &&
-                it.trusted && !it.isContextOnly &&
-                it.glucose != null && it.glucose.isFinite()
+                it.trusted &&
+                it.glucose != null && it.glucose.isFinite() &&
+                !it.unconfirmedDraft && it.status != "pending"
         }
-        .map { it.occurredAtMs to it.key } +
+        .mapNotNull { e ->
+            val atMs = e.glucoseMeasuredAtMs
+                ?: if (e.isContextOnly) null else e.occurredAtMs
+            atMs?.let { it to e.key }
+        } +
         entries.filter { it.trusted }.flatMap { e ->
             e.readings.filter { it.glucose.isFinite() }.map { r ->
                 r.atMs to e.key
@@ -194,16 +273,21 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         if (e.status != "injected" && !((e.foodUnits ?: 0.0) > 0)) {
             return@mapNotNull null
         }
-        if (e.occurredAtMs != latestCheckableMealMs && (e.occurredAtMs != latestMainMealMs || latestMainMealMs == null || latestCheckableMealMs == null || latestMainMealMs + input.twoHourMinutes * 60000L <= latestCheckableMealMs)) return@mapNotNull null
+        /* test48: new food does not delete an unchecked official
+           check (lunch due 14:00, snack saved 14:05). */
+        if (e.occurredAtMs > nowMs + 5 * 60000) return@mapNotNull null
         val dueMs = e.occurredAtMs + input.twoHourMinutes * 60000L
         /* Covered by the bedtime reading: never due again tonight. */
-        if (twoHourMergedIntoBedtime(
+        if (e.meal != MealKey.SNACK && twoHourMergedIntoBedtime(
                 bedtimeAnchor, bedtimeBlocked,
                 e.occurredAtMs, dueMs, sleepBoundaryMs,
                 input.hypoThreshold, input.hypoRetestEnabled,
             )
         ) return@mapNotNull null
         if (snackMerged(e, dueMs)) return@mapNotNull null
+        if (snackCheckSuperseded(e, entries, dueMs)) {
+            return@mapNotNull null
+        }
         /* Never early: «وقت تست» only at/after the real due time
            (meal time + twoHourMinutes). An early card trains the
            family to test at the wrong time. */
@@ -212,7 +296,7 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         /* A future-stamped reading cannot cover the check. */
         if (readings.none { (ms, key) ->
                 key != e.key &&
-                    ms >= dueMs - 15 * 60000 && ms <= nowMs + 5 * 60000
+                    ms >= dueMs - TWO_HOUR_EARLY_COVER_MINUTES * 60000 && ms <= nowMs + 5 * 60000
             }
         ) dueMs else null
     }.minOrNull()
@@ -235,12 +319,23 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         !bedtimeDone
 
     val nightMin = timeToMinutes(input.nightCheckTime) ?: 3 * 60
-    val nightDone = entries.any {
-        it.kind == EntryKind.GLUCOSE && it.trusted && !it.isContextOnly &&
-            dayOf(it) == today &&
-            it.occurredAtMs <= nowMs + 5 * 60000 &&
-            (it.label == "۳ بامداد" || it.label == "چک شب" ||
-                abs(minutesOf(it) - nightMin) <= 90)
+    /* Sol audit: one night-completion rule everywhere — a real
+       reading (standalone or inside a meal row) measured from
+       60 min before the slot onward; a label never widens it. */
+    val nightSlotMs = tehranSlotMs(nowMs, nightMin)
+    val nightDone = entries.any { e ->
+        if (!e.trusted || e.deletedAtMs != null ||
+            e.unconfirmedDraft || e.status == "pending" ||
+            e.glucose == null
+        ) false else {
+            val atMs = e.glucoseMeasuredAtMs
+                ?: if (e.isContextOnly) null else e.occurredAtMs
+            atMs != null &&
+                (e.kind == EntryKind.GLUCOSE ||
+                    e.kind == EntryKind.MEAL) &&
+                atMs >= nightSlotMs - 60 * 60000 &&
+                atMs <= nowMs + 5 * 60000
+        }
     }
     val nightDue = input.nightCheckEnabled && input.remindNight &&
         nowMin >= nightMin && nowMin < nightMin + 180 && !nightDone
@@ -250,10 +345,11 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
        fasting card. The caller's full alarm list carries it with
        its original due time; daily slots and the pending-insulin
        confirmation have their own cards and are excluded. */
-    val overdueCheck = input.nextAlarms
+    /* Sol audit: EVERY overdue safety recheck gets its own card,
+       urgent first — one must never mask another. */
+    val overdueChecks = input.nextAlarms
         .filter { it.atMs <= nowMs }
-        .sortedBy { it.atMs }
-        .firstOrNull { alarm ->
+        .filter { alarm ->
             alarm.id.split("+").any { id ->
                 id.startsWith("hypoRetest:") ||
                     id.startsWith("ketoneRecheck:") ||
@@ -262,13 +358,18 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
                     id.startsWith("lateFatProtein:")
             }
         }
+        .sortedWith(
+            compareByDescending<TimedAlarm> { it.urgent }
+                .thenBy { it.atMs },
+        )
+    val overdueCheck = overdueChecks.firstOrNull()
     /* Priority (test40): the doctor's night check and the
        official two-hour correction check come before a basal
        card that may have been due since 11:00 — an unlogged
        basal must never hide the evening checks. Urgent safety
        rechecks (hypo/ketone) come first of all. */
     val due = mutableListOf<DueKind>()
-    if (overdueCheck?.urgent == true) due += DueKind.CHECK
+    repeat(overdueChecks.count { it.urgent }) { due += DueKind.CHECK }
     /* Night / two-hour / safety recheck order by their real due
        time, so an overdue official correction check is never
        hidden behind a just-due night card (or vice versa). */
@@ -279,18 +380,76 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     if (twoHourDueMs != null) {
         timedDue += DueKind.TWO_HOUR to twoHourDueMs
     }
-    if (overdueCheck != null && !overdueCheck.urgent) {
-        timedDue += DueKind.CHECK to overdueCheck.atMs
+    overdueChecks.filter { !it.urgent }.forEach {
+        timedDue += DueKind.CHECK to it.atMs
     }
     due += timedDue.sortedBy { it.second }.map { it.first }
     if (bedtimeDue) due += DueKind.BEDTIME
     if (basalDue) due += DueKind.BASAL
     if (due.isNotEmpty()) {
+        /* test51: one plain «چرا؟» sentence per due item, and the
+           safety flag that keeps hypo/ketone/night cards unfolded.
+           Wording only — priority and timing above are untouched. */
+        val checkSafety = true
+        fun checkWhyFa(alarm: TimedAlarm?): String {
+            val ids = alarm?.id?.split("+").orEmpty()
+            return when {
+                ids.any { it.startsWith("hypoRetest:") } ->
+                    "قند پایین بود؛ برای اطمینان دوباره قند را بگیر."
+                ids.any { it.startsWith("ketoneRecheck:") } ->
+                    "کتون بالا بود؛ قند و کتون را دوباره چک کن."
+                ids.any { it.startsWith("sickRecheck:") } ->
+                    "روز بیماری است؛ قند را دوباره چک کن."
+                ids.any { it.startsWith("lateFatProtein:") } ->
+                    "غذای چرب قند را دیرتر بالا می‌برد؛ دوباره قند را بگیر."
+                else -> "قند بالا بود؛ دوباره قند را بگیر."
+            }
+        }
+        val checkQueue = ArrayDeque(overdueChecks)
+        val dueItems = due.map { kind ->
+            when (kind) {
+                DueKind.CHECK -> {
+                    val alarm = checkQueue.removeFirstOrNull()
+                    DueItem(
+                        kind, checkWhyFa(alarm), checkSafety,
+                        titleFa = alarm?.let {
+                            futureStepTitleFa(it.titleFa)
+                        },
+                    )
+                }
+                DueKind.NIGHT -> DueItem(
+                    kind,
+                    "چک قند شب طبق برنامه پزشک ساعت " +
+                        "${faDigits(input.nightCheckTime)} است.",
+                    safety = true,
+                )
+                DueKind.TWO_HOUR -> DueItem(
+                    kind,
+                    "غذا ساعت " + tehranTimeFa(
+                        (twoHourDueMs ?: nowMs) -
+                            input.twoHourMinutes * 60000L,
+                    ) + " ثبت شد و دو ساعت گذشته است.",
+                    safety = true,
+                )
+                DueKind.BEDTIME -> DueItem(
+                    kind,
+                    "ساعت خواب رسیده و قند قبل خواب هنوز ثبت نشده.",
+                    safety = false,
+                )
+                DueKind.BASAL -> DueItem(
+                    kind,
+                    "ساعت انسولین پایه ${faDigits(input.basalTime)} " +
+                        "است و هنوز ثبت نشده.",
+                    safety = true,
+                )
+            }
+        }
         return NextStepDecision(
             due, null, null, null, false,
             dueTitleFa = overdueCheck?.let {
                 futureStepTitleFa(it.titleFa)
             },
+            dueItems = dueItems,
         )
     }
 
@@ -304,22 +463,31 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
        is still pending (not yet due, or due but uncovered — the due
        case already returned above). While it is open the next step
        is that check, never the next meal card. */
-    val latestCheckableMeal = entries.firstOrNull {
-        it.occurredAtMs == latestCheckableMealMs &&
-            it.kind == EntryKind.MEAL && it.trusted &&
-            !it.isPostMealCorrection
+    /* test48: any meal with a still-pending two-hour check keeps
+       the food cycle open, not only the latest one. */
+    val openFoodCycle = entries.any { e ->
+        if (e.kind != EntryKind.MEAL || !e.trusted ||
+            e.isPostMealCorrection ||
+            e.status !in listOf("injected", "no_insulin",
+                "not_injected") ||
+            (e.status != "injected" && !((e.foodUnits ?: 0.0) > 0)) ||
+            e.occurredAtMs > nowMs + 5 * 60000
+        ) return@any false
+        val dueMs = e.occurredAtMs + input.twoHourMinutes * 60000L
+        !snackMerged(e, dueMs) &&
+            !snackCheckSuperseded(e, entries, dueMs) &&
+            !(e.meal != MealKey.SNACK && twoHourMergedIntoBedtime(
+                bedtimeAnchor, bedtimeBlocked, e.occurredAtMs, dueMs,
+                sleepBoundaryMs, input.hypoThreshold,
+                input.hypoRetestEnabled,
+            )) &&
+            nowMs < dueMs &&
+            readings.none { (ms, key) ->
+                key != e.key &&
+                    ms >= dueMs - TWO_HOUR_EARLY_COVER_MINUTES * 60000 &&
+                    ms <= nowMs + 5 * 60000
+            }
     }
-    val openFoodCycle = latestCheckableMealMs != null &&
-        !(latestCheckableMeal != null && snackMerged(
-            latestCheckableMeal,
-            latestCheckableMealMs + input.twoHourMinutes * 60000L,
-        )) &&
-        nowMs < latestCheckableMealMs + input.twoHourMinutes * 60000L &&
-        readings.none { (ms, key) ->
-            ms >= latestCheckableMealMs +
-                input.twoHourMinutes * 60000L - 15 * 60000 &&
-                ms <= nowMs + 5 * 60000
-        }
     if (input.remindBeforeMeal && !sleptTonight && !openFoodCycle) {
         val routine = listOf(
             Triple(
@@ -358,7 +526,11 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         }
     }
     if (mealStart != null) {
-        return NextStepDecision(due, mealStart, null, null, false)
+        return NextStepDecision(
+            due, mealStart, null, null, false,
+            whyFa = "ساعت همیشگی ${mealStart.fa} نزدیک است و " +
+                "هنوز ثبت نشده.",
+        )
     }
 
     val candidates = input.nextAlarms.ifEmpty {
@@ -383,11 +555,19 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         if (mergedSnack) return@firstOrNull false
         if (bedtimeAnchor == null || bedtimeBlocked) return@firstOrNull true
         if (alarm.urgent) return@firstOrNull true
-        val mergedTwoHour = ids.any { it.startsWith("twoHour:") } &&
-            alarm.atMs > bedtimeAnchor.occurredAtMs &&
-            alarm.atMs <= sleepBoundaryMs &&
-            !((bedtimeAnchor.glucose ?: Double.MAX_VALUE) <
-                input.hypoThreshold && !input.hypoRetestEnabled)
+        /* test48: legacy list uses the same merge rule (70/50 min
+           + night-check boundary), not a looser copy. */
+        val mergedTwoHour = ids.any { id ->
+            id.startsWith("twoHour:") && entries.any { e ->
+                e.key == id.removePrefix("twoHour:") &&
+                    e.meal != MealKey.SNACK &&
+                    twoHourMergedIntoBedtime(
+                        bedtimeAnchor, bedtimeBlocked,
+                        e.occurredAtMs, alarm.atMs, sleepBoundaryMs,
+                        input.hypoThreshold, input.hypoRetestEnabled,
+                    )
+            }
+        }
         val mergedHigh = ids.any { it.startsWith("highRecheck:") } &&
             nightBoundaryMs != null &&
             nightBoundaryMs - alarm.atMs in 0..90 * 60000 &&
@@ -402,6 +582,8 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         return NextStepDecision(
             due, null, next.titleFa, next.atMs,
             tehranDayKey(next.atMs) != today,
+            whyFa = "این کار ساعت ${tehranTimeFa(next.atMs)} است؛ " +
+                "هنوز وقتش نرسیده.",
         )
     }
     return NextStepDecision(due, null, null, null, false)

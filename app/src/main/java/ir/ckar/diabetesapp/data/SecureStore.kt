@@ -42,10 +42,45 @@ class SecureStore(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** Sync device token (legacy slot). */
-    fun readToken(): ReadResult = readSlot(PREF_CIPHER, PREF_IV)
+    fun readToken(): ReadResult = when (val r = readSlot(PREF_CIPHER, PREF_IV)) {
+        is ReadResult.Present -> ReadResult.Present(
+            parseBound(r.value).first,
+        )
+        else -> r
+    }
+
+    /** test48: token + the connection identity it was issued for,
+     *  stored as ONE encrypted value in one commit. A crash between
+     *  token write and endpoint save can therefore never pair
+     *  server B's token with server A's address: the binding is
+     *  checked on every read. Legacy plain tokens are unbound. */
+    fun readTokenBound(): Pair<ReadResult, String?> =
+        when (val r = readSlot(PREF_CIPHER, PREF_IV)) {
+            is ReadResult.Present -> {
+                val (token, conn) = parseBound(r.value)
+                ReadResult.Present(token) to conn
+            }
+            else -> r to null
+        }
+
     fun writeToken(token: String): Boolean =
         if (token.isEmpty()) { clearToken(); true }
         else writeSlot(PREF_CIPHER, PREF_IV, token)
+
+    fun writeTokenBound(token: String, connectionId: String?): Boolean =
+        if (token.isEmpty()) { clearToken(); true }
+        else if (connectionId.isNullOrBlank()) writeToken(token)
+        else writeSlot(
+            PREF_CIPHER, PREF_IV, "v2\n$connectionId\n$token",
+        )
+
+    private fun parseBound(raw: String): Pair<String, String?> {
+        if (!raw.startsWith("v2\n")) return raw to null
+        val rest = raw.removePrefix("v2\n")
+        val nl = rest.indexOf('\n')
+        if (nl <= 0) return raw to null
+        return rest.substring(nl + 1) to rest.substring(0, nl)
+    }
     fun clearToken() {
         prefs.edit().remove(PREF_CIPHER).remove(PREF_IV).commit()
     }

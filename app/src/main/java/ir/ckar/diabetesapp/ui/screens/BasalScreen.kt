@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -31,7 +32,7 @@ fun BasalScreen(
     scheduledTime: String = "11:00",
     onRecordWithTime: ((done: Boolean, manualTimeHhMm: String?) -> Unit)? = null,
 ) {
-    var manualTime by remember(scheduledTime) { mutableStateOf<String?>(null) }
+    var manualTime by rememberSaveable(scheduledTime) { mutableStateOf<String?>(null) }
     Page(
         bottomBar = {
             if (basalSet) {

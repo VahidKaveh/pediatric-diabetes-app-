@@ -226,7 +226,8 @@ class Test42DuplicateWindowTest {
         val at180 = decideStandaloneCorrection(
             250.0, t("2026-01-12T16:23"), lunch, dose, 1.7, "",
         )
-        assertEquals(PostMealCorrectionOutcome.INJECT, at180.outcome)
-        assertEquals(2.0, at180.suggestedUnits, 0.001)
+        assertEquals(PostMealCorrectionOutcome.BLOCKED, at180.outcome)
+        assertEquals(0.0, at180.suggestedUnits, 0.001)
+        assertEquals(2.0, at180.formulaUnits, 0.001)
     }
 }

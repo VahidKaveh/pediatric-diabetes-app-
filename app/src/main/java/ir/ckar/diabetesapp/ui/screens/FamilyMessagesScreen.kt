@@ -75,8 +75,10 @@ fun FamilyMessagesScreen(
                     iconRes = R.drawable.ic_check_circle,
                     modifier = Modifier.weight(1.6f).testTag("family_msg_send_button"),
                 ) {
+                    /* test48: keep the draft until the controller
+                       confirms send/queue (it clears draftFa then);
+                       a refused send must not eat the text. */
                     onSendMessage(targetRole, draft.trim())
-                    draft = ""
                 }
                 SecondaryButton(
                     "برگرد",

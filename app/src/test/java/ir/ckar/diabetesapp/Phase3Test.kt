@@ -65,7 +65,7 @@ class Phase3Test {
             enqueued += RecordedAction(action, args, localEntry)
             return "mut-${enqueued.size}"
         }
-        override suspend fun flush(includeFailed: Boolean) =
+        override suspend fun flush(includeFailed: Boolean, excludeActions: Set<String>) =
             MutationQueue.FlushReport(0, 0, false, null, enqueued.size)
         override suspend fun queueCounts() = enqueued.size to 0
         override suspend fun callRead(action: String, args: Map<String, Any?>) =
@@ -75,7 +75,7 @@ class Phase3Test {
             return ActionOutcome.Answered(mapOf("ok" to true))
         }
         override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) {}
-        override suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>) = 0
+        override suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>, versionsByMutation: Map<String, String?>) = 0
     }
 
     private class EducationFakeStore(

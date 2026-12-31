@@ -61,7 +61,7 @@ class Phase2UxTest {
         override suspend fun enqueue(
             action: String, args: Map<String, Any?>, localEntry: Map<String, Any?>?,
         ): String? = "mut-new"
-        override suspend fun flush(includeFailed: Boolean): MutationQueue.FlushReport =
+        override suspend fun flush(includeFailed: Boolean, excludeActions: Set<String>): MutationQueue.FlushReport =
             MutationQueue.FlushReport(0, 0, false, null, 0)
         override suspend fun queueCounts() = 0 to items.size
         override suspend fun callRead(
@@ -71,7 +71,7 @@ class Phase2UxTest {
             action: String, args: Map<String, Any?>,
         ): ActionOutcome? = ActionOutcome.Answered(mapOf("ok" to true))
         override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) {}
-        override suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>) = 0
+        override suspend fun resolveUpdateIds(serverIdsByMutation: Map<String, Any?>, versionsByMutation: Map<String, String?>) = 0
         override suspend fun failedItems() = items
         override suspend fun retryFailed(id: String?): MutationQueue.FlushReport {
             retriedIds += id

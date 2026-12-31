@@ -56,7 +56,9 @@ import ir.ckar.diabetesapp.ui.components.ProvidePageScrollKey
 import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.SecondaryButton
 import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.theme.Appearance
 import ir.ckar.diabetesapp.ui.theme.LocalReduceMotion
+import ir.ckar.diabetesapp.ui.screens.AppearanceScreen
 import ir.ckar.diabetesapp.ui.screens.AlarmTimesScreen
 import ir.ckar.diabetesapp.ui.screens.AlarmsPermissionsScreen
 import ir.ckar.diabetesapp.ui.screens.AnalysisScreen
@@ -212,6 +214,8 @@ class AppCallbacks(
     val setFamilyDeviceRole: (String) -> Unit = {},
     val sendFamilyMessage: (String, String) -> Unit = { _, _ -> },
     val ackFamilyMessage: (String) -> Unit = {},
+    val suggestionFeedback: (String, Boolean) -> Unit = { _, _ -> },
+    val pickFrequentFood: (String) -> Unit = {},
 )
 
 
@@ -228,7 +232,12 @@ class AppCallbacks(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
+fun DiabetesApp(
+    state: AppUiState,
+    callbacks: AppCallbacks,
+    appearance: Appearance = Appearance(),
+    onAppearanceChange: (Appearance) -> Unit = {},
+) {
     // System back goes to the parent page, never exits mid-decision,
     // and is never trapped on Home.
     BackHandler(enabled = state.destination != Destination.HOME) { callbacks.back() }
@@ -371,7 +380,8 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
                             } else "",
                     ) {
                         DestinationContent(
-                            state.copy(destination = destination), callbacks)
+                            state.copy(destination = destination), callbacks,
+                            appearance, onAppearanceChange)
                     }
                 }
             }
@@ -380,7 +390,12 @@ fun DiabetesApp(state: AppUiState, callbacks: AppCallbacks) {
 }
 
 @Composable
-private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
+private fun DestinationContent(
+    state: AppUiState,
+    callbacks: AppCallbacks,
+    appearance: Appearance,
+    onAppearanceChange: (Appearance) -> Unit,
+) {
     when (state.destination) {
         Destination.HOME -> HomeScreen(
             state.home, callbacks.navigate, callbacks.startMeal,
@@ -405,6 +420,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 callbacks.addCustomFood, callbacks.setMealContext,
                 callbacks.showMoreFoods, callbacks.selectMealKind,
                 onManualTimeChanged = callbacks.setMealManualTime,
+                onPickFrequentFood = callbacks.pickFrequentFood,
             )
             MealStep.GLUCOSE_NEED -> MealGlucoseScreen(
                 state.glucoseNeed, state.mealGlucoseErrorFa, state.busy,
@@ -426,6 +442,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
                 nowTimeHhMm = state.meal.nowTimeHhMm,
                 onManualTimeChanged = callbacks.setMealManualTime,
                 onDefer = callbacks.deferPendingInsulin,
+                onSuggestionFeedback = callbacks.suggestionFeedback,
             )
         }
         Destination.RESULT -> DoseResultScreen(
@@ -443,6 +460,7 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             nowTimeHhMm = state.meal.nowTimeHhMm,
             onManualTimeChanged = callbacks.setMealManualTime,
             onDefer = callbacks.deferPendingInsulin,
+            onSuggestionFeedback = callbacks.suggestionFeedback,
         )
         Destination.CONFIRM_PENDING -> ConfirmPendingScreen(
             state.pendingDetailFa, state.busy, callbacks.injected, callbacks.notInjected,
@@ -479,6 +497,8 @@ private fun DestinationContent(state: AppUiState, callbacks: AppCallbacks) {
             callbacks.shareCsv, callbacks.saveReportToFile, callbacks.back,
         )
         Destination.MORE -> MoreScreen(callbacks.navigate)
+        Destination.APPEARANCE -> AppearanceScreen(
+            appearance, onAppearanceChange, callbacks.back)
         Destination.EDUCATION -> ir.ckar.diabetesapp.ui.screens.EducationScreen(
             state = state.education,
             onMarkRead = callbacks.markLessonRead,

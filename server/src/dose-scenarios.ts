@@ -92,10 +92,10 @@ export const SCENARIOS: Scenario[] = [
   // Main meals: formula, correction, rounding around 150
   S({ name: "ناهار ۷۵ گرم، قند ۱۳۲ (گرد پایین)", meal: "lunch", carbsG: 75, elapsedH: 5, expectedOutcome: "normal", expectedUnits: 5 }),
   S({ name: "ناهار ۷۵ گرم، قند ۱۵۰ دقیقاً مرز", meal: "lunch", carbsG: 75, glucose: 150, elapsedH: 5, expectedOutcome: "normal", expectedUnits: 5 }),
-  S({ name: "ناهار ۷۵ گرم، قند ۱۵۱ (گرد بالا + اصلاحی)", meal: "lunch", carbsG: 75, glucose: 151, elapsedH: 5, expectedOutcome: "normal", expectedUnits: 6 }),
+  S({ name: "ناهار ۷۵ گرم، قند ۱۵۱ (گرد به نزدیک‌ترین + اصلاحی)", meal: "lunch", carbsG: 75, glucose: 151, elapsedH: 5, expectedOutcome: "normal", expectedUnits: 5 }),
   S({ name: "شام ۴۵ گرم، قند ۲۵۰ (اصلاحی + کتون)", meal: "dinner", carbsG: 45, glucose: 250, elapsedH: 5, expectedOutcome: "normal", expectedUnits: 4 }),
   S({ name: "صبحانه صفر گرم، قند ۱۳۲", meal: "breakfast", carbsG: 0, elapsedH: 12, expectedOutcome: "no_separate", expectedUnits: 0 }),
-  S({ name: "صبحانه صفر گرم، قند ۲۵۰ (فقط اصلاحی)", meal: "breakfast", carbsG: 0, glucose: 250, elapsedH: 12, expectedOutcome: "normal", expectedUnits: 1 }),
+  S({ name: "صبحانه صفر گرم، قند ۲۵۰ (اصلاحی مستقل = پرسش)", meal: "breakfast", carbsG: 0, glucose: 250, elapsedH: 12, expectedOutcome: "ask", expectedUnits: 0 }),
   S({ name: "ناهار قند ۵۵ افت", meal: "lunch", carbsG: 75, glucose: 55, elapsedH: 5, expectedOutcome: "hypo", expectedUnits: 0 }),
 ];
 

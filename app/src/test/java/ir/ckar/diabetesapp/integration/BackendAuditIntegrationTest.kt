@@ -48,7 +48,7 @@ class BackendAuditIntegrationTest {
             enqueued += action to args
             return (args["clientMutationId"] as? String) ?: "mut-${++seq}"
         }
-        override suspend fun flush(includeFailed: Boolean) = flushReport
+        override suspend fun flush(includeFailed: Boolean, excludeActions: Set<String>) = flushReport
         override suspend fun queueCounts() = pendingIds.size to failedIds.size
         override suspend fun callRead(
             action: String, args: Map<String, Any?>,
@@ -60,6 +60,7 @@ class BackendAuditIntegrationTest {
         override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) {}
         override suspend fun resolveUpdateIds(
             serverIdsByMutation: Map<String, Any?>,
+        versionsByMutation: Map<String, String?>,
         ) = 0
         override suspend fun callPinWrite(
             action: String, args: Map<String, Any?>,

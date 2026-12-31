@@ -52,6 +52,7 @@ import ir.ckar.diabetesapp.ui.FoodUiItem
 import ir.ckar.diabetesapp.ui.GlucoseNeedUi
 import ir.ckar.diabetesapp.ui.MealKind
 import ir.ckar.diabetesapp.ui.MealUiState
+import ir.ckar.diabetesapp.ui.LearningSuggestionUi
 import ir.ckar.diabetesapp.ui.components.BigButton
 import ir.ckar.diabetesapp.ui.components.BigNumberField
 import ir.ckar.diabetesapp.ui.components.EntryTimeSelector
@@ -84,6 +85,7 @@ fun MealFoodScreen(
     onShowMore: () -> Unit = {},
     onSelectMeal: (MealKind) -> Unit = {},
     onManualTimeChanged: (String?) -> Unit = {},
+    onPickFrequentFood: (String) -> Unit = {},
 ) {
     var showCustom by remember { mutableStateOf(false) }
     var customName by remember { mutableStateOf("") }
@@ -175,6 +177,37 @@ fun MealFoodScreen(
         }
         AnimatedVisibility(visible = state.queryFa.isBlank(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             TodayAccordion("غذاهای امروز", state.todayFoodsFa)
+        }
+        /* test51: frequent foods for this meal (max 3 chips).
+           A tap only finds the food; the amount is never set
+           automatically — she still picks the quantity. */
+        AnimatedVisibility(visible = state.queryFa.isBlank() && state.frequentChips.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "خوراکی‌های همیشگی این وعده",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.frequentChips.forEach { chip ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onPickFrequentFood(chip.foodId) },
+                            label = {
+                                Text(
+                                    chip.nameFa,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 52.dp)
+                                .testTag("frequent_food_chip"),
+                        )
+                    }
+                }
+            }
         }
         OutlinedTextField(
             value = state.queryFa,
@@ -388,8 +421,9 @@ private fun FoodRow(food: FoodUiItem, onQuantityChange: (String, Double) -> Unit
                             grams != null && grams > 0 ->
                                 onQuantityChange(
                                     food.id, grams / food.gramsPerReference)
-                            grams == 0.0 ->
-                                // Zeroed food leaves the selections.
+                            grams == 0.0 || raw.isBlank() ->
+                                /* test48: clearing the weight clears
+                                   the selection too. */
                                 onQuantityChange(food.id, 0.0)
                         }
                     },
@@ -500,6 +534,7 @@ fun DoseResultScreen(
     nowTimeHhMm: String = "12:00",
     onManualTimeChanged: (String?) -> Unit = {},
     onDefer: () -> Unit = {},
+    onSuggestionFeedback: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     var ack by remember(decision) { mutableStateOf(false) }
     var ketoneNoStrip by remember(decision) { mutableStateOf(false) }
@@ -526,10 +561,12 @@ fun DoseResultScreen(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    /* test48: the button CONFIRMS a done injection;
+                       the instruction lives in the card title. */
                     BigButton(
                         if (decision.bedtimeChoice)
-                            "چیزی نمی‌خورد: ${decision.unitsFa} واحد اصلاحی بزن"
-                        else "زدم",
+                            "چیزی نمی‌خورد؛ زدم، ثبت کن"
+                        else "زدم، ثبت کن",
                         enabled = !saving && canAct && (!duplicate || duplicateReason.trim().length >= 2),
                         iconRes = R.drawable.ic_check_circle,
                         modifier = Modifier.weight(1.4f),
@@ -576,6 +613,9 @@ fun DoseResultScreen(
                         alwaysExpanded = true,
                     )
                 }
+                decision.learningSuggestion?.let { sug ->
+                    LearningSuggestionCard(sug, onSuggestionFeedback)
+                }
                 if (decision.canMergeWithFood) {
                     SecondaryButton(
                         if (decision.bedtimeChoice)
@@ -601,6 +641,9 @@ fun DoseResultScreen(
                         titleFa = "پیشنهاد برای مشورت با پزشک",
                         alwaysExpanded = true,
                     )
+                }
+                decision.learningSuggestion?.let { sug ->
+                    LearningSuggestionCard(sug, onSuggestionFeedback)
                 }
                 decision.warningsFa.forEach {
                     InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
@@ -671,6 +714,63 @@ fun DoseResultScreen(
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             )
+        }
+    }
+}
+
+/* test51: one plain learning suggestion — simple ratio, the
+ * fixed «دوز را خودت عوض نکن» sentence, and the two feedback
+ * buttons. Feedback only hides the card for a while on this
+ * phone; it never changes dose/coefficient/basal or any alarm. */
+@Composable
+private fun LearningSuggestionCard(
+    suggestion: LearningSuggestionUi,
+    onSuggestionFeedback: (String, Boolean) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth()
+            .testTag("learning_suggestion_card"),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        ),
+        shape = RoundedCornerShape(24.dp),
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "پیشنهاد برای مشورت با پزشک",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                suggestion.textFa,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                suggestion.evidenceFa,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                "دوز را خودت عوض نکن.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton(
+                    "با دکتر مطرح شد",
+                    modifier = Modifier.weight(1f)
+                        .testTag("suggestion_doctor_done_button"),
+                ) { onSuggestionFeedback(suggestion.id, true) }
+                SecondaryButton(
+                    "فعلاً نبینم",
+                    modifier = Modifier.weight(1f)
+                        .testTag("suggestion_hide_button"),
+                ) { onSuggestionFeedback(suggestion.id, false) }
+            }
         }
     }
 }

@@ -81,6 +81,7 @@ data class SnackAdviceInput(
     /* A merged correction was already gated when it was decided;
        the zero-food gate must not re-block it (2 h post-meal). */
     val mergedCorrection: Boolean = false,
+    val mergedCorrectionDecidedAtMs: Long? = null,
     val wallNowMs: Long? = null,
 )
 
@@ -421,10 +422,26 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                     )
                 }
             }
+            if (!input.mergedCorrection) {
+                /* test47: a zero-food «snack» correction is a
+                   standalone correction. The recorded doctor order
+                   covers correction with a meal and at the two-hour
+                   check only, so this is never an automatic
+                   injection instruction. */
+                return make(
+                    SnackOutcome.ASK, 0.0,
+                    "خوراکی واحد غذا ندارد و این اصلاحی مستقل است؛ " +
+                        "در متن دستور پزشک (همراه وعده و دو ساعت بعد " +
+                        "وعده) نیست و خودکار داده نمی‌شود. تصمیم " +
+                        "خانواده/تیم درمان لازم است؛ اگر می‌خورد، " +
+                        "خوراکی واحددار انتخاب کن تا با غذا حساب شود.",
+                    null, zeroMinutes,
+                )
+            }
             return make(
                 SnackOutcome.NORMAL, input.normalFinalUnits,
-                "خوراکی واحد غذا ندارد، ولی قند تازه بالاست؛ بخش اصلاحی " +
-                    "دستور دکتر حساب شد.",
+                "خوراکی واحد غذا ندارد، ولی اصلاحی کارت قبلی با همین " +
+                    "ثبت یکجا شد؛ اصلاحی جدا نزن.",
                 null, zeroMinutes,
             )
         }
@@ -451,6 +468,31 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             "قند پایین است یا دارد پایین می‌آید؛ اول قند را دوباره بگیر، " +
                 "بعد تصمیم بگیر.",
         )
+    }
+    /* test47: a very recent rapid blocks a new snack dose even
+       when the dose-reducing rule is off — otherwise the correction
+       just injected is added again inside the snack formula. */
+    /* test49: merging never bypasses a rapid injected AFTER the
+       correction card was decided (14:00 card, 14:05 other rapid,
+       14:10 merge). The meal dose the card already accounted for
+       predates the decision and stays exempt. */
+    val rapidAfterMergedDecision = input.mergedCorrection &&
+        input.mergedCorrectionDecidedAtMs != null &&
+        effectiveLastRapid != null &&
+        effectiveLastRapid.atMs > input.mergedCorrectionDecidedAtMs
+    if ((!input.mergedCorrection || rapidAfterMergedDecision) &&
+        effectiveLastRapid != null && input.normalFinalUnits > 0
+    ) {
+        val sinceRapid = (input.entryMs - effectiveLastRapid.atMs) / 60000.0
+        if (rapidAfterMergedDecision ||
+            sinceRapid in 0.0..<rule.minMinutesSinceRapid) {
+            return make(
+                SnackOutcome.ASK, 0.0,
+                "از تزریق سریع قبلی تازه گذشته است؛ برای انسولین جدا " +
+                    "از $askName بپرس تا اصلاحی دوباره روی هم نیفتد.",
+                null, sinceRapid,
+            )
+        }
     }
     if (!doseReducingAllowed) {
         val uncovered = if (input.normalFinalUnits == 0.0 &&
@@ -557,9 +599,15 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
     }
     if (suggested <= 0) {
         return guardNoSeparate(
-            "قند در بازه است و از انسولین قبلی هنوز حدود " +
-                "${faNum(activeForDose, 1)} واحد اثر مانده؛ انسولین جدا " +
-                "لازم نیست.",
+            "حساب فرمول ${faNum(input.normalFinalUnits)} واحد بود، ولی " +
+                "از انسولین قبلی هنوز حدود ${faNum(activeForDose, 1)} " +
+                "واحد اثر مانده و طبق قاعده خانواده (نه دستور پزشک) " +
+                "انسولین جدا لازم نیست." +
+                (if (input.glucose > input.correctionThreshold) {
+                    " قند ${faNum(input.glucose)} هنوز بالای مرز " +
+                        "${faNum(input.correctionThreshold)} است؛ قند را " +
+                        "دوباره بگیر."
+                } else ""),
             active, minutes,
         )
     }
@@ -595,8 +643,10 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                     "از نتیجه‌های قبلی معلوم شده اثر انسولین قبلی کمتر " +
                         "از مدل ثابت است؛ با همان تجربه حساب شد."
                 else ->
-                    "از انسولین قبلی هنوز اثر مانده و از حساب میان‌وعده " +
-                        "کم شد؛ بقیه‌اش این عدد است."
+                    "از انسولین قبلی هنوز اثر مانده و طبق قاعده خانواده " +
+                        "(نه دستور پزشک) از حساب میان‌وعده کم شد؛ " +
+                        "فرمول ${faNum(input.normalFinalUnits)} واحد بود و " +
+                        "بقیه‌اش این عدد است."
             },
             active, minutes,
         )
@@ -607,8 +657,8 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                 "قند بالاست؛ اصلاحی طبق دستور پزشک حساب شد و از انسولین " +
                     "فعال کم نشد."
             } else {
-                "قند بالاست؛ اصلاحی با کم‌کردن انسولین فعال حساب شد تا " +
-                    "روی هم نیفتد."
+                "قند بالاست؛ اصلاحی با کم‌کردن انسولین فعال طبق قاعده " +
+                    "خانواده (نه دستور پزشک) حساب شد تا روی هم نیفتد."
             }
         } else {
             "انسولین فعال باقی‌مانده برای این میان‌وعده کافی نیست؛ حساب " +

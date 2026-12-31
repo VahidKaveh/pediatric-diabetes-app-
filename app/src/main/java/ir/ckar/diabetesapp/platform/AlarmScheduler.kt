@@ -44,6 +44,12 @@ data class ScheduledAlarm(
 )
 
 object AlarmScheduler {
+    /* test48: every registry load-modify-save and every
+       cancel-vs-fire decision is serialized on this lock. A sync
+       cancelling an occurrence while its receiver fires can no
+       longer be overwritten by the receiver's stale copy, and two
+       concurrent updates cannot erase each other. */
+    private val lock = Any()
     private const val PREFS = "platform_alarms"
     private const val KEY = "registry_json"
     const val EXTRA_ID = "alarm_id"
@@ -80,6 +86,7 @@ object AlarmScheduler {
      * Returns true when delivery is exact.
      */
     fun schedule(context: Context, alarm: ScheduledAlarm): Boolean {
+        synchronized(lock) {
         NotificationChannels.ensure(context)
         val am = context.getSystemService(AlarmManager::class.java)
             ?: return false
@@ -131,6 +138,7 @@ object AlarmScheduler {
             }
             false
         }
+            }
     }
 
     /**
@@ -139,12 +147,14 @@ object AlarmScheduler {
      * stay on the phone or the watch.
      */
     fun cancel(context: Context, id: String) {
+        synchronized(lock) {
         val am = context.getSystemService(AlarmManager::class.java)
         val existing = load(context).firstOrNull { it.id == id }
             ?: ScheduledAlarm(id, "", 0, "", "", "HOME")
         if (am != null) am.cancel(pendingIntent(context, existing))
         save(context, load(context).filter { it.id != id })
         dismissNotification(context, id)
+            }
     }
 
     fun dismissNotification(context: Context, id: String) {
@@ -166,6 +176,7 @@ object AlarmScheduler {
         context: Context, wantedIds: Set<String>,
         nowMs: Long = System.currentTimeMillis(),
     ) {
+        synchronized(lock) {
         val manager = context.getSystemService(
             NotificationManager::class.java) ?: return
         val active = runCatching { manager.activeNotifications }
@@ -181,11 +192,14 @@ object AlarmScheduler {
                     manager.cancel(n.tag, n.id)
             }
         }
+            }
     }
 
     fun cancelKind(context: Context, kind: String) {
+        synchronized(lock) {
         load(context).filter { it.kind == kind }
             .forEach { cancel(context, it.id) }
+            }
     }
 
     /**
@@ -198,6 +212,7 @@ object AlarmScheduler {
      * any, is dismissed so it cannot pretend to be current.
      */
     fun rescheduleAll(context: Context) {
+        synchronized(lock) {
         val now = System.currentTimeMillis()
         val all = load(context)
         val missed = all.filter {
@@ -220,19 +235,80 @@ object AlarmScheduler {
             ))
         }
         future.forEach { schedule(context, it) }
+            }
     }
 
-    fun scheduled(context: Context): List<ScheduledAlarm> = load(context)
+    fun scheduled(context: Context): List<ScheduledAlarm> =
+        synchronized(lock) { load(context) }
 
     /** Persist without arming AlarmManager (chain exhausted; the
      *  occurrence stays known so boot/worker reconciliation can
      *  re-derive it instead of forgetting a necessary check). */
     fun remember(context: Context, alarm: ScheduledAlarm) {
+        synchronized(lock) {
         save(context, load(context).filter { it.id != alarm.id } + alarm)
+            }
     }
 
     fun byId(context: Context, id: String): ScheduledAlarm? =
-        load(context).firstOrNull { it.id == id }
+        synchronized(lock) { load(context).firstOrNull { it.id == id } }
+
+    /** test48: atomically claim one firing and post it. If a sync
+     *  cancelled (or superseded) the occurrence after the receiver
+     *  read it, nothing posts and no follow-up is armed from the
+     *  stale copy. Posting inside the lock means a concurrent
+     *  cancel either runs first (no post) or after (dismisses the
+     *  posted notification) — never in between. */
+    fun claimAndPost(
+        context: Context, expected: ScheduledAlarm,
+    ): ScheduledAlarm? = synchronized(lock) {
+        val current = load(context).firstOrNull { it.id == expected.id }
+            ?: return@synchronized null
+        if (current.attempt != expected.attempt ||
+            current.dueAtMs != expected.dueAtMs
+        ) return@synchronized null
+        val fired = current.copy(attempt = current.attempt + 1)
+        save(context, load(context).filter { it.id != fired.id } + fired)
+        AlarmNotifications.post(context, fired)
+        fired
+    }
+
+    /** Arm the follow-up only if this firing is still current. */
+    fun scheduleIfCurrent(
+        context: Context, fired: ScheduledAlarm, triggerAtMillis: Long,
+    ): Boolean = synchronized(lock) {
+        val current = load(context).firstOrNull { it.id == fired.id }
+        if (current == null || current.attempt != fired.attempt) {
+            return@synchronized false
+        }
+        schedule(context, fired.copy(triggerAtMillis = triggerAtMillis))
+        true
+    }
+
+    fun rememberIfCurrent(
+        context: Context, fired: ScheduledAlarm,
+    ): Boolean = synchronized(lock) {
+        val current = load(context).firstOrNull { it.id == fired.id }
+        if (current == null || current.attempt != fired.attempt) {
+            return@synchronized false
+        }
+        remember(context, fired)
+        true
+    }
+
+    /** test48: cancel every one-shot advice notification (the
+     *  advice was superseded by a newer reading / dismissed). */
+    fun dismissAdviceNotifications(context: Context) {
+        val manager = context.getSystemService(
+            NotificationManager::class.java) ?: return
+        val active = runCatching { manager.activeNotifications }
+            .getOrNull() ?: return
+        for (n in active) {
+            if (n.id == 1002 || n.tag?.startsWith("advice-") == true) {
+                manager.cancel(n.tag, n.id)
+            }
+        }
+    }
 
     private fun pendingIntent(
         context: Context, alarm: ScheduledAlarm,

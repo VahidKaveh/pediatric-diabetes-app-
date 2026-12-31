@@ -359,6 +359,12 @@ fun computeLearning(
         if (e.glucoseContextOnly || (e.glucoseAgeMinutes ?: 0.0) > 30) {
             continue
         }
+        /* Sol audit: a start glucose measured after the meal (or in
+           the future) is not a start glucose. */
+        val startMeasuredMs = e.glucoseMeasuredAtMs
+        if (startMeasuredMs != null &&
+            (startMeasuredMs > atMs + 5 * 60000 || startMeasuredMs >= beforeMs)
+        ) continue
         if (atMs < windowStart) continue
         if (resetMs != null && atMs <= resetMs) continue
 
@@ -396,9 +402,6 @@ fun computeLearning(
                 r.atMs <= atMs + hiMin * 60000 &&
                 r.atMs < beforeMs
         }
-        if (endpoint != null) {
-            claimedEndpoints += "${endpoint.entryId}:${endpoint.atMs}"
-        }
         var uncertainReasonFa: String? = null
         if (endpoint == null) {
             uncertainReasonFa =
@@ -410,14 +413,30 @@ fun computeLearning(
                     o.occurredAtMs < endpoint.atMs &&
                     ((o.foodUnits ?: 0.0) > 0 || o.hasUnknownCarbs)
             }
+            /* test48: an intervening rapid (correction without
+               food) or ANY sub-threshold reading between meal and
+               endpoint contaminates the sample — it must not teach
+               as «certain». */
             val hypoBetween = entries.any { o ->
                 o.kind == EntryKind.HYPO &&
                     o.occurredAtMs > atMs &&
+                    o.occurredAtMs < endpoint.atMs
+            } || readings.any { r ->
+                r.entryId != e.id && r.glucose < opts.hypoThreshold &&
+                    r.atMs > atMs && r.atMs < endpoint.atMs
+            }
+            val rapidBetween = entries.any { o ->
+                o.kind == EntryKind.MEAL && o.id != e.id &&
+                    o.status == "injected" &&
+                    ((o.actualUnits ?: o.finalUnits ?: 0.0) > 0) &&
+                    o.occurredAtMs > atMs + 10 * 60000 &&
                     o.occurredAtMs < endpoint.atMs
             }
             uncertainReasonFa = when {
                 otherFood ->
                     "بین این وعده و اندازه‌گیری بعدی خوراکی دیگری ثبت شده است."
+                rapidBetween ->
+                    "بین این وعده و اندازه‌گیری بعدی انسولین دیگری تزریق شده است."
                 hypoBetween ->
                     "بین این وعده و اندازه‌گیری بعدی افت قند ثبت شده است."
                 unknownCarbs ->
@@ -449,8 +468,20 @@ fun computeLearning(
                     o.kind == EntryKind.HYPO &&
                         o.occurredAtMs > atMs &&
                         o.occurredAtMs < late.atMs
+                } || readings.any { r ->
+                    r.entryId != e.id &&
+                        r.glucose < opts.hypoThreshold &&
+                        r.atMs > atMs && r.atMs < late.atMs
                 }
-                lateCertain = !otherFoodLate && !hypoLate && !unknownCarbs
+                val rapidLate = entries.any { o ->
+                    o.kind == EntryKind.MEAL && o.id != e.id &&
+                        o.status == "injected" &&
+                        ((o.actualUnits ?: o.finalUnits ?: 0.0) > 0) &&
+                        o.occurredAtMs > atMs + 10 * 60000 &&
+                        o.occurredAtMs < late.atMs
+                }
+                lateCertain = !otherFoodLate && !hypoLate &&
+                    !rapidLate && !unknownCarbs
             }
         }
         val predictedLate = e.prediction?.predictedLateGlucose
@@ -490,6 +521,11 @@ fun computeLearning(
         val trustedIob = meal == MealKey.SNACK &&
             insulinGiven < rawDose - 0.01 && activeAtMeal > 0
         val certain = uncertainReasonFa == null && endGlucose != null
+        /* Sol audit: claim the endpoint only for a certain pair, so
+           a rejected meal cannot starve the next meal's sample. */
+        if (certain && endpoint != null) {
+            claimedEndpoints += "${endpoint.entryId}:${endpoint.atMs}"
+        }
         var quality = if (certain) 1.0 else 0.0
         if (certain && (activity || illness)) quality = 0.3
         if (certain && residual != null && abs(residual) > 80) {
@@ -717,12 +753,12 @@ fun computeLearning(
         ) {
             suggestions += LearningSuggestion(
                 id = "coef-up-${meal.wire}",
-                textFa = "درباره بیشتر شدن ضریب ${meal.fa} با دکتر صحبت " +
-                    "با دکتر تصمیم بگیرید؛ خودتان تغییرش ندهید.",
-                evidenceFa = "از ${faNum(eps.size)} وعده ${meal.fa} اخیر، " +
-                    "${faNum(highs.size)} وعده در دو ساعت بعد بالای ۱۸۰ " +
-                    "تمام شد و قند به‌طور میانگین " +
-                    "${faNum(meanResidual(eps))} واحد بیشتر از پیش‌بینی بود.",
+                textFa = "بعد از ${meal.fa} چند بار قند بالا رفته؛ " +
+                    "این را در ویزیت بعدی به دکتر نشان بده. " +
+                    "دوز را خودت عوض نکن.",
+                evidenceFa = "در ${faNum(eps.size)} ${meal.fa} اخیر، " +
+                    "${faNum(highs.size)} بار قند بعد از غذا بالای " +
+                    "۱۸۰ بوده.",
                 confidence = evidenceConfidence(highs.size, eps.size),
                 sampleCount = eps.size, patternCount = highs.size,
             )
@@ -733,12 +769,12 @@ fun computeLearning(
         ) {
             suggestions += LearningSuggestion(
                 id = "coef-down-${meal.wire}",
-                textFa = "درباره کمتر شدن ضریب ${meal.fa} با دکتر صحبت " +
-                    "با دکتر تصمیم بگیرید؛ خودتان تغییرش ندهید.",
-                evidenceFa = "از ${faNum(eps.size)} وعده ${meal.fa} اخیر، " +
-                    "${faNum(lows.size)} وعده در دو ساعت بعد پایین (زیر " +
-                    "۹۰) تمام شد و قند به‌طور میانگین " +
-                    "${faNum(-meanResidual(eps))} واحد کمتر از پیش‌بینی بود.",
+                textFa = "بعد از ${meal.fa} چند بار قند پایین آمده؛ " +
+                    "این را در ویزیت بعدی به دکتر نشان بده. " +
+                    "دوز را خودت عوض نکن.",
+                evidenceFa = "در ${faNum(eps.size)} ${meal.fa} اخیر، " +
+                    "${faNum(lows.size)} بار قند دو ساعت بعد پایین " +
+                    "(زیر ۹۰) بوده.",
                 confidence = evidenceConfidence(lows.size, eps.size),
                 sampleCount = eps.size, patternCount = lows.size,
             )
@@ -754,13 +790,12 @@ fun computeLearning(
     ) {
         suggestions += LearningSuggestion(
             id = "snack-pattern-high",
-            textFa = "میان‌وعده چند بار قند را بالا برده است؛ قاعده " +
-                "میان‌وعده و اندازه‌گیری دو ساعت بعد از آن را با دکتر " +
-                "نهایی کنید. دوز را خودتان عوض نکنید.",
-            evidenceFa = "از ${faNum(snackEps.size)} میان‌وعده اخیر با " +
-                "اندازه‌گیری بعدی، ${faNum(snackHighs.size)} میان‌وعده " +
-                "بالای ۱۸۰ تمام شد و قند به‌طور میانگین " +
-                "${faNum(meanResidual(snackEps))} واحد بیشتر از پیش‌بینی بود.",
+            textFa = "بعد از میان‌وعده چند بار قند بالا رفته؛ " +
+                "این را در ویزیت بعدی به دکتر نشان بده. " +
+                "دوز را خودت عوض نکن.",
+            evidenceFa = "در ${faNum(snackEps.size)} میان‌وعده اخیر، " +
+                "${faNum(snackHighs.size)} بار قند بعد از غذا بالای " +
+                "۱۸۰ بوده.",
             confidence = evidenceConfidence(
                 snackHighs.size, snackEps.size,
             ),
@@ -807,19 +842,21 @@ fun computeLearning(
             foodSuggestions += 1
             suggestions += LearningSuggestion(
                 id = "food-pattern-$nameFa",
-                textFa = "وقتی «$nameFa» در وعده بوده، قند چند بار بیشتر " +
-                    "از پیش‌بینی بالا رفته است؛ مقدار و واحدش را با دکتر " +
-                    "بررسی کنید. این فقط همراهی در دفتر است، علت قطعی نیست.",
-                evidenceFa = "از ${faNum(eps.size)} وعده اخیر با " +
-                    "«$nameFa»، ${faNum(highs.size)} وعده بالای ۱۸۰ تمام " +
-                    "شد و میانگین اختلاف با پیش‌بینی " +
-                    "${faNum(meanResidual(eps))} واحد بود.",
+                textFa = "بعد از «$nameFa» چند بار قند بالا رفته؛ " +
+                    "مقدارش را با دکتر بررسی کن. این فقط همراهی در " +
+                    "دفتر است، علت قطعی نیست. دوز را خودت عوض نکن.",
+                evidenceFa = "در ${faNum(eps.size)} وعده اخیر با " +
+                    "«$nameFa»، ${faNum(highs.size)} بار قند دو ساعت " +
+                    "بعد بالای ۱۸۰ بوده.",
                 confidence = evidenceConfidence(highs.size, eps.size),
                 sampleCount = eps.size, patternCount = highs.size,
             )
         }
     }
-    val recentFasting = fastingReadings.takeLast(7)
+    /* Sol audit: three tests one morning are one witness, not
+       three days. Keep the first fasting reading per Tehran date. */
+    val recentFasting = fastingReadings
+        .distinctBy { tehranDateKey(it.atMs) }.takeLast(7)
     val recentFastingHigh = recentFasting.filter { it.glucose > 180 }
     val fastingResolved = recentFasting.size >= 3 &&
         recentFasting.takeLast(3).all { it.glucose <= 180 }
@@ -828,11 +865,11 @@ fun computeLearning(
     ) {
         suggestions += LearningSuggestion(
             id = "basal-fasting-high",
-            textFa = "قند ناشتا چند روز بالاست؛ درباره انسولین پایه با " +
-                "دکتر صحبت کنید.",
-            evidenceFa = "از ${faNum(recentFasting.size)} تست ناشتای " +
-                "اخیر، ${faNum(recentFastingHigh.size)} تست بالای ۱۸۰ " +
-                "بوده است.",
+            textFa = "قند ناشتا چند روز بالاست؛ درباره انسولین پایه " +
+                "با دکتر صحبت کن. دوز را خودت عوض نکن.",
+            evidenceFa = "در ${faNum(recentFasting.size)} تست ناشتای " +
+                "اخیر، ${faNum(recentFastingHigh.size)} بار قند بالای " +
+                "۱۸۰ بوده.",
             confidence = evidenceConfidence(
                 recentFastingHigh.size, recentFasting.size,
             ),
@@ -843,12 +880,12 @@ fun computeLearning(
     if (fasting.lowCount >= 2 || night.lowCount >= 1) {
         suggestions += LearningSuggestion(
             id = "basal-night-low",
-            textFa = "قند ناشتا یا شب پایین ثبت شده است؛ درباره انسولین " +
-                "پایه و تست شب با دکتر صحبت کنید.",
+            textFa = "قند ناشتا یا شب پایین ثبت شده؛ درباره انسولین " +
+                "پایه و تست شب با دکتر صحبت کن. دوز را خودت عوض نکن.",
             evidenceFa = "در ۱۴ روز اخیر ناشتای پایین " +
                 "${faNum(fasting.lowCount)} بار از ${faNum(fasting.count)} " +
-                "تست و تست شب پایین ${faNum(night.lowCount)} بار از " +
-                "${faNum(night.count)} تست ثبت شده است.",
+                "بار و تست شب پایین ${faNum(night.lowCount)} بار از " +
+                "${faNum(night.count)} بار ثبت شده.",
             confidence = Confidence.MEDIUM,
             sampleCount = fasting.count + night.count,
             patternCount = fasting.lowCount + night.lowCount,
@@ -864,15 +901,14 @@ fun computeLearning(
         suggestions += LearningSuggestion(
             id = "correction-sensitivity",
             textFa = if (shrunkCorrection < 0.8) {
-                "اثر مشاهده‌شده بخش اصلاحی کمتر از فرمول فعلی است؛ با " +
-                    "دکتر بررسی کنید."
+                "اثر اصلاحی کمتر از انتظار بوده؛ با دکتر بررسی کن. " +
+                    "دوز را خودت عوض نکن."
             } else {
-                "اثر مشاهده‌شده بخش اصلاحی بیشتر از فرمول فعلی است؛ با " +
-                    "دکتر بررسی کنید."
+                "اثر اصلاحی بیشتر از انتظار بوده؛ با دکتر بررسی کن. " +
+                    "دوز را خودت عوض نکن."
             },
-            evidenceFa = "بر اساس ${faNum(correctionEpisodes)} وعده با " +
-                "بخش اصلاحی؛ ضریب مشاهده‌شده حدود " +
-                "${faNum(shrunkCorrection * 100)}٪ فرمول فعلی است.",
+            evidenceFa = "در ${faNum(correctionEpisodes)} وعده اخیر " +
+                "با بخش اصلاحی، این فرق دیده شده.",
             confidence = evidenceConfidence(
                 correctionEpisodes, correctionEpisodes,
             ),
@@ -883,11 +919,10 @@ fun computeLearning(
     if (trust < 0.7 && certainSnack.isNotEmpty()) {
         suggestions += LearningSuggestion(
             id = "snack-iob-trust",
-            textFa = "اثر باقی‌مانده انسولین قبلی در میان‌وعده کمتر از " +
-                "مدل ثابت بوده است؛ قاعده میان‌وعده را با دکتر نهایی کنید.",
-            evidenceFa = "بر اساس ${faNum(certainSnack.size)} میان‌وعده " +
-                "با اندازه‌گیری بعدی، اعتماد مدل به انسولین فعال الان " +
-                "${faNum(trust * 100)}٪ است.",
+            textFa = "اثر انسولین قبلی در میان‌وعده با انتظار فرق " +
+                "داشته؛ با دکتر بررسی کن. دوز را خودت عوض نکن.",
+            evidenceFa = "در ${faNum(certainSnack.size)} میان‌وعده " +
+                "اخیر با اندازه‌گیری بعدی، این فرق دیده شده.",
             confidence = evidenceConfidence(
                 certainSnack.size, certainSnack.size,
             ),
@@ -937,13 +972,12 @@ fun computeLearning(
     ) {
         suggestions += LearningSuggestion(
             id = "fat-protein-late-rise",
-            textFa = "بعد غذای پرچرب/پرپروتئین قند چند بار دیرتر بالا " +
-                "رفته است؛ اندازه‌گیری دیررس را نگه دارید و درباره " +
-                "برنامه غذای پرچرب با دکتر صحبت کنید. دوز را خودتان عوض نکنید.",
-            evidenceFa = "از ${faNum(lateWindow.size)} وعده پرچرب اخیر " +
-                "با اندازه‌گیری دیررس، ${faNum(lateWindowHigh.size)} " +
-                "وعده در ۳ تا ۵ ساعت بعد بالا بوده است. این بالا رفتن " +
-                "دیررس جدا از ضریب اصلی وعده حساب می‌شود.",
+            textFa = "بعد از غذای چرب قند چند بار دیرتر بالا رفته؛ " +
+                "چک قند ۳ تا ۴ ساعت بعدش یادت نرود و با دکتر صحبت " +
+                "کن. دوز را خودت عوض نکن.",
+            evidenceFa = "در ${faNum(lateWindow.size)} وعده چرب اخیر، " +
+                "${faNum(lateWindowHigh.size)} بار قند ۳ تا ۵ ساعت " +
+                "بعد بالا بوده.",
             confidence = evidenceConfidence(
                 lateWindowHigh.size, lateWindow.size,
             ),
@@ -965,11 +999,9 @@ fun computeLearning(
                     "نکرده است؛ اندازه‌گیری دیررس را نگه دارید و با دکتر " +
                     "صحبت کنید."
             },
-            evidenceFa = "میانگین بالا رفتن دیررس در " +
-                "${faNum(tipWith.episodes)} وعده با پیشنهاد " +
-                "${faNum(tipWith.avgLateRise)} و در " +
-                "${faNum(tipWithout.episodes)} وعده بدون پیشنهاد " +
-                "${faNum(tipWithout.avgLateRise)} بوده است.",
+            evidenceFa = "در ${faNum(tipWith.episodes)} وعده با " +
+                "پیشنهاد ساده و ${faNum(tipWithout.episodes)} وعده " +
+                "بدون آن، این فرق دیده شده.",
             confidence = Confidence.MEDIUM,
             sampleCount = tipWith.episodes + tipWithout.episodes,
             patternCount = min(tipWith.episodes, tipWithout.episodes),
@@ -1003,13 +1035,12 @@ fun computeLearning(
     ) {
         suggestions += LearningSuggestion(
             id = "morning-rise",
-            textFa = "قند از شب تا ناشتا چند بار زیاد بالا رفته است " +
-                "(پدیده صبحگاهی)؛ درباره ساعت و مقدار انسولین پایه با " +
-                "دکتر صحبت کنید؛ خودتان تغییرش ندهید.",
-            evidenceFa = "از ${faNum(mrPairs)} شب با تست شب و ناشتا، " +
-                "${faNum(mrRises)} شب بالا رفتن ۵۰ یا بیشتر بوده، " +
-                "${faNum(mrHighRises)} شب ناشتا بالای ۱۸۰ تمام شده و " +
-                "میانگین تغییر ${faNum(morningAvg ?: 0)} است.",
+            textFa = "قند از شب تا صبح چند بار زیاد بالا رفته؛ " +
+                "درباره ساعت و مقدار انسولین پایه با دکتر صحبت کن. " +
+                "دوز را خودت عوض نکن.",
+            evidenceFa = "در ${faNum(mrPairs)} شب اخیر، " +
+                "${faNum(mrRises)} بار قند تا صبح زیاد بالا رفته و " +
+                "${faNum(mrHighRises)} بار ناشتا بالای ۱۸۰ بوده.",
             confidence = evidenceConfidence(mrHighRises, mrPairs),
             sampleCount = mrPairs, patternCount = mrHighRises,
         )
@@ -1030,11 +1061,12 @@ fun computeLearning(
     if (hypoCount14d >= 2) {
         suggestions += LearningSuggestion(
             id = "hypo-pattern",
-            textFa = "افت قند در دو هفته اخیر تکرار شده است؛ برنامه " +
-                "درمان افت و گلوکاگون را با دکتر قطعی کنید و علت‌ها را " +
-                "در گزارش ببینید.",
-            evidenceFa = "${faNum(hypoCount14d)} مورد افت قند یا عدد " +
-                "زیر ${faNum(opts.hypoThreshold)} در ۱۴ روز اخیر ثبت شده است.",
+            textFa = "افت قند در دو هفته اخیر تکرار شده؛ برنامه " +
+                "درمان افت و گلوکاگون را با دکتر قطعی کن. " +
+                "دوز را خودت عوض نکن.",
+            evidenceFa = "در ۱۴ روز اخیر ${faNum(hypoCount14d)} بار " +
+                "افت قند یا عدد زیر ${faNum(opts.hypoThreshold)} " +
+                "ثبت شده.",
             confidence = evidenceConfidence(hypoCount14d, hypoCount14d),
             sampleCount = hypoCount14d, patternCount = hypoCount14d,
         )
@@ -1060,12 +1092,12 @@ fun computeLearning(
     if (basalMinutes.size >= 4 && basalSpread != null && basalSpread > 60) {
         suggestions += LearningSuggestion(
             id = "basal-timing-spread",
-            textFa = "ساعت انسولین پایه در روزهای اخیر خیلی جابه‌جا شده " +
-                "است؛ ساعت ثابت را با دکتر نهایی کنید تا ناشتا قابل " +
-                "قضاوت باشد.",
-            evidenceFa = "از ${faNum(basalMinutes.size)} تزریق پایه در " +
-                "۱۴ روز، یک تزریق ${faNum(basalSpread)} دقیقه با ساعت " +
-                "معمول فاصله داشته است.",
+            textFa = "ساعت انسولین پایه در روزهای اخیر خیلی جابه‌جا " +
+                "شده؛ هر روز همان ساعت بزن و با دکتر صحبت کن. " +
+                "دوز را خودت عوض نکن.",
+            evidenceFa = "در ${faNum(basalMinutes.size)} تزریق پایه " +
+                "در ۱۴ روز، ساعت یک تزریق ${faNum(basalSpread)} " +
+                "دقیقه با ساعت معمول فاصله داشته.",
             confidence = Confidence.MEDIUM,
             sampleCount = basalMinutes.size, patternCount = 1,
         )
@@ -1146,17 +1178,17 @@ fun learningDoseInput(
     snackCoefficient: Double,
 ): LearningDoseInput? {
     if (!state.enabled) return null
+    /* Sol smartness audit: learning must NEVER change the dose.
+       Bias/trust are neutralised here so no toggle combination can
+       reach the dose engine; patterns stay suggestion-only for
+       discussion with the doctor. */
     return LearningDoseInput(
-        iobTrust = state.iobTrust,
-        biasUnits = snackBiasUnits(
-            state.certainSnackEpisodes,
-            state.mealBias[MealKey.SNACK] ?: 0.0,
-            correctionDivisor, snackCoefficient,
-        ),
+        iobTrust = 1.0,
+        biasUnits = 0.0,
         similarHigh = state.similarHigh?.let {
             SimilarHigh(it.startGlucose, it.endGlucose, it.carbsG)
         },
-        applyToDose = settings.applyToDose,
-        doctorConfirmed = settings.doctorConfirmed,
+        applyToDose = false,
+        doctorConfirmed = false,
     )
 }

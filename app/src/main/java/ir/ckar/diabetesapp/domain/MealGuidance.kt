@@ -37,7 +37,7 @@ fun activeRapidInsulinUnits(
 ): Double {
     val durMs = (durationHours.coerceIn(1.0, 8.0) * 3_600_000.0)
     var total = 0.0
-    for (e in entries) {
+    for (e in entries.distinctBy { it.key }) {
         if (!e.trusted || e.deletedAtMs != null) continue
         if (e.kind != EntryKind.MEAL || e.status != "injected") continue
         val units = e.actualUnits ?: e.finalUnits ?: continue
@@ -93,9 +93,14 @@ fun computeMealGuidance(
         tehranTimeFa(it.second)
     }
 
+    val lowSafetyBound = maxOf(settings.hypoThreshold + 15.0, 85.0)
     val recentHypo = trusted.any {
         it.kind == EntryKind.HYPO && nowMs - it.occurredAtMs in 0..90 * 60_000L
     }
+    /* Sol audit: a recovered hypo (newer reading back in range)
+       must not keep the «قند پایین است» title. */
+    val hypoRecovered = recentHypo && lastGlucose != null &&
+        lastGlucose > lowSafetyBound
 
     val previousMeal = trusted
         .filter {
@@ -110,9 +115,10 @@ fun computeMealGuidance(
         trusted, nowMs, settings.snackRule.insulinDurationHours,
     )
 
-    val lowSafetyBound = maxOf(settings.hypoThreshold + 15.0, 85.0)
     // 1. Safety first: low / near-low glucose or recent hypo.
-    if (recentHypo || (lastGlucose != null && lastGlucose <= lowSafetyBound)) {
+    if ((recentHypo && !hypoRecovered) ||
+        (lastGlucose != null && lastGlucose <= lowSafetyBound)
+    ) {
         return MealGuidance(
             titleFa = "قند پایین است",
             messageFa = "یک خوراکی شیرین کنار دستت باشد.",
@@ -134,7 +140,7 @@ fun computeMealGuidance(
     }
 
     // 3. Elevated glucose or previous high-carb meal with upper-normal glucose.
-    val lastTwoHourHigh = trusted
+    val lastTwoHourEntry = trusted
         .filter {
             it.kind == EntryKind.GLUCOSE &&
                 !it.isContextOnly &&
@@ -144,8 +150,15 @@ fun computeMealGuidance(
                 0..90 * 60_000L
         }
         .maxByOrNull { it.glucoseMeasuredAtMs ?: it.occurredAtMs }
-        ?.glucose
-        ?.let { it > settings.threshold } == true
+    /* test47: a newer valid reading at/below threshold supersedes
+       the two-hour high — no «قند بالاست» beside «آخرین قند ۱۲۰». */
+    val lastTwoHourHigh = lastTwoHourEntry != null &&
+        lastTwoHourEntry.glucose!! > settings.threshold &&
+        !(latestGlucoseEntry != null &&
+            latestGlucoseEntry.second >
+                (lastTwoHourEntry.glucoseMeasuredAtMs
+                    ?: lastTwoHourEntry.occurredAtMs) &&
+            latestGlucoseEntry.first.glucose!! <= settings.threshold)
 
     val prevHighCarb = (previousMeal?.foodUnits ?: 0.0) >= 4.0
 

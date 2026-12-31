@@ -67,6 +67,7 @@ fun MoreScreen(onNavigate: (Destination) -> Unit) {
         SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY) }
         SecondaryButton("راهنمای سریع مادر", iconRes = R.drawable.ic_book) { onNavigate(Destination.MOTHER_GUIDE) }
         SecondaryButton("راهنمای مدیر", iconRes = R.drawable.ic_book) { onNavigate(Destination.MANAGER_GUIDE) }
+        SecondaryButton("رنگ و ظاهر برنامه", iconRes = R.drawable.ic_settings) { onNavigate(Destination.APPEARANCE) }
         SecondaryButton("ویجت و ساعت هوشمند", iconRes = R.drawable.ic_info) { onNavigate(Destination.WIDGET_GUIDE) }
         SecondaryButton("تنظیمات مدیر", iconRes = R.drawable.ic_settings) { onNavigate(Destination.MANAGER_PIN) }
     }
@@ -382,13 +383,13 @@ fun AlarmsPermissionsScreen(
     ) {
         ScreenTitle("آلارم‌ها و اجازه‌ها")
         if (state.notificationsGranted) {
-            InfoCard("اجازه اعلان داده شده؛ آلارم با برنامه بسته هم می‌آید.", Tone.GOOD)
+            InfoCard("اجازه اعلان داده شده است. این به‌تنهایی رسیدن و صدای آلارم را تضمین نمی‌کند؛ بقیه اجازه‌ها و تست پایین را هم ببین.", Tone.GOOD, alwaysExpanded = true)
         } else {
             InfoCard("اجازه اعلان داده نشده؛ آلارم با برنامه بسته نمی‌آید.", Tone.DANGER)
             BigButton("اجازه اعلان بده", iconRes = R.drawable.ic_alarm) { onRequestNotifications() }
         }
         if (state.exactAlarmGranted) {
-            InfoCard("آلارم دقیق فعال است؛ سر وقت می‌آید.", Tone.GOOD)
+            InfoCard("آلارم دقیق فعال است؛ زمان‌بندی دقیق مجاز است، ولی تحویل نهایی به گوشی و بقیه اجازه‌ها هم بستگی دارد.", Tone.GOOD, alwaysExpanded = true)
         } else {
             InfoCard("آلارم دقیق فعال نیست؛ ممکن است چند دقیقه دیر بیاید.", Tone.WARN)
             SecondaryButton("فعال کردن آلارم دقیق", iconRes = R.drawable.ic_clock) { onOpenExactAlarmSettings() }
@@ -398,13 +399,13 @@ fun AlarmsPermissionsScreen(
             SecondaryButton("تنظیم باتری") { onOpenBatterySettings() }
         }
         if (state.fullScreenGranted) {
-            InfoCard("آلارم تمام‌صفحه فعال است؛ روی صفحه قفل هم باز می‌شود.", Tone.GOOD)
+            InfoCard("آلارم تمام‌صفحه فعال است؛ اجازه بازشدن روی صفحه قفل هست، ولی نمایش نهایی را تست آلارم مشخص می‌کند.", Tone.GOOD, alwaysExpanded = true)
         } else {
             InfoCard("آلارم تمام‌صفحه فعال نیست؛ آلارم فقط به صورت اعلان می‌آید و ممکن است دیده نشود.", Tone.WARN)
             SecondaryButton("فعال کردن آلارم تمام‌صفحه", iconRes = R.drawable.ic_alarm) { onOpenFullScreenSettings() }
         }
         if (state.dndAccessGranted) {
-            InfoCard("اجازه مزاحم نشوید داده شده؛ آلارم قند حتی در سایلنت و مزاحم نشوید با صدا می‌آید.", Tone.GOOD)
+            InfoCard("اجازه مزاحم نشوید داده شده است؛ عبور از سایلنت مجاز است، ولی صدای نهایی به تنظیم صدای گوشی هم بستگی دارد.", Tone.GOOD, alwaysExpanded = true)
         } else {
             InfoCard("اجازه مزاحم نشوید داده نشده؛ در حالت مزاحم نشوید ممکن است صدای آلارم نیاید. در صفحه بعد برنامه دیابت را روشن کن.", Tone.WARN)
             SecondaryButton("اجازه صدای آلارم در مزاحم نشوید", iconRes = R.drawable.ic_alarm) { onOpenDndSettings() }
@@ -417,7 +418,15 @@ fun AlarmsPermissionsScreen(
                 "عدد قند را می‌شود از خود اعلان یا ساعت هم ثبت کرد.",
             Tone.PLAIN,
         )
-        state.testAlarmFa?.let { InfoCard(it, Tone.PLAIN) }
+        InfoCard(
+            "جمع‌بندی: اجازه اعلان، آلارم دقیق، تمام‌صفحه و عبور از مزاحم نشوید هر کدام جدا هستند؛ هیچ‌کدام به‌تنهایی رسیدن، زمان یا صدای آلارم را تضمین نمی‌کند. نتیجه واقعی فقط با تست آلارم روی همین گوشی معلوم می‌شود.",
+            Tone.WARN, titleFa = "هیچ اجازه‌ای به‌تنهایی کافی نیست",
+            alwaysExpanded = true,
+        )
+        state.testAlarmFa?.let {
+            InfoCard(it, Tone.PLAIN, titleFa = "نتیجه تست آلارم",
+                alwaysExpanded = true)
+        }
         SecondaryButton("تست آلارم یک دقیقه دیگر", iconRes = R.drawable.ic_alarm) { onTestAlarm() }
     }
 }
@@ -553,7 +562,8 @@ fun PairingScreen(
                         ) { onRetryFailed(item.id, dupReason) }
                         if (confirmDeleteId == item.id) {
                             Text("این ثبت اشتباه حذف شود؟ روی سرور نیست.")
-                            BigButton("بله، حذف کن", danger = true) {
+                            BigButton("بله، حذف کن", danger = true,
+                                enabled = !state.busy) {
                                 confirmDeleteId = null; onDeleteFailed(item.id)
                             }
                             SecondaryButton("نه، نگه دار") {
@@ -577,10 +587,12 @@ fun PairingScreen(
                 Tone.GOOD,
             )
             if (!confirmDisconnect) {
-                SecondaryButton("قطع اتصال از سرور خانواده") { confirmDisconnect = true }
+                SecondaryButton("قطع اتصال از سرور خانواده",
+                    enabled = !state.busy) { confirmDisconnect = true }
             } else {
                 InfoCard("با قطع اتصال، دفتر روی گوشی و سرور هر دو می‌مانند و برنامه در حالت محلی ادامه می‌دهد. دسترسی این گوشی روی سرور با این کار باطل نمی‌شود؛ برای باطل‌کردنش مدیر سرور باید دستگاه را همان‌جا باطل کند.", Tone.WARN, titleFa = "قطع اتصال یعنی چه؟", summaryFa = "دفتر روی گوشی و سرور هر دو می‌مانند.")
-                BigButton("بله، قطع کن", danger = true) { onDisconnect() }
+                BigButton("بله، قطع کن", danger = true,
+                    enabled = !state.busy) { onDisconnect() }
                 SecondaryButton("نه، وصل بماند") { confirmDisconnect = false }
             }
         } else {
@@ -602,9 +614,17 @@ fun PairingScreen(
                 label = { Text("نام این گوشی") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             )
+            var showCode by remember { mutableStateOf(false) }
             OutlinedTextField(
                 value = code, onValueChange = { code = it },
                 label = { Text("کد یک‌بارمصرف جفت‌سازی") },
+                visualTransformation = if (showCode) {
+                    androidx.compose.ui.text.input
+                        .VisualTransformation.None
+                } else {
+                    androidx.compose.ui.text.input
+                        .PasswordVisualTransformation()
+                },
                 supportingText = {
                     Text("کد حرف و عدد دارد؛ همان‌طور که مدیر سرور داده بنویس.")
                 },
@@ -617,6 +637,9 @@ fun PairingScreen(
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             )
+            SecondaryButton(
+                if (showCode) "پوشاندن کد" else "نمایش موقت کد",
+            ) { showCode = !showCode }
         }
     }
 }

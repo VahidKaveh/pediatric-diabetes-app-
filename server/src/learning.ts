@@ -363,17 +363,19 @@ export function computeLearning(
       // Unverified imports and server-refused queue entries never teach.
       if (e.payload?.unverifiedImport === true) return false;
       if (e.payload?._queueFailed) return false;
+      // test48: validity first — a deleted copy must not reserve
+      // the dedupe key and drop the live version with it.
+      if (e.deletedAt) return false;
       const mut = (e as { clientMutationId?: unknown }).clientMutationId;
       const dedupeKey = typeof mut === "string" && mut
         ? `mut:${mut}`
         : e.kind === "meal"
-          ? `meal:${e.occurredAt}:${e.status}:${String(e.payload?.glucose)}:${String(e.payload?.foodUnits)}`
+          ? `meal:${e.occurredAt}:${String(e.payload?.meal)}:${e.status}:${String(e.payload?.glucose)}:${String(e.payload?.foodUnits)}`
           : null;
       if (dedupeKey) {
         if (seenEpisodeKeys.has(dedupeKey)) return false;
         seenEpisodeKeys.add(dedupeKey);
       }
-      if (e.deletedAt) return false;
       const t = new Date(e.occurredAt).getTime();
       return Number.isFinite(t) && t < beforeMs && t >= windowStart - DAY_MS;
     })
@@ -405,18 +407,23 @@ export function computeLearning(
   const episodes: MealEpisode[] = [];
 
   const injectedBefore = (atMs: number, excludeId: number | string) => {
-    let best: { units: number; atMs: number } | null = null;
+    // test48: active insulin is the SUM over every still-active
+    // rapid (quadratic), identical to Android. Two 4u doses at
+    // 12:00 and 13:00 are 3.25u active at 14:00, not 2.25u.
+    let best: { units: number; atMs: number; activeSum: number } | null = null;
+    let activeSum = 0;
     for (const e of entries) {
       if (e.kind !== "meal" || e.status !== "injected") continue;
       if ((e.id ?? e.occurredAt) === excludeId) continue;
       const t = new Date(e.occurredAt).getTime();
       if (t >= atMs) continue;
       const units = num(e.payload.actualUnits) ?? num(e.payload.finalUnits);
-      if (units !== null && units > 0 && (!best || t > best.atMs)) {
-        best = { units, atMs: t };
-      }
+      if (units === null || units <= 0) continue;
+      if (!best || t > best.atMs) best = { units, atMs: t, activeSum: 0 };
+      const tau = (atMs - t) / 60000 / durationMinutes;
+      if (tau < 1) activeSum += units * (1 - tau) * (1 - tau);
     }
-    return best;
+    return best ? { ...best, activeSum } : null;
   };
 
   const claimedEndpoints = new Set<string>();
@@ -459,8 +466,7 @@ export function computeLearning(
     const rawDose = num(e.payload.raw) ?? foodUnits * coeff;
     const prev = injectedBefore(atMs, e.id ?? e.occurredAt);
     const minutesSinceRapid = prev ? (atMs - prev.atMs) / 60000 : null;
-    const activeAtMeal = prev && minutesSinceRapid !== null
-      ? prev.units * Math.pow(Math.max(0, 1 - minutesSinceRapid / durationMinutes), 2) : 0;
+    const activeAtMeal = prev ? prev.activeSum : 0;
     const itemNames = Array.isArray(e.payload.items)
       ? (e.payload.items as Record<string, unknown>[])
         .map((it) => (typeof it?.name === "string" ? it.name.trim() : ""))
@@ -491,8 +497,19 @@ export function computeLearning(
       });
       const hypoBetween = entries.some((o) => o.kind === "hypo"
         && new Date(o.occurredAt).getTime() > atMs
-        && new Date(o.occurredAt).getTime() < endpoint.atMs);
+        && new Date(o.occurredAt).getTime() < endpoint.atMs)
+        || readings.some((r) => r.entryId !== (e.id ?? e.occurredAt)
+          && r.glucose < opts.hypoThreshold
+          && r.atMs > atMs && r.atMs < endpoint.atMs);
+      const rapidBetween = entries.some((o) => {
+        if (o.kind !== "meal" || (o.id ?? o.occurredAt) === (e.id ?? e.occurredAt)) return false;
+        if (o.status !== "injected") return false;
+        const t = new Date(o.occurredAt).getTime();
+        return t > atMs + 10 * 60000 && t < endpoint.atMs
+          && ((num(o.payload.actualUnits) ?? num(o.payload.finalUnits) ?? 0) > 0);
+      });
       if (otherFood) uncertainReasonFa = "بین این وعده و اندازه‌گیری بعدی خوراکی دیگری ثبت شده است.";
+      else if (rapidBetween) uncertainReasonFa = "بین این وعده و اندازه‌گیری بعدی انسولین دیگری تزریق شده است.";
       else if (hypoBetween) uncertainReasonFa = "بین این وعده و اندازه‌گیری بعدی افت قند ثبت شده است.";
       else if (unknownCarbs) uncertainReasonFa = "کربوهیدرات یکی از خوراکی‌ها نامشخص بوده است.";
     }
@@ -521,8 +538,18 @@ export function computeLearning(
         });
         const hypoLate = entries.some((o) => o.kind === "hypo"
           && new Date(o.occurredAt).getTime() > atMs
-          && new Date(o.occurredAt).getTime() < late.atMs);
-        lateCertain = !otherFoodLate && !hypoLate && !unknownCarbs;
+          && new Date(o.occurredAt).getTime() < late.atMs)
+          || readings.some((r) => r.entryId !== (e.id ?? e.occurredAt)
+            && r.glucose < opts.hypoThreshold
+            && r.atMs > atMs && r.atMs < late.atMs);
+        const rapidLate = entries.some((o) => {
+          if (o.kind !== "meal" || (o.id ?? o.occurredAt) === (e.id ?? e.occurredAt)) return false;
+          if (o.status !== "injected") return false;
+          const t = new Date(o.occurredAt).getTime();
+          return t > atMs + 10 * 60000 && t < late.atMs
+            && ((num(o.payload.actualUnits) ?? num(o.payload.finalUnits) ?? 0) > 0);
+        });
+        lateCertain = !otherFoodLate && !hypoLate && !rapidLate && !unknownCarbs;
       }
     }
     const storedLatePrediction = (e.payload.prediction
@@ -697,7 +724,11 @@ export function computeLearning(
     }
   }
 
-  const recentReadings = readings.filter((r) => r.atMs >= beforeMs - 14 * DAY_MS);
+  // test48: reset boundary identical to Android — readings at or
+  // before the reset never enter recent stats.
+  const recentReadings = readings.filter((r) =>
+    r.atMs >= beforeMs - 14 * DAY_MS && r.atMs < beforeMs
+    && (!Number.isFinite(resetMs) || r.atMs > resetMs));
   const fasting = patternStats(recentReadings, ["ناشتا / قبل صبحانه", "ناشتا"], opts.hypoThreshold);
   const bedtime = patternStats(recentReadings, ["قبل خواب"], opts.hypoThreshold);
   const night = patternStats(recentReadings, ["۳ بامداد"], opts.hypoThreshold);

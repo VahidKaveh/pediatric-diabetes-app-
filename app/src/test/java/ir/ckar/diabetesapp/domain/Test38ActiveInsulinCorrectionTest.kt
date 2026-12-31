@@ -230,13 +230,13 @@ class Test38ActiveInsulinCorrectionTest {
         assertEquals(3.0, plain.suggestedUnits, 0.001)
     }
 
-    @Test fun standaloneCorrectionFormulaEqualsFinal() {
+    @Test fun standaloneCorrectionFormulaShownNotActionable() {
         val dec = decideStandaloneCorrection(
             239.0, t("2026-01-12T15:33"), emptyList(), dose, 1.7, "",
         )
-        assertEquals(PostMealCorrectionOutcome.INJECT, dec.outcome)
+        assertEquals(PostMealCorrectionOutcome.BLOCKED, dec.outcome)
         assertEquals(2.0, dec.formulaUnits, 0.001)
-        assertEquals(2.0, dec.suggestedUnits, 0.001)
+        assertEquals(0.0, dec.suggestedUnits, 0.001)
         assertEquals(0.0, dec.deductionUnits, 0.001)
     }
 
@@ -314,6 +314,52 @@ class Test38ActiveInsulinCorrectionTest {
             true,
             pendingDuplicateWarning(plainMeal, todayEntries(), 3.0),
         )
+    }
+
+    @Test fun spacingWarningShowsPairTotalNotFirstDoseOnly() {
+        // 2026-12-31 witness: 7u breakfast 10:03, 7u snack
+        // 11:44 (server occurred time; confirmation 11:47),
+        // glucose 179 at 12:43, card seen 12:46. Quadratic 4 h
+        // model: first 7x(77/240)^2=0.72, second
+        // 7x(178/240)^2=3.85, total 4.57. The old card printed
+        // only 0.7 as if that were all active insulin.
+        val pair = listOf(
+            injected("bf", "2026-01-12T10:03", MealKey.BREAKFAST, 7.0),
+            injected("sn", "2026-01-12T11:44", MealKey.SNACK, 7.0),
+        )
+        val warning = todaySummary(
+            pair, t("2026-01-12T12:46"),
+        ).injectionWarningFa!!
+        assertTrue(warning.contains("۱۰۱"))
+        assertTrue(warning.contains("مجموع اثرشان"))
+        assertTrue(warning.contains("۴٫۶"))
+        // Correction arithmetic for the same moment stays plain:
+        // (179-150)/100x2 = 0.58 -> 1u, merged with lunch, and
+        // no separate correction is suggested by this card.
+        assertEquals(
+            1.0,
+            roundDoctor(0.58, 1.0, 179.0, 150.0),
+            0.001,
+        )
+    }
+
+    @Test fun notInjectedCorrectionDoesNotHidePairTotal() {
+        val pair = listOf(
+            injected("bf", "2026-01-12T10:03", MealKey.BREAKFAST, 7.0),
+            injected("sn", "2026-01-12T11:44", MealKey.SNACK, 7.0),
+            LogEntry(
+                id = "corr", clientMutationId = "corr",
+                kind = EntryKind.MEAL, status = "not_injected",
+                occurredAtMs = t("2026-01-12T12:10"),
+                meal = MealKey.BREAKFAST, finalUnits = 1.0,
+                dosePurpose = LogEntry.POST_MEAL_CORRECTION_PURPOSE,
+                correctionForEntryKey = "bf",
+            ),
+        )
+        val warning = todaySummary(
+            pair, t("2026-01-12T12:46"),
+        ).injectionWarningFa
+        assertTrue(warning != null && warning.contains("۴٫۶"))
     }
 
     @Test fun spacingWarningAtExactly120Gap() {

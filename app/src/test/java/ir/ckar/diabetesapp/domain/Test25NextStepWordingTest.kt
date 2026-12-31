@@ -62,7 +62,7 @@ class Test25NextStepWordingTest {
             entries, tehranWallToMs("2027-01-10T19:20")!!,
         ).injectionWarningFa
         assertTrue(warning != null)
-        assertTrue(warning!!.contains("انسولین قبلی هنوز اثر دارد"))
+        assertTrue(warning!!.contains("مجموع اثرشان"))
         assertTrue(warning.contains("برای تزریق بعدی اول با برنامه حساب کن"))
         assertFalse(warning.contains("هشدار:"))
         assertFalse(warning.contains("دوباره نزن"))

@@ -90,6 +90,8 @@ sealed interface SnackFlowState {
     data class ZeroCarb(
         val lastGlucose: LastGlucoseReading?,
         val ageMinutes: Int?,
+        /* test47: exact age; 30:24 must not read as fresh. */
+        val exactAgeMinutes: Double? = null,
     ) : SnackFlowState
 
     data class CarbNeedsFresh(
@@ -121,7 +123,8 @@ fun snackFlowState(
         ((foodUnits <= 0 && carbsG <= 7) ||
             (foodUnits <= 0.15 && carbsG <= 3))
     ) {
-        return SnackFlowState.ZeroCarb(lastGlucose, age?.ageMinutes)
+        return SnackFlowState.ZeroCarb(
+            lastGlucose, age?.ageMinutes, age?.exactAgeMinutes)
     }
     if (lastGlucose == null || age == null || age.stale) {
         return SnackFlowState.CarbNeedsFresh(
@@ -146,9 +149,13 @@ fun snackFlowMessageFa(state: SnackFlowState): String = when (state) {
                     "${tehranTimeFa(last.measuredAtMs)} بالا بوده است؛ " +
                     "قند تازه بگیر تا اصلاحی حساب شود."
             last != null ->
-                if ((state.ageMinutes ?: 999) <= GLUCOSE_FRESH_MINUTES) {
-                    "این خوراکی انسولین غذا نمی‌خواهد؛ قند تازه اگر بالای " +
-                        "اصلاحی طبق دستور پزشک حساب می‌شود."
+                if ((state.exactAgeMinutes
+                        ?: (state.ageMinutes ?: 999).toDouble()) <=
+                    GLUCOSE_FRESH_MINUTES
+                ) {
+                    "این خوراکی انسولین غذا نمی‌خواهد؛ اگر قند تازه " +
+                        "بالا بود، اصلاحی فقط همراه غذا یا در چک دو " +
+                        "ساعت بعد وعده حساب می‌شود."
                 } else {
                     "این خوراکی انسولین نمی‌خواهد؛ قند قبلی کهنه فقط برای " +
                         "و در محاسبه اعمال نمی‌شود."

@@ -95,7 +95,8 @@ class Test7RegressionTest {
     @Test fun freshSettingsMapIsComplete() {
         val map = settingsToMap(settingsFromMap(null), null)
         val dose = map["dose"] as Map<*, *>
-        assertNotNull(dose["correctionCoefficient"])
+        /* test48: key present, null = no separate coefficient. */
+        assertTrue(dose.containsKey("correctionCoefficient"))
         val reminders = map["reminders"] as Map<*, *>
         listOf("basal", "beforeMeal", "twoHour", "bedtime", "night")
             .forEach { assertTrue(it, reminders.containsKey(it)) }

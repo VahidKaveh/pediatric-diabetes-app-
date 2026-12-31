@@ -27,17 +27,35 @@ object ReportExporter {
     private fun exportDir(context: Context): File =
         File(context.cacheDir, "reports").apply {
             mkdirs()
-            // Old reports carry medical data: keep only the newest.
+            /* test48: every export is a NEW immutable file (unique
+               name below), so a previously shared URI can never
+               start serving a newer report. Cleanup keeps the
+               newest few and anything under a week old. */
+            val cutoff = System.currentTimeMillis() - 7 * 86400000L
             listFiles()?.sortedByDescending { it.lastModified() }
-                ?.drop(1)?.forEach { runCatching { it.delete() } }
+                ?.drop(10)
+                ?.filter { it.lastModified() < cutoff }
+                ?.forEach { runCatching { it.delete() } }
         }
+
+    /** Unique immutable export name: report-<ts>-<rand>.pdf */
+    private fun uniqueFile(context: Context, fileName: String): File {
+        val safe = safeName(fileName)
+        val dot = safe.lastIndexOf('.')
+        val base = if (dot > 0) safe.substring(0, dot) else safe
+        val ext = if (dot > 0) safe.substring(dot) else ""
+        val stamp = System.currentTimeMillis().toString(36) + "-" +
+            (0..5).map { "0123456789abcdef".random() }
+                .joinToString("")
+        return File(exportDir(context), "$base-$stamp$ext")
+    }
     /** Safe file name: no path separators/traversal from any caller. */
     private fun safeName(fileName: String): String =
         fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
             .trim('.').ifEmpty { "report" }
 
     fun writeCsv(context: Context, fileName: String, rows: List<List<String>>): File {
-        val file = File(exportDir(context), safeName(fileName))
+        val file = uniqueFile(context, fileName)
         file.writeText(
             buildString {
                 append('\uFEFF') // UTF-8 BOM so spreadsheet apps read Persian correctly
@@ -47,7 +65,10 @@ object ReportExporter {
                         val cell = if (raw.isNotEmpty() &&
                             raw[0] in "=+-@\t\r") "'$raw" else raw
                         val escaped = cell.replace("\"", "\"\"")
-                        if (cell.any { it == ',' || it == '"' || it == '\n' }) "\"$escaped\"" else escaped
+                        if (cell.any {
+                                it == ',' || it == '"' ||
+                                    it == '\n' || it == '\r'
+                            }) "\"$escaped\"" else escaped
                     })
                     append('\n')
                 }
@@ -81,8 +102,10 @@ object ReportExporter {
         val rounded = if (decimals <= 0) {
             kotlin.math.round(value).toLong().toString()
         } else {
-            val v = kotlin.math.round(value * 10) / 10
-            if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+            val scale = Math.pow(10.0, decimals.toDouble())
+            val v = kotlin.math.round(value * scale) / scale
+            if (v % 1.0 == 0.0) v.toLong().toString()
+            else v.toString().trimEnd('0').trimEnd('.')
         }
         return rounded
     }
@@ -274,6 +297,17 @@ object ReportExporter {
                 // (header repeated) instead of clipping off-page.
                 var offset = 0
                 val totalLines = wrapped.maxOf { it.size }
+                /* Short rows never split across pages: a food row
+                   stranded at a page foot produced a clipped,
+                   near-empty continuation row. Only a row taller
+                   than a whole page may split. */
+                val fullRowH = maxOf(26f, totalLines * 14f + 8f)
+                val pageAvail = pageHeight - margin - 6f -
+                    (margin + groupH + subH)
+                if (fullRowH <= pageAvail &&
+                    y + fullRowH > pageHeight - margin - 6f) {
+                    newPage(); drawHeader()
+                }
                 while (offset < totalLines) {
                     val remaining = totalLines - offset
                     var fit = remaining
@@ -286,6 +320,16 @@ object ReportExporter {
                             continue
                         }
                         fit = minOf(fit, remaining)
+                        /* test48: value+time pairs are unbreakable
+                           2-line blocks; never strand a value at a
+                           page foot with its time on the next page. */
+                        if (fit < remaining && fit % 2 == 1) {
+                            fit -= 1
+                            if (fit < 2) {
+                                newPage(); drawHeader()
+                                continue
+                            }
+                        }
                         rowH = maxOf(26f, fit * 14f + 8f)
                     }
                     val c = canvas!!
@@ -296,8 +340,13 @@ object ReportExporter {
                     for (k in columns.indices) {
                         val left = lefts[k]; val w = columns[k].width
                         c.drawRect(left, y, left + w, y + rowH, gridPaint)
-                        val lines = wrapped[k]
-                            .drop(offset).take(fit)
+                        /* Continuation segments repeat the date
+                           cell so a split row is never anonymous. */
+                        val lines = if (k == 0 && offset > 0) {
+                            wrapped[k]
+                        } else {
+                            wrapped[k].drop(offset).take(fit)
+                        }
                         val startY = y + (rowH - lines.size * 14f) / 2f + 11f
                         c.save()
                         c.clipRect(left + 2f, y, left + w - 2f, y + rowH)
@@ -393,9 +442,9 @@ object ReportExporter {
                     listOf(r.itemsFa.ifBlank { "—" }),
                     listOf(numCell(r.foodUnits, 1)),
                     listOf(numCell(r.carbsG, 1)),
-                    listOf(numCell(r.glucose)),
+                    listOf(numCell(r.glucose, 1)),
                     listOf(numCell(r.insulinUnits, 1)),
-                    listOf(numCell(r.coefficient, 1)),
+                    listOf(numCell(r.coefficient, 2)),
                 )
             },
             foodColumns.indices.map {
@@ -417,14 +466,14 @@ object ReportExporter {
             }
         }
         canvas?.let { document.finishPage(currentPage!!) }
-        val file = File(exportDir(context), safeName(fileName))
+        val file = uniqueFile(context, fileName)
         FileOutputStream(file).use { document.writeTo(it) }
         document.close()
         return file
     }
 
     fun writeTextFile(context: Context, fileName: String, content: String): File {
-        val file = File(exportDir(context), safeName(fileName))
+        val file = uniqueFile(context, fileName)
         file.writeText(content, Charsets.UTF_8)
         return file
     }

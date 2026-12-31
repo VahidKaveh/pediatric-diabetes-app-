@@ -48,11 +48,28 @@ data class FamilyMessage(
     fun isForRole(role: FamilyDeviceRole): Boolean =
         targetRole == FamilyDeviceRole.ALL || targetRole == role
 
-    fun isReadBy(role: FamilyDeviceRole): Boolean =
-        role.wire in readBy
+    /** test48: receipts are device-scoped. Two phones with the
+     *  same role: one's «دیدم» must not close the message on the
+     *  other. Legacy role-only receipts (no device-scoped key for
+     *  that role anywhere) still count, so old messages do not
+     *  resurrect as unread. */
+    fun isReadBy(role: FamilyDeviceRole, deviceId: String? = null): Boolean {
+        if (deviceId.isNullOrBlank()) return role.wire in readBy
+        val own = "${role.wire}@$deviceId"
+        if (own in readBy) return true
+        val anyDeviceReceipt = readBy.keys.any {
+            it.startsWith("${role.wire}@")
+        }
+        return !anyDeviceReceipt && role.wire in readBy
+    }
 
-    fun markRead(role: FamilyDeviceRole, atMs: Long): FamilyMessage =
-        copy(readBy = readBy + (role.wire to atMs))
+    fun markRead(
+        role: FamilyDeviceRole, atMs: Long, deviceId: String? = null,
+    ): FamilyMessage = copy(
+        readBy = readBy + (role.wire to atMs) +
+            if (deviceId.isNullOrBlank()) emptyMap()
+            else mapOf("${role.wire}@$deviceId" to atMs),
+    )
 
     fun receiptFa(): String = when (targetRole) {
         FamilyDeviceRole.ALL -> {
@@ -81,17 +98,36 @@ fun familyMessageToMap(msg: FamilyMessage): Map<String, Any?> = mapOf(
     "senderDeviceId" to msg.senderDeviceId,
 )
 
+/** Exact Long from Number or JsonNumber (the wire codec's number
+ *  type); fractional/overflow values are rejected, never rounded. */
+internal fun exactLongOrNull(v: Any?): Long? = when (v) {
+    is ir.ckar.diabetesapp.sync.JsonNumber ->
+        v.toLongOrNull() ?: v.toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it == it.toLong().toDouble() }
+            ?.toLong()
+    is Number -> {
+        val d = v.toDouble()
+        if (d.isFinite() && d == d.toLong().toDouble()) d.toLong()
+        else null
+    }
+    else -> null
+}
+
 fun familyMessageFromMap(m: Map<String, Any?>?): FamilyMessage? {
     if (m == null) return null
     val id = (m["id"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val body = (m["bodyFa"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val target = FamilyDeviceRole.fromWire(m["targetRole"] as? String) ?: FamilyDeviceRole.ALL
-    val createdAt = (m["createdAtMs"] as? Number)?.toLong() ?: return null
+    /* test48: only an explicit "all" is broadcast. An invalid or
+       missing target ("Mother", field dropped) quarantines the
+       message instead of leaking a private message to everyone. */
+    val target = FamilyDeviceRole.fromWire(m["targetRole"] as? String)
+        ?: return null
+    val createdAt = exactLongOrNull(m["createdAtMs"]) ?: return null
     val readRaw = m["readBy"] as? Map<*, *>
     val readBy = buildMap<String, Long> {
         readRaw?.forEach { (k, v) ->
             val key = k as? String ?: return@forEach
-            val ts = (v as? Number)?.toLong() ?: return@forEach
+            val ts = exactLongOrNull(v) ?: return@forEach
             put(key, ts)
         }
     }
@@ -129,9 +165,31 @@ fun mergeFamilyMessages(
             )
         }
     }
-    return byId.values
-        .sortedByDescending { it.createdAtMs }
+    /* test48: the 20 cap applies to READ history only. An unread
+       message (mother offline since 08:00, 20 newer messages) is
+       never evicted by newer traffic. */
+    val sorted = byId.values.sortedByDescending { it.createdAtMs }
+    fun unread(m: FamilyMessage): Boolean = when (m.targetRole) {
+        FamilyDeviceRole.ALL -> listOf(
+            FamilyDeviceRole.MOTHER, FamilyDeviceRole.FATHER,
+            FamilyDeviceRole.CHILD,
+        ).any { it.wire !in m.readBy }
+        /* test49: one same-role phone reading it does not prove
+           the second same-role phone saw it; a targeted message
+           with a single device receipt stays protected from the
+           history cap (bounded below). Legacy role-only receipts
+           still count as read. */
+        else -> m.targetRole.wire !in m.readBy ||
+            m.readBy.keys.count {
+                it.startsWith("${m.targetRole.wire}@")
+            } == 1
+    }
+    val keptUnread = sorted.filter { unread(it) }
+        .take(MAX_FAMILY_MESSAGES * 5)
+    val keptRead = sorted.filter { !unread(it) }
         .take(MAX_FAMILY_MESSAGES)
+    return (keptUnread + keptRead)
+        .sortedByDescending { it.createdAtMs }
 }
 
 /**
@@ -148,13 +206,20 @@ fun isFamilyMessageRecipient(
     roleExplicit: Boolean = true,
     deviceId: String? = null,
 ): Boolean {
-    if (!roleExplicit) return false
+    /* test49: ALL reaches a phone with no chosen role too;
+       targeted messages still wait for an explicit role. */
+    if (!roleExplicit) {
+        return msg.targetRole == FamilyDeviceRole.ALL &&
+            (deviceId.isNullOrBlank() || msg.readBy.keys.none {
+                it.endsWith("@$deviceId")
+            })
+    }
     return when (msg.targetRole) {
         /* ALL reaches every phone incl. sender (test36 family
            test message must be visible on the sending phone). */
-        FamilyDeviceRole.ALL -> !msg.isReadBy(deviceRole)
+        FamilyDeviceRole.ALL -> !msg.isReadBy(deviceRole, deviceId)
         else -> msg.targetRole == deviceRole &&
-            !msg.isReadBy(msg.targetRole)
+            !msg.isReadBy(msg.targetRole, deviceId)
     }
 }
 

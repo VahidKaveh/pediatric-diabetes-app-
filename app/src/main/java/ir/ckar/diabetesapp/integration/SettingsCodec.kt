@@ -48,8 +48,10 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
             coeffM?.num(meal.wire) ?: fixed ?: DoctorDefaults.COEFFICIENT
         }
     }
-    val snackM = doseM.obj("snackRule") ?: m.obj("snackRule")
-    val fpM = doseM.obj("fatProtein") ?: m.obj("fatProtein")
+    /* test48: root is canonical; nested dose.* is legacy fallback
+       only — a stale nested copy must never shadow the root. */
+    val snackM = m.obj("snackRule") ?: doseM.obj("snackRule")
+    val fpM = m.obj("fatProtein") ?: doseM.obj("fatProtein")
     val alarmsM = m.obj("alarms")
     fun slot(key: String, def: AlarmSlot): AlarmSlot {
         val s = alarmsM?.obj(key) ?: return def
@@ -110,36 +112,49 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         dose = DoseSettings(
             coefficients = migratedCoefficients,
             correctionCoefficient = migratedCorrectionCoeff,
-            threshold = doseM.num("threshold")
+            threshold = m.num("threshold")
+                ?: doseM.num("threshold")
                 ?: doseM.num("correctionThreshold")
                 ?: DoctorDefaults.CORRECTION_THRESHOLD,
-            correctionDivisor = doseM.num("correctionDivisor")
+            correctionDivisor = m.num("correctionDivisor")
+                ?: doseM.num("correctionDivisor")
                 ?: DoctorDefaults.CORRECTION_DIVISOR,
-            roundingStep = doseM.num("roundingStep")
+            roundingStep = m.num("roundingStep")
+                ?: doseM.num("roundingStep")
                 ?: DoctorDefaults.ROUNDING_STEP,
-            exactThresholdUp = doseM.bool("exactThresholdUp") == true ||
-                doseM.str("exactThresholdBehavior") == "up" ||
-                m.str("exactThresholdBehavior") == "up",
+            exactThresholdUp = when {
+                m.str("exactThresholdBehavior") != null ->
+                    m.str("exactThresholdBehavior") == "up"
+                m.bool("exactThresholdUp") != null ->
+                    m.bool("exactThresholdUp") == true
+                else -> doseM.bool("exactThresholdUp") == true ||
+                    doseM.str("exactThresholdBehavior") == "up"
+            },
             exactThresholdDoctorConfirmed =
-                doseM.bool("exactThresholdDoctorConfirmed") == true ||
-                m.bool("exactThresholdDoctorConfirmed") == true,
-            hypoThreshold = doseM.num("hypoThreshold")
+                (m.bool("exactThresholdDoctorConfirmed")
+                    ?: doseM.bool("exactThresholdDoctorConfirmed")) == true,
+            hypoThreshold = m.num("hypoThreshold")
+                ?: doseM.num("hypoThreshold")
                 ?: DoctorDefaults.HYPO_THRESHOLD,
-            ketoneThreshold = doseM.num("ketoneThreshold")
+            ketoneThreshold = m.num("ketoneThreshold")
+                ?: doseM.num("ketoneThreshold")
                 ?: DoctorDefaults.KETONE_THRESHOLD,
             ketoneDoctorConfirmed =
-                doseM.bool("ketoneDoctorConfirmed") == true ||
-                m.bool("ketoneDoctorConfirmed") == true,
-            askContactName = doseM.str("askContactName")
-                ?: m.str("askContactName") ?: "",
-            duplicateHours = doseM.num("duplicateHours")
+                (m.bool("ketoneDoctorConfirmed")
+                    ?: doseM.bool("ketoneDoctorConfirmed")) == true,
+            askContactName = m.str("askContactName")
+                ?: doseM.str("askContactName") ?: "",
+            duplicateHours = m.num("duplicateHours")
+                ?: doseM.num("duplicateHours")
                 ?: DoctorDefaults.DUPLICATE_HOURS,
-            bedtimeTime = doseM.str("bedtimeTime")
+            bedtimeTime = m.str("bedtimeTime")
+                ?: doseM.str("bedtimeTime")
                 ?: DoctorDefaults.BEDTIME_TIME,
             basalUnits = m.num("basalUnits")
                 ?: doseM.num("basalUnits")
                 ?: DoctorDefaults.BASAL_UNITS,
-            basalTime = doseM.str("basalTime") ?: DoctorDefaults.BASAL_TIME,
+            basalTime = m.str("basalTime")
+                ?: doseM.str("basalTime") ?: DoctorDefaults.BASAL_TIME,
             snackRule = SnackRuleSettings(
                 enabled = snackM?.bool("enabled") ?: true,
                 doctorConfirmed = snackM?.bool("doctorConfirmed") == true,
@@ -313,7 +328,10 @@ fun settingsToMap(
     dose["coefficients"] = MealKey.entries.associate {
         it.wire to (d.coefficients[it] ?: s.fixedCoefficient)
     }
-    dose["correctionCoefficient"] = d.correctionCoefficient ?: s.fixedCoefficient
+    /* test48: null = "no separate correction coefficient" must
+       survive the round-trip; writing the fixed coefficient here
+       silently changed correction dosing. */
+    dose["correctionCoefficient"] = d.correctionCoefficient
     dose["threshold"] = d.threshold
     dose["correctionThreshold"] = d.threshold
     dose["correctionDivisor"] = d.correctionDivisor
@@ -352,7 +370,7 @@ fun settingsToMap(
     // Flat reference shape the server validates (validate_settings /
     // validate_meal read top-level keys); mirror every dose field.
     out["coefficients"] = dose["coefficients"]
-    out["correctionCoefficient"] = d.correctionCoefficient ?: s.fixedCoefficient
+    out["correctionCoefficient"] = d.correctionCoefficient
     out["threshold"] = d.threshold
     out["correctionDivisor"] = d.correctionDivisor
     out["roundingStep"] = d.roundingStep
@@ -504,13 +522,19 @@ object PinHash {
     fun verify(pin: String, stored: String): Boolean {
         val parts = stored.split(":")
         if (parts.size != 4 || parts[0] != "pbkdf2") return false
+        /* test48: a corrupt migrated hash must fail closed, never
+           throw or burn CPU on absurd iteration counts. */
         val iter = parts[1].toIntOrNull() ?: return false
+        if (iter !in 10_000..600_000) return false
         val dec = Base64.getDecoder()
         val salt = runCatching { dec.decode(parts[2]) }.getOrNull()
             ?: return false
         val expected = runCatching { dec.decode(parts[3]) }.getOrNull()
             ?: return false
-        return MessageDigest.isEqual(derive(pin, salt, iter), expected)
+        if (salt.size !in 8..64 || expected.size !in 16..64) return false
+        val derived = runCatching { derive(pin, salt, iter) }
+            .getOrNull() ?: return false
+        return MessageDigest.isEqual(derived, expected)
     }
     private fun derive(pin: String, salt: ByteArray, iter: Int): ByteArray =
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")

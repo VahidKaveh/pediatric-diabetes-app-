@@ -45,7 +45,8 @@ class Test29ControllerTest {
         }
         override suspend fun flush(
             includeFailed: Boolean,
-        ): MutationQueue.FlushReport {
+            excludeActions: Set<String>,
+            ): MutationQueue.FlushReport {
             if (!online) {
                 return MutationQueue.FlushReport(
                     0, 0, true, "offline", pending.size)
@@ -84,6 +85,7 @@ class Test29ControllerTest {
         override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) {}
         override suspend fun resolveUpdateIds(
             serverIdsByMutation: Map<String, Any?>,
+        versionsByMutation: Map<String, String?>,
         ): Int = 0
     }
 
@@ -149,7 +151,8 @@ class Test29ControllerTest {
         c.changeQuantity(c.state.value.meal.foods.first().id, 2.0)
         c.mealContinue()
         c.continueWithoutGlucose(); delay(80)
-        assertTrue(c.state.value.decision is DoseDecisionUi.Inject)
+        assertTrue("decision=" + c.state.value.decision,
+            c.state.value.decision is DoseDecisionUi.Inject)
         c.setWarningsAck(true); delay(40)
         // test42: merged snack inside the duplicate window needs
         // the written reason, exactly like the server.
@@ -216,7 +219,9 @@ class Test29ControllerTest {
         c.sendFamilyMessage("mother", "سلام"); delay(80)
         val saved = c.state.value.familyMessages.savedFa
         assertNotNull(saved)
-        assertTrue(saved!!.contains("فقط روی همین گوشی ماند"))
+        assertTrue(saved!!.contains("خودش ارسال می‌شود"))
+        assertEquals(listOf("sendFamilyMessage"),
+            sync.enqueued.map { it.first })
         assertTrue(sync.enqueued.none { it.first == "updateSettings" })
     }
 
@@ -362,6 +367,20 @@ class Test29ControllerTest {
     @Test fun glucoseCorrectionAnnouncedAndRecordedOnInjected() =
         runBlocking {
             val store = IntegrationTest.FakeStore()
+            store.rows += StoredEntry(
+                clientMutationId = "dinner-1", kind = "meal",
+                status = "injected",
+                occurredAtIso = "2027-01-10T15:30:00Z",
+                occurredAtMs = tehranWallToMs("2027-01-10T19:00")!!,
+                payload = mapOf(
+                    "meal" to "dinner", "glucose" to 200.0,
+                    "foodUnits" to 4.0, "coefficient" to 1.5,
+                    "finalUnits" to 6.0, "actualUnits" to 6.0,
+                    "items" to listOf(mapOf<String, Any?>(
+                        "name" to "نان", "foodId" to "barley-bread",
+                        "factor" to 1.0)),
+                ),
+            )
             val c = controller(
                 store = store,
                 clockMs = tehranWallToMs("2027-01-10T21:00")!!,
@@ -372,15 +391,12 @@ class Test29ControllerTest {
             assertTrue(d is DoseDecisionUi.Inject)
             assertTrue((d as DoseDecisionUi.Inject).unitsFa.isNotBlank())
             // test34: only a local draft until زدم.
-            assertTrue(store.rows.filter { it.kind == "meal" }.all {
-                it.status == "pending" &&
+            assertTrue(store.rows.any {
+                it.kind == "meal" && it.status == "pending" &&
                     it.payload["unconfirmedDraft"] == true
             })
             c.setWarningsAck(true); delay(40)
-            assertTrue(store.rows.none {
-                it.kind == "meal" && it.status == "injected"
-            })
-            c.injected(); delay(80)
+            c.injected("", "اصلاحی دو ساعت بعد شام"); delay(80)
             val row = store.rows.last { it.kind == "meal" }
             assertEquals("injected", row.status)
             assertNotNull(row.payload["dosePurpose"])

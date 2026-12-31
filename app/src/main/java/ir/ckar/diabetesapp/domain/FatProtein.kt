@@ -121,10 +121,15 @@ fun summarizeFatProtein(
         } else 0.0
         if (item.tipFa != null) tipCount += 1
         if (item.tipDone) tipDoneCount += 1
-        val fatReduction = if (item.tipDone) {
+        /* test47: NaN ratios become 0, never reach roundToInt. */
+        val fatReduction = if (item.tipDone &&
+            item.tipFatReduction.isFinite()
+        ) {
             min(0.85, max(0.0, item.tipFatReduction))
         } else 0.0
-        val proteinReduction = if (item.tipDone) {
+        val proteinReduction = if (item.tipDone &&
+            item.tipProteinReduction.isFinite()
+        ) {
             min(0.5, max(0.0, item.tipProteinReduction))
         } else 0.0
         if (!validGram(item.fatPerReferenceG) ||
@@ -173,13 +178,9 @@ fun summarizeFatProtein(
     val extraInsulinUnits = fatProteinExtraUnits(high, settings)
     /* The spoken hour must match the scheduled late check. */
     val messageFa = if (settings.enabled && high) {
-        if (effectiveLateMinutes > 240) {
-            "ممکن است قند دیرتر بالا برود؛ حدود " +
-                "${faNum((effectiveLateMinutes / 60.0).roundToInt())} " +
-                "ساعت بعد یک تست بگیر."
-        } else {
-            "ممکن است قند دیرتر بالا برود؛ حدود ۳ ساعت بعد یک تست بگیر."
-        }
+        /* test47: spoken time derives from effective minutes. */
+        "ممکن است قند دیرتر بالا برود؛ حدود " +
+            "${faNum(effectiveLateMinutes / 60.0, 1)} ساعت بعد یک تست بگیر."
     } else ""
     val unknownMessageFa = if (settings.enabled && unknownCount > 0) {
         "چربی یا پروتئین یکی از خوراکی‌ها روی برچسب معلوم نیست؛ اثر " +

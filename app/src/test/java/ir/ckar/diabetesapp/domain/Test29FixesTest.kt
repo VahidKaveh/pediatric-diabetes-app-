@@ -118,7 +118,7 @@ class Test29FixesTest {
         assertEquals(0.0, r.suggestedUnits, 0.0)
     }
 
-    @Test fun zeroSnackCorrectionSpacingOkInjectsWithRealMinutes() {
+    @Test fun zeroSnackCorrectionNonActionableWithRealMinutes() {
         val r = calculateDose(
             glucose = 300.0, foodUnits = 0.0, meal = MealKey.SNACK,
             s = dose,
@@ -129,9 +129,8 @@ class Test29FixesTest {
                     RapidDose(3.0, at("2027-01-10T11:00"))),
             ),
         )
-        assertEquals(DoseOutcome.NORMAL, r.outcome)
-        assertEquals(2.0, r.suggestedUnits, 0.0)
-        assertEquals(240.0, r.minutesSinceRapid!!, 0.0)
+        assertEquals(DoseOutcome.ASK, r.outcome)
+        assertEquals(0.0, r.suggestedUnits, 0.0)
     }
 
     @Test fun mergedZeroSnackNotReblockedBySpacing() {

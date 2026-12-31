@@ -149,6 +149,45 @@ data class RoutineScheduleResult(
                 put(slotId, plan.appliedTime)
             }
         }
+
+    /* Sol audit: tomorrow's slot uses tomorrow's day-type estimate
+       (clamped to manager ±60 and one daily shift from today),
+       never today's learned time rolled forward unchanged. */
+    fun effectiveAlarmTimesFor(dayType: RoutineDayType): Map<String, String> =
+        buildMap {
+            for ((event, plan) in plans) {
+                val slotId = event.alarmSlotId ?: continue
+                if (dayType == todayDayType || plan.pinned) {
+                    put(slotId, plan.appliedTime); continue
+                }
+                val est = if (dayType == RoutineDayType.WEEKEND) {
+                    plan.weekendEstimate
+                } else plan.weekdayEstimate
+                val median = est.medianMinutes
+                if (median == null) {
+                    put(slotId, plan.appliedTime); continue
+                }
+                val drift = circularDiffMinutes(plan.managerMinutes, median)
+                    .coerceIn(
+                        -RoutineConstants.MAX_DRIFT_FROM_MANAGER_MINUTES,
+                        RoutineConstants.MAX_DRIFT_FROM_MANAGER_MINUTES,
+                    )
+                val target = normalizeMinutesOfDay(
+                    plan.managerMinutes + drift,
+                )
+                val shift = circularDiffMinutes(plan.appliedMinutes, target)
+                    .coerceIn(
+                        -RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
+                        RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
+                    )
+                put(
+                    slotId,
+                    minutesToHhMm(
+                        normalizeMinutesOfDay(plan.appliedMinutes + shift),
+                    ),
+                )
+            }
+        }
 }
 
 object RoutineConstants {
@@ -610,6 +649,27 @@ fun computeRoutineSchedule(
             )
             return normalizeMinutesOfDay(managerMin + offset)
         }
+        /* test48: the gap constraint obeys the SAME daily-shift
+           cap as the learning step. Bedtime manager 01:45, learned
+           02:15, night 03:00: step one gives 02:00, the gap pass
+           must not drag it to 01:00 (45 min in one day). An
+           unsatisfiable gap is reported, not forced. */
+        /* Sol audit: every pass clamps against the SAME fixed
+           starting applied time, so 3 passes cannot stack 3x15. */
+        val startApplied = plans.mapValues { it.value.appliedMinutes }
+        fun clampDailyShift(plan: RoutineEventPlan, candidateMin: Int): Int {
+            val base = startApplied[plan.event] ?: plan.appliedMinutes
+            val delta = circularDiffMinutes(
+                base, candidateMin,
+            ).coerceIn(
+                -RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
+                RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
+            )
+            return clampToManager(
+                plan.managerMinutes,
+                normalizeMinutesOfDay(base + delta),
+            )
+        }
         repeat(3) {
             var anyMoved = false
             for ((pair, gap) in gaps) {
@@ -620,8 +680,8 @@ fun computeRoutineSchedule(
                     a.appliedMinutes, b.appliedMinutes)
                 if (diff >= gap || diff <= -720) continue
                 if (!b.usesLearnedTime && a.usesLearnedTime) {
-                    val moved = clampToManager(
-                        a.managerMinutes,
+                    val moved = clampDailyShift(
+                        a,
                         normalizeMinutesOfDay(b.appliedMinutes - gap),
                     )
                     if (moved != a.appliedMinutes) {
@@ -632,8 +692,10 @@ fun computeRoutineSchedule(
                             targetTime = minutesToHhMm(moved),
                             shiftFromManagerMinutes = circularDiffMinutes(
                                 a.managerMinutes, moved),
-                            constraintNoteFa =
-                                "برای حفظ فاصله از رویداد بعدی، این زمان کمی جابه‌جا شد.",
+                            constraintNoteFa = if (
+                                circularDiffMinutes(moved, b.appliedMinutes) >= gap
+                            ) "برای حفظ فاصله از رویداد بعدی، این زمان کمی جابه‌جا شد."
+                            else "فاصله لازم از رویداد بعدی با سقف جابه‌جایی روزانه ممکن نشد؛ زمان‌های مدیر را بررسی کنید.",
                         )
                         nextAppliedMap[
                             "${earlier.wire}:${todayDayType.wire}"] = moved
@@ -642,8 +704,8 @@ fun computeRoutineSchedule(
                     continue
                 }
                 if (!b.usesLearnedTime) continue
-                val moved = clampToManager(
-                    b.managerMinutes,
+                val moved = clampDailyShift(
+                    b,
                     normalizeMinutesOfDay(a.appliedMinutes + gap),
                 )
                 if (moved != b.appliedMinutes) {
@@ -654,8 +716,10 @@ fun computeRoutineSchedule(
                         targetTime = minutesToHhMm(moved),
                         shiftFromManagerMinutes = circularDiffMinutes(
                             b.managerMinutes, moved),
-                        constraintNoteFa =
-                            "برای حفظ فاصله از رویداد قبلی، این زمان کمی جابه‌جا شد.",
+                        constraintNoteFa = if (
+                            circularDiffMinutes(a.appliedMinutes, moved) >= gap
+                        ) "برای حفظ فاصله از رویداد قبلی، این زمان کمی جابه‌جا شد."
+                        else "فاصله لازم از رویداد قبلی با سقف جابه‌جایی روزانه ممکن نشد؛ زمان‌های مدیر را بررسی کنید.",
                     )
                     nextAppliedMap["${later.wire}:${todayDayType.wire}"] = moved
                     anyMoved = true

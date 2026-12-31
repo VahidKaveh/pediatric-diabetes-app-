@@ -55,14 +55,16 @@ class Test13ReviewTest {
             310.0, t("2026-01-12T15:00"), emptyList(),
             DoseSettings(), 1.5, "",
         )
-        assertEquals(2.0, s.suggestedUnits, 0.001)
+        assertEquals(0.0, s.suggestedUnits, 0.001)
+        assertEquals(2.0, s.formulaUnits, 0.001)
         assertFalse(s.reasonFa.contains("جهت‌دار"))
-        // Meal dose: food 0 + correction 2.40 -> 2.
+        // Zero-food main meal = standalone: non-actionable.
         val m = calculateDose(
             310.0, 0.0, MealKey.LUNCH, DoseSettings(),
             DoseContext(entryMs = t("2026-01-12T13:00")),
         )
-        assertEquals(2.0, m.suggestedUnits, 0.001)
+        assertEquals(0.0, m.suggestedUnits, 0.001)
+        assertEquals(2.40, m.correction, 0.001)
         // Snack dose point (roundDoctor via snackAdvice path):
         // raw 2.40 at glucose 310 rounds down, 2.51 rounds up.
         assertEquals(2.0, roundDoctor(2.49, 1.0, 310.0), 0.001)

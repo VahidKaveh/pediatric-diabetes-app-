@@ -24,6 +24,13 @@ fun faValue(n: Double): String {
 /** Decimal input as typed on a Persian phone: Latin/Persian/Arabic
  *  digits and ".", "٫" or "," as separator all parse. */
 fun parseDecimalInput(s: String): Double? {
+    /* test48: ٬ is a thousands separator ONLY in valid 3-digit
+       grouping (۱٬۵۰۰); «۱٬۵» must not silently become 15. */
+    val trimmed = s.trim()
+    if (trimmed.contains('٬') &&
+        !Regex("^-?[0-9۰-۹٠-٩]{1,3}(٬[0-9۰-۹٠-٩]{3})+([٫.,][0-9۰-۹٠-٩]+)?$")
+            .matches(trimmed)
+    ) return null
     val norm = s.map { c ->
         val fa = FA_DIGITS.indexOf(c)
         val ar = "٠١٢٣٤٥٦٧٨٩".indexOf(c)

@@ -35,6 +35,8 @@ class RoomQueueStore(private val dao: MutationDao) : QueueStore {
         attempts = attempts,
         createdAtMs = createdAtMs,
         seq = seq,
+        connectionId = (Json.parseOrNull(argsJson).asObject()
+            ?.get(ir.ckar.diabetesapp.sync.CONNECTION_ARG) as? String),
     )
 
     private fun QueuedMutation.toEntity() = MutationEntity(

@@ -131,7 +131,22 @@ export function calculateDose(
       iobTrust: 1,
     };
   }
-  const corrCoeff = s.correctionCoefficient ?? coefficient;
+  // test47 (legacy TS, not deployed): one shared coefficient.
+  if (s.correctionCoefficient != null
+    && Math.abs(s.correctionCoefficient - coefficient) > 1e-9) {
+    return {
+      outcome: "ask", suggestedUnits: 0, formulaUnits: 0,
+      learningSuggestion: null, normalFinalUnits: 0,
+      foodInsulin: 0, correction: 0, fatProteinExtraUnits: 0, raw: 0,
+      direction: "down", exactThreshold: false,
+      reasonFa: "ضریب اصلاحی با ضریب مشترک غذا نمی‌خواند؛ از تیم درمان بپرس.",
+      activeInsulin: null, minutesSinceRapid: null,
+      duplicateWarning: false, ketoneAlert: false,
+      warningsFa: ["ضریب اصلاحی جدا معتبر نیست."],
+      iobTrust: 1,
+    };
+  }
+  const corrCoeff = coefficient;
   const foodInsulin = foodUnits * coefficient;
   const correction = ctx.glucoseContextOnly ? 0
     : glucose > s.threshold
@@ -154,9 +169,15 @@ export function calculateDose(
     : glucose > s.threshold ? "up"
     : glucose < s.threshold ? "down"
     : s.exactThresholdDoctorConfirmed ? s.exactThresholdBehavior : "down";
-  const normalFinalUnits = Math.max(0, direction === "up"
-    ? Math.ceil(raw / step - 1e-9) * step
-    : Math.floor(raw / step + 1e-9) * step) + fatExtraStep;
+  // test49: nearest pen step, exact half = family rule
+  // (glucose > 180 up, otherwise down) — identical to Kotlin.
+  const scaled = raw / step;
+  const whole = Math.floor(scaled + 1e-9);
+  const frac = scaled - whole;
+  const roundUp = frac > 0.5 + 1e-9
+    || (Math.abs(frac - 0.5) <= 1e-9 && glucose > 180);
+  const normalFinalUnits = Math.max(0,
+    (roundUp ? whole + 1 : whole) * step) + fatExtraStep;
 
   const warningsFa: string[] = [];
   const ketoneAlert = glucose >= s.ketoneThreshold;
@@ -201,6 +222,26 @@ export function calculateDose(
     };
   }
 
+  // test49: pending insulin blocks every positive dose.
+  if (ctx.pendingInsulin && normalFinalUnits > 0) {
+    return {
+      outcome: "ask", suggestedUnits: 0, formulaUnits: normalFinalUnits,
+      learningSuggestion: null, normalFinalUnits,
+      foodInsulin, correction, fatProteinExtraUnits: fatExtraStep, raw, direction, exactThreshold,
+      reasonFa: "یک انسولین هنوز تأیید نشده؛ اول همان را روشن کن.",
+      activeInsulin: null, minutesSinceRapid, duplicateWarning: true, ketoneAlert, warningsFa, iobTrust: 1,
+    };
+  }
+  // test49: zero-food positive dose = standalone correction, ask.
+  if (foodUnits <= 0 && !ctx.glucoseContextOnly && correction > 0) {
+    return {
+      outcome: "ask", suggestedUnits: 0, formulaUnits: normalFinalUnits,
+      learningSuggestion: null, normalFinalUnits,
+      foodInsulin, correction, fatProteinExtraUnits: fatExtraStep, raw, direction, exactThreshold,
+      reasonFa: "اصلاحی مستقل خودکار داده نمی‌شود؛ با غذا حساب کن یا از تیم درمان بپرس.",
+      activeInsulin: null, minutesSinceRapid, duplicateWarning: false, ketoneAlert, warningsFa, iobTrust: 1,
+    };
+  }
   if (meal !== "snack") {
     if (ctx.recentRapids?.length && minutesSinceRapid !== null
       && minutesSinceRapid < s.snackRule.insulinDurationHours * 60) {

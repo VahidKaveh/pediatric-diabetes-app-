@@ -56,6 +56,7 @@ for f in items:
         "carbsMaxG=%s, carbsApproximate=%s, foodUnitsTypical=%s, "
         "foodUnitsMin=%s, foodUnitsMax=%s, multipliers=listOf(%s), "
         "confidenceFa=%s, uncertaintyNoteFa=%s, familyRule=%s, "
+        "countableCarbsTypicalG=%s, "
         "fatTypicalG=%s, fatMinG=%s, fatMaxG=%s, proteinTypicalG=%s, "
         "proteinMinG=%s, proteinMaxG=%s, lateEffectLevel="
         "FatProteinLevel.%s, tipFa=%s, tipFatReduction=%s, "
@@ -69,7 +70,7 @@ for f in items:
             kd(f["food_units"]["range_from_carbs"][0]),
             kd(f["food_units"]["range_from_carbs"][1]), mults,
             ks(f["confidence_fa"]), ks(f["uncertainty_note_fa"]),
-            str(f["family_rule"]).lower(),
+            str(f["family_rule"]).lower(), kd(f.get("countable_carbs_g")),
             kd(fp["fat_g"]["typical"]), kd(fp["fat_g"]["min"]),
             kd(fp["fat_g"]["max"]), kd(fp["protein_g"]["typical"]),
             kd(fp["protein_g"]["min"]), kd(fp["protein_g"]["max"]),

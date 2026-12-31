@@ -106,6 +106,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             openDndSettings = openDndSettings,
             dismissGlucoseAdvice = c::dismissGlucoseAdvice,
             dismissDailyTip = c::dismissDailyTip,
+            suggestionFeedback = c::suggestionFeedback,
+            pickFrequentFood = c::pickFrequentFood,
             mergeCorrectionWithFood = c::mergeCorrectionWithFood,
             ketoneNoStrip = c::ketoneNoStrip,
             saveEmergencyCard = c::saveEmergencyCard,

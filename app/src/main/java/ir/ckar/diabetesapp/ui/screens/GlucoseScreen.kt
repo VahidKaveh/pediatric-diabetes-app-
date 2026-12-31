@@ -61,7 +61,17 @@ fun GlucoseScreen(
                     enabled = glucose.isNotBlank() && !state.saving,
                     iconRes = R.drawable.ic_check_circle,
                     modifier = Modifier.weight(1.6f),
-                ) { onSave(glucose, selectedSymptoms.toList(), ketone) }
+                ) {
+                    /* test48: hidden selections never submit. */
+                    onSave(
+                        glucose,
+                        if (state.showSymptoms) {
+                            selectedSymptoms
+                                .filter { it in state.symptomOptionsFa }
+                        } else emptyList(),
+                        if (state.showKetone) ketone else null,
+                    )
+                }
                 SecondaryButton(
                     "برگرد", iconRes = R.drawable.ic_back,
                     modifier = Modifier.weight(1f),

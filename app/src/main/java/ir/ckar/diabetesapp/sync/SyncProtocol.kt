@@ -62,7 +62,9 @@ object EndpointRules {
     /** The actions URL itself, normalized (query/fragment dropped). */
     fun actionsUrl(endpoint: String): String? {
         val uri = parse(endpoint) ?: return null
-        val path = uri.path?.trimEnd('/').orEmpty()
+        /* test48: keep the ENCODED path. uri.path decodes %20 to a
+           raw space and rebuild() then produced an invalid URL. */
+        val path = uri.rawPath?.trimEnd('/').orEmpty()
         return rebuild(uri, when {
             path.isEmpty() -> "/actions"
             path.endsWith("/actions") -> path
@@ -72,7 +74,7 @@ object EndpointRules {
 
     private fun siblingUrl(endpoint: String, leaf: String): String? {
         val uri = parse(endpoint) ?: return null
-        val base = (uri.path ?: "")
+        val base = (uri.rawPath ?: "")
             .replace(Regex("/actions/?$"), "")
             .trimEnd('/')
         return rebuild(uri, "$base/$leaf")
@@ -85,7 +87,11 @@ object EndpointRules {
 
     private fun rebuild(uri: URI, path: String): String {
         val port = if (uri.port > 0) ":${uri.port}" else ""
-        return "https://${uri.host}$port$path"
+        val host = uri.host.orEmpty()
+        val hostPart = if (host.contains(':') &&
+            !host.startsWith("[")
+        ) "[$host]" else host
+        return "https://$hostPart$port$path"
     }
 
 }
@@ -157,7 +163,13 @@ class HttpUrlConnectionRawHttp(
         headers: Map<String, String>,
         bodyJson: String,
     ): RawResponse {
-        val conn = URI(url).toURL().openConnection() as HttpURLConnection
+        /* test48: a malformed URL is a transport error the caller
+           can show, never an uncaught IllegalArgumentException. */
+        val conn = try {
+            URI(url).toURL().openConnection() as HttpURLConnection
+        } catch (e: Exception) {
+            throw IOException("bad endpoint url", e)
+        }
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = connectTimeoutMs
@@ -355,6 +367,17 @@ object GetStatePager {
      * (or carries no usable cursor, in which case looping would
      * re-fetch the same page forever).
      */
+    /** test48: end-of-pages vs broken cursor are different facts.
+     *  A page claiming hasMoreEntries with no usable cursor is an
+     *  INCOMPLETE pull, never a successful end. */
+    fun cursorBroken(page: Map<String, Any?>): Boolean {
+        if (page["hasMoreEntries"] != true) return false
+        val entries = page.list("entries") ?: return true
+        val last = entries.lastOrNull().asObject() ?: return true
+        if (last.str("occurredAt").isNullOrBlank()) return true
+        return last["id"] == null
+    }
+
     fun nextPageArgs(page: Map<String, Any?>): Map<String, Any?>? {
         if (page["hasMoreEntries"] != true) return null
         val entries = page.list("entries") ?: return null
@@ -362,11 +385,14 @@ object GetStatePager {
         val occurredAt = last.str("occurredAt")?.takeIf { it.isNotBlank() }
             ?: return null
         val id = last["id"] ?: return null
-        return mapOf(
+        val out = mutableMapOf<String, Any?>(
             "limit" to JsonNumber(PAGE_SIZE.toString()),
             "cursorOccurredAt" to occurredAt,
             "cursorId" to id,
         )
+        /* test49: pin the snapshot bound across pages. */
+        page["snapshotMaxId"]?.let { out["snapshotMaxId"] = it }
+        return out
     }
 }
 
@@ -381,7 +407,14 @@ class SyncQueueTransport(
     private val token: () -> String,
 ) : MutationTransport {
     override suspend fun send(m: QueuedMutation): TransportOutcome =
-        when (val r = client.callAction(endpoint(), token(), m.action, m.args)) {
+        when (val r = client.callAction(
+            endpoint(), token(), m.action,
+            /* Reserved local keys (connection binding, delete
+               tombstone, any legacy PIN) never leave the phone. */
+            m.args.filterKeys {
+                it !in PIN_ARG_KEYS && !it.startsWith("_")
+            },
+        )) {
             is ActionOutcome.Answered -> when (r.result["ok"]) {
                 true -> TransportOutcome.Accepted(r.result)
                 false -> TransportOutcome.Refused(

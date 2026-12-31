@@ -49,7 +49,8 @@ class Test41OpenSettingsTest {
         }
         override suspend fun flush(
             includeFailed: Boolean,
-        ): MutationQueue.FlushReport =
+            excludeActions: Set<String>,
+            ): MutationQueue.FlushReport =
             MutationQueue.FlushReport(0, 0, false, null, 0)
         override suspend fun queueCounts() = 0 to 0
         override suspend fun callRead(
@@ -105,6 +106,7 @@ class Test41OpenSettingsTest {
         override suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) {}
         override suspend fun resolveUpdateIds(
             serverIdsByMutation: Map<String, Any?>,
+        versionsByMutation: Map<String, String?>,
         ): Int = 0
     }
 

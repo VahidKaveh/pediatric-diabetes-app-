@@ -26,7 +26,10 @@ fun todaySummary(
        One fingerstick, one line: the same value within 20 minutes
        on a glucose row and a meal/correction row is one reading;
        the glucose row's own label wins. */
-    data class Reading(val entry: LogEntry, val measuredAtMs: Long)
+    data class Reading(
+        val entry: LogEntry, val measuredAtMs: Long,
+        val value: Double, val labelFa: String,
+    )
     val candidates = mutableListOf<Reading>()
     for (e in entries.filter {
         it.trusted && it.deletedAtMs == null && !it.unconfirmedDraft &&
@@ -45,7 +48,22 @@ fun todaySummary(
            within the dedupe window; a meal carrying yesterday's
            reading is excluded by its measured day. */
         if (tehranDayKey(measuredAtMs) != today) continue
-        candidates += Reading(e, measuredAtMs)
+        candidates += Reading(e, measuredAtMs, value, e.label)
+    }
+    /* test48: hypo-event readings (64 at 03:00, 89 retest) are
+       real readings at their own times even when the event row
+       carries no top-level glucose. */
+    for (e in entries.filter {
+        it.trusted && it.deletedAtMs == null && !it.unconfirmedDraft
+    }) {
+        for (r in e.readings) {
+            if (!r.glucose.isFinite() || r.glucose <= 0) continue
+            if (tehranDayKey(r.atMs) != today) continue
+            candidates += Reading(
+                e, r.atMs, r.glucose,
+                e.label.ifBlank { "افت قند" },
+            )
+        }
     }
     /* Dedupe in measured-time order: a meal row saved late can
        carry an earlier reading than a standalone row saved
@@ -53,12 +71,24 @@ fun todaySummary(
     val readings = mutableListOf<Reading>()
     for (cand in candidates.sortedBy { it.measuredAtMs }) {
         val e = cand.entry
+        /* test48: dedupe ONLY the same fingerstick reused (same
+           value at the same measured minute on a meal row and a
+           glucose row). Two independent 140 tests 15 min apart are
+           two lines, not one. */
+        /* Same fingerstick reused: a meal row carrying an earlier
+           reading (explicit measured time / age) matches the
+           standalone row of the same value near that measured
+           time. Two standalone tests never merge. */
+        fun carried(x: Reading) = x.entry.kind == EntryKind.MEAL &&
+            (x.entry.glucoseMeasuredAtMs != null ||
+                (x.entry.glucoseAgeMinutes ?: 0.0) > 0 ||
+                x.entry.isPostMealCorrection)
         val dupIdx = readings.indexOfFirst { prev ->
-            prev.entry.glucose == e.glucose &&
+            prev.value == cand.value &&
+                prev.entry.key != e.key &&
+                (carried(prev) || carried(cand)) &&
                 kotlin.math.abs(cand.measuredAtMs - prev.measuredAtMs) <=
-                20 * 60000 &&
-                (prev.entry.kind == EntryKind.MEAL ||
-                    e.kind == EntryKind.MEAL)
+                45 * 60000
         }
         if (dupIdx < 0) readings += cand
         else if (readings[dupIdx].entry.kind == EntryKind.MEAL &&
@@ -67,9 +97,8 @@ fun todaySummary(
     }
     val glucose = readings.sortedBy { it.measuredAtMs }.map {
         "ساعت ${tehranTimeFa(it.measuredAtMs)} — قند " +
-            faNum(it.entry.glucose!!) +
-            if (it.entry.label.isNotBlank()) " (${it.entry.label})"
-            else ""
+            faNum(it.value) +
+            if (it.labelFa.isNotBlank()) " (${it.labelFa})" else ""
     }
     val foods = rows.filter {
         it.kind == EntryKind.MEAL && !it.isPostMealCorrection &&
@@ -97,7 +126,7 @@ fun todaySummary(
     /* Rolling window, not calendar day: 23:30 + 00:30 is still two
        rapids an hour apart. The doctor-ordered two-hour correction
        (90-150 min after its meal) is exempt; other close pairs warn. */
-    val rolling = entries.filter {
+    val rolling = entries.distinctBy { it.key }.filter {
         it.trusted && it.deletedAtMs == null &&
             it.kind == EntryKind.MEAL && it.status == "injected" &&
             ((it.actualUnits ?: it.finalUnits ?: 0.0) > 0) &&
@@ -119,8 +148,18 @@ fun todaySummary(
         val prev = rolling[rolling.size - 2]
         val cur = rolling.last()
         val gap = (cur.occurredAtMs - prev.occurredAtMs) / 60000
-        val orderedCorrection = cur.isPostMealCorrection &&
-            !prev.isPostMealCorrection && gap in 90..150
+        /* test48: exemption only for the correction OF THIS meal
+           (linked by id) in its 90-150 window. A correction for
+           lunch must not silence the warning about an unrelated
+           12:20 injection. */
+        val orderedCorrection =
+            cur.dosePurpose ==
+                LogEntry.POST_MEAL_CORRECTION_PURPOSE &&
+            !prev.isPostMealCorrection && gap in 90..150 &&
+            prev.meal != null && prev.meal != MealKey.SNACK &&
+            (cur.correctionForEntryKey == prev.key ||
+                (cur.correctionForEntryKey == null &&
+                    cur.meal == prev.meal))
         val prevActive = quadraticActiveInsulin(
             prev.actualUnits ?: prev.finalUnits ?: 0.0,
             (nowMs - prev.occurredAtMs) / 60000.0,
@@ -129,11 +168,20 @@ fun todaySummary(
         /* Review round 2: judge the pair's summed active insulin,
            not only the first dose — a small first dose must not end
            the card while the second is still strongly active. */
-        val pairActive = prevActive + quadraticActiveInsulin(
+        val curActive = quadraticActiveInsulin(
             cur.actualUnits ?: cur.finalUnits ?: 0.0,
             (nowMs - cur.occurredAtMs) / 60000.0,
             insulinDurationHours,
         )
+        /* Sol audit: card number = ALL still-active rapids, not
+           only the last pair (3 injections understated the total). */
+        val pairActive = rolling.sumOf { e ->
+            quadraticActiveInsulin(
+                e.actualUnits ?: e.finalUnits ?: 0.0,
+                (nowMs - e.occurredAtMs) / 60000.0,
+                insulinDurationHours,
+            )
+        }
         val superseded = entries.any { e ->
             e.trusted && e.deletedAtMs == null && e.key != cur.key &&
                 e.occurredAtMs > cur.occurredAtMs &&
@@ -142,8 +190,11 @@ fun todaySummary(
                     (e.isPostMealCorrection ||
                         e.dosePurpose ==
                         LogEntry.STANDALONE_CORRECTION_PURPOSE) &&
+                    /* test52 review: a not-injected correction
+                       delivered no insulin and must not hide the
+                       pair's still-active total. */
                     e.status in listOf(
-                        "pending", "injected", "not_injected",
+                        "pending", "injected",
                     )) ||
                     (e.kind == EntryKind.GLUCOSE &&
                         e.label == "دو ساعت بعد غذا"))
@@ -152,10 +203,15 @@ fun todaySummary(
             nowMs - cur.occurredAtMs in 0..120 * 60000L &&
             pairActive >= 0.5 && !superseded
         ) {
-            warning = "دو نوورپید با فاصله ${faNum(gap.toDouble())} دقیقه زده شده " +
+            /* 2026-12-31 witness: 7u 10:03 + 7u 11:44, card at
+               12:46 said «حدود ۰٫۷ واحد» — that was only the
+               first dose's remainder; the second still had ~3.9u.
+               Show the pair total with its breakdown so the card
+               never understates active insulin. */
+            warning = "نوورپیدها با فاصله ${faNum(gap.toDouble())} دقیقه زده شده‌اند " +
                 "(ساعت ${tehranTimeFa(prev.occurredAtMs)} و " +
-                "${tehranTimeFa(cur.occurredAtMs)}). انسولین قبلی هنوز اثر دارد " +
-                "(حدود ${faNum(prevActive, 1)} واحد)؛ " +
+                "${tehranTimeFa(cur.occurredAtMs)}). مجموع اثرشان هنوز " +
+                "حدود ${faNum(pairActive, 1)} واحد است؛ " +
                 "برای تزریق بعدی اول با برنامه حساب کن. " +
                 "این کارت وقتی اثرش کم شود خودش پاک می‌شود."
         }
@@ -194,10 +250,24 @@ fun pendingDuplicateWarning(
     if (pending.kind != EntryKind.MEAL || pendingUnits <= 0) return false
     val windowMs = (duplicateHours * 3600000).toLong()
     if (windowMs <= 0) return false
-    val mealAtMs = if (pending.isPostMealCorrection) {
-        entries.firstOrNull { it.key == pending.correctionForEntryKey }
-            ?.occurredAtMs ?: pending.previousRapidAtMs
+    /* test48: the exemption is earned only by a correction linked
+       by id to a MAIN meal, 90-150 min after that meal. A
+       correction 30 min after lunch, or one whose meal link does
+       not resolve, warns like any other close rapid. */
+    /* test49: exemption only for the linked main meal itself,
+       still present and injected — a deleted meal row must not
+       exempt an unrelated rapid. */
+    val linkedMeal = if (pending.isPostMealCorrection) {
+        entries.firstOrNull {
+            it.key == pending.correctionForEntryKey &&
+                it.kind == EntryKind.MEAL && it.meal != MealKey.SNACK &&
+                !it.isPostMealCorrection && it.deletedAtMs == null &&
+                it.safetyRecord && it.status == "injected"
+        }
     } else null
+    val mealAtMs = linkedMeal?.occurredAtMs?.takeIf {
+        (pending.occurredAtMs - it) / 60000 in 90..150
+    }
     return entries.any { e ->
         e.trusted && e.deletedAtMs == null && e.key != pending.key &&
             e.kind == EntryKind.MEAL && e.status == "injected" &&
@@ -208,6 +278,6 @@ fun pendingDuplicateWarning(
                refuses without a reason. */
             kotlin.math.abs(pending.occurredAtMs - e.occurredAtMs) <
                 windowMs &&
-            (mealAtMs == null || e.occurredAtMs > mealAtMs)
+            (mealAtMs == null || e.key != linkedMeal?.key)
     }
 }

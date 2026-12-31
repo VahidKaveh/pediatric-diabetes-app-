@@ -45,26 +45,42 @@ import kotlinx.coroutines.withContext
  * name is baked in anywhere here. */
 
 class RoomLogStore(private val db: AppDatabase) : LogStore {
+    /* Serializes check-then-write so concurrent upserts of one
+       clientMutationId cannot race into a unique-constraint crash. */
+    private val writeLock = Any()
     override suspend fun allEntries(): List<StoredEntry> =
         withContext(Dispatchers.IO) { db.entries().all().map { it.toStored() } }
 
     override suspend fun upsert(entry: StoredEntry): StoredEntry =
         withContext(Dispatchers.IO) {
-            val dao = db.entries()
-            val existing = entry.clientMutationId
-                ?.let { dao.byClientMutationId(it) }
-                ?: entry.localId.takeIf { it > 0 }
-                    ?.let { id -> dao.all().firstOrNull { it.localId == id } }
-            val nowIso = isoOf(System.currentTimeMillis())
-            if (existing != null) {
-                val updated = entry.toEntity(existing.localId)
-                    .copy(createdAt = existing.createdAt, updatedAt = nowIso)
-                dao.update(updated)
-                updated.toStored()
-            } else {
-                val id = dao.insert(entry.toEntity(0)
-                    .copy(createdAt = nowIso, updatedAt = nowIso))
-                entry.copy(localId = id)
+            synchronized(writeLock) {
+                val dao = db.entries()
+                val nowIso = isoOf(System.currentTimeMillis())
+                var result: StoredEntry? = null
+                db.runInTransaction {
+                    val existing = entry.clientMutationId
+                        ?.let { dao.byClientMutationId(it) }
+                        ?: entry.localId.takeIf { it > 0 }
+                            ?.let { id ->
+                                dao.all().firstOrNull { it.localId == id }
+                            }
+                    result = if (existing != null) {
+                        val updated = entry.toEntity(existing.localId)
+                            .copy(
+                                createdAt = existing.createdAt,
+                                updatedAt = nowIso,
+                                baseUpdatedAtIso = entry.baseUpdatedAtIso
+                                    ?: existing.baseUpdatedAtIso,
+                            )
+                        dao.update(updated)
+                        updated.toStored()
+                    } else {
+                        val id = dao.insert(entry.toEntity(0)
+                            .copy(createdAt = nowIso, updatedAt = nowIso))
+                        entry.copy(localId = id)
+                    }
+                }
+                result!!
             }
         }
 
@@ -221,6 +237,7 @@ class RoomLogStore(private val db: AppDatabase) : LogStore {
             ?.mapNotNull { it.asObject() } ?: emptyList(),
         deletedAtIso = deletedAt, corrupt = corrupt,
         syncState = syncState,
+        baseUpdatedAtIso = baseUpdatedAtIso,
     )
 
     private fun StoredEntry.toEntity(id: Long) = EntryEntity(
@@ -232,6 +249,7 @@ class RoomLogStore(private val db: AppDatabase) : LogStore {
         deletedAt = deletedAtIso, corrupt = corrupt,
         syncState = syncState,
         createdAt = occurredAtIso, updatedAt = occurredAtIso,
+        baseUpdatedAtIso = baseUpdatedAtIso,
     )
 }
 
@@ -280,7 +298,7 @@ class RepositorySyncPort(
         action: String, args: Map<String, Any?>,
         localEntry: Map<String, Any?>?,
     ): String? = withContext(Dispatchers.IO) {
-        when (val r = repo.queue.enqueue(action, args, localEntry)) {
+        when (val r = repo.enqueueBound(action, args, localEntry)) {
             is EnqueueResult.Queued -> r.mutation.clientMutationId
             is EnqueueResult.AlreadyQueued -> r.mutation.clientMutationId
             is EnqueueResult.IdMismatch -> null
@@ -290,7 +308,9 @@ class RepositorySyncPort(
 
     override suspend fun flush(
         includeFailed: Boolean,
-    ): MutationQueue.FlushReport? = repo.flushQueue(includeFailed)
+        excludeActions: Set<String>,
+    ): MutationQueue.FlushReport? =
+        repo.flushQueue(includeFailed, excludeActions = excludeActions)
 
     override suspend fun queueCounts(): Pair<Int, Int> =
         withContext(Dispatchers.IO) {
@@ -310,8 +330,10 @@ class RepositorySyncPort(
 
     override suspend fun resolveUpdateIds(
         serverIdsByMutation: Map<String, Any?>,
+        versionsByMutation: Map<String, String?>,
     ): Int = withContext(Dispatchers.IO) {
-        repo.queue.resolveUpdateIds(serverIdsByMutation)
+        repo.queue.resolveUpdateIds(
+            serverIdsByMutation, versionsByMutation)
     }
     override suspend fun queuePendingIds(): Set<String> =
         withContext(Dispatchers.IO) {
@@ -606,10 +628,45 @@ class AndroidPlatform(
         context, titleFa, bodyFa, destination,
         sound, vibrate, bypassSilentDnd)
 
+    override fun cancelAdvice() =
+        ir.ckar.diabetesapp.platform.AlarmScheduler
+            .dismissAdviceNotifications(context)
+
     override fun notifyFamilyMessage(
         messageId: String, titleFa: String, bodyFa: String,
     ) = ir.ckar.diabetesapp.platform.AlarmNotifications
         .postFamilyMessage(context, messageId, titleFa, bodyFa)
+
+    override fun notifyAppUpdate(
+        versionName: String?, versionCode: Long,
+    ) = ir.ckar.diabetesapp.platform.AlarmNotifications
+        .postAppUpdate(context, versionName, versionCode)
+
+    override fun appUpdateNoticeEligible(): Boolean {
+        NotificationChannels.ensure(context)
+        val manager = context.getSystemService(
+            NotificationManager::class.java) ?: return false
+        if (!manager.areNotificationsEnabled()) return false
+        val channel = manager.getNotificationChannel(
+            NotificationChannels.APP_UPDATE)
+        return channel == null ||
+            channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    override fun appUpdateNoticeActiveVersion(): Long {
+        val manager = context.getSystemService(
+            NotificationManager::class.java) ?: return 0
+        val active = manager.activeNotifications.firstOrNull {
+            it.tag == "app-update" && it.id == 1004
+        } ?: return 0
+        return active.notification.extras.getLong(
+            ir.ckar.diabetesapp.platform.AlarmNotifications
+                .EXTRA_UPDATE_VERSION, 0)
+    }
+
+    override fun cancelAppUpdateNotice() =
+        ir.ckar.diabetesapp.platform.AlarmNotifications
+            .cancelAppUpdate(context)
 
     override fun cancelFamilyMessage(messageId: String) =
         ir.ckar.diabetesapp.platform.AlarmNotifications

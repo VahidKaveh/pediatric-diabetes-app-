@@ -112,6 +112,36 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
             shortFa = "کتون را تست کن. نوار داری؟",
         )
     }
+    /* test49: unresolved ketone outranks illness/no-glucose exits; an unresolved moderate/large ketone result stays
+       actionable even when glucose fell below the threshold; only
+       a later negative/trace result closes it. */
+    val latestKetone = input.priorReadings
+        .filter {
+            it.ketoneResult != null && it.atMs < input.nowMs &&
+                input.nowMs - it.atMs <= 12 * 3600000L
+        }
+        .maxByOrNull { it.atMs }
+    if (latestKetone != null &&
+        latestKetone.ketoneResult in listOf("moderate", "large")
+    ) {
+        val large = latestKetone.ketoneResult == "large"
+        return KetoneDecision(
+            if (large) KetoneLevel.URGENT else KetoneLevel.TEST_NOW,
+            if (large) {
+                "کتون زیاد هنوز حل نشده است؛ حتی با پایین‌آمدن قند " +
+                    "منتظر نمان و همین حالا با پزشک یا اورژانس تماس " +
+                    "بگیر و کتون را دوباره تست کن.$planSuffix"
+            } else {
+                "کتون متوسط هنوز حل نشده است؛ کتون را دوباره تست کن " +
+                    "و با پزشک تماس بگیر، حتی اگر قند پایین آمده باشد.$planSuffix"
+            },
+            "ketone_unresolved", null,
+            shortFa = if (large) {
+                "کتون زیاد حل نشده؛ همین حالا با پزشک یا اورژانس تماس بگیر."
+            } else "کتون متوسط حل نشده؛ دوباره تست کن و با پزشک تماس بگیر.",
+        )
+    }
+
     if (input.sick || symptoms.isNotEmpty()) {
         return KetoneDecision(
             KetoneLevel.TEST_NOW,
@@ -159,9 +189,14 @@ fun decideKetone(input: KetoneDecisionInput): KetoneDecision {
     /* Episode start: walk back over consecutive highs with no ketone
        result and no below-threshold reading after them. */
     var episodeStart: KetoneReadingLite? = null
+    var prevHighAtMs = input.nowMs
     for (r in prior) {
         if (r.ketoneResult != null || r.glucose < threshold) break
+        /* test47: highs days apart with no reading between are not
+           one continuous episode. */
+        if (prevHighAtMs - r.atMs > 4 * 3600000L) break
         episodeStart = r
+        prevHighAtMs = r.atMs
     }
     val minsSinceStart = episodeStart?.let {
         (input.nowMs - it.atMs) / 60000.0

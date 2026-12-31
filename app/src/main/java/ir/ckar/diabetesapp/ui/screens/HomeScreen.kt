@@ -40,7 +40,9 @@ import ir.ckar.diabetesapp.ui.Destination
 import ir.ckar.diabetesapp.ui.HomeUiState
 import ir.ckar.diabetesapp.ui.MealKind
 import ir.ckar.diabetesapp.ui.NextStepUi
+import ir.ckar.diabetesapp.ui.ExtraTaskUi
 import ir.ckar.diabetesapp.ui.components.BigButton
+import ir.ckar.diabetesapp.ui.components.Entrance
 import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.Page
 import ir.ckar.diabetesapp.ui.components.SecondaryButton
@@ -116,6 +118,7 @@ fun HomeScreen(
             }
         }
 
+        Entrance(0) {
         when {
             state.hypoInProgress -> InfoCard(
                 "افت قند ناتمام است. اول همین را تمام کن.",
@@ -126,6 +129,19 @@ fun HomeScreen(
                 alwaysExpanded = true,
             )
             else -> NextStepCard(state.nextStep)
+        }
+        }
+
+        /* test51: safety due items beyond the main action are
+           ALWAYS full cards with their own button — never folded,
+           never hidden, even beside hypo/pending cards. */
+        state.safetyTasks.forEach { task ->
+            SafetyTaskCard(task, onNavigate)
+        }
+        /* test51: routine due items fold into one «کار دیگر» bar;
+           tapping opens them. Nothing safety-related is in here. */
+        if (state.foldedTasks.isNotEmpty()) {
+            FoldedTasksCard(state.foldedTasks, onNavigate)
         }
 
         AnimatedVisibility(
@@ -245,6 +261,7 @@ fun HomeScreen(
         // Quiet summary: information only, no second decision. The
         // last glucose is big with a labeled status chip (color +
         // word + dot, never color alone).
+        Entrance(2) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
@@ -264,7 +281,7 @@ fun HomeScreen(
                 ) {
                     Column {
                         Text(
-                            "آخرین قند",
+                            "قند امروز — آخرین اندازه",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -288,26 +305,31 @@ fun HomeScreen(
                 SummaryRow("انسولین پایه امروز", state.basalTodayFa ?: "هنوز ثبت نشده")
             }
         }
+        }
 
+        Entrance(3) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton(
                 "ثبت قند", iconRes = R.drawable.ic_droplet,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f), minHeight = 68.dp,
             ) { onNavigate(Destination.GLUCOSE) }
             SecondaryButton(
                 "غذا و میان‌وعده", iconRes = R.drawable.ic_snack,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f), minHeight = 68.dp,
             ) { onStartMeal(null) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton(
                 "نشانه افت دارد", iconRes = R.drawable.ic_warning,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f), minHeight = 68.dp,
             ) { onNavigate(Destination.HYPO) }
             SecondaryButton(
                 "به‌زودی می‌خوابد", iconRes = R.drawable.ic_clock,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f), minHeight = 68.dp,
             ) { onBedtimeSoon() }
+        }
+        }
         }
     }
 }
@@ -366,6 +388,7 @@ private fun NextStepCard(step: NextStepUi) {
             summaryFa = step.summaryFa ?: step.detailFa,
             detailFa = step.detailFa.takeIf { step.summaryFa != null && it != step.summaryFa },
             tone = Tone.ACCENT,
+            whyFa = step.whyFa,
         )
         is NextStepUi.MealStart -> {
             val title = if (step.meal == MealKind.SNACK) "وقت میان‌وعده است"
@@ -375,17 +398,28 @@ private fun NextStepCard(step: NextStepUi) {
                 summaryFa = step.summaryFa ?: step.detailFa,
                 detailFa = step.detailFa.takeIf { step.summaryFa != null && it != step.summaryFa },
                 tone = Tone.ACCENT,
+                whyFa = step.whyFa,
             )
         }
-        is NextStepUi.Future -> InfoCard(
-            "${step.titleFa}، ساعت ${step.timeFa}${if (step.tomorrow) " فردا" else ""}.",
-            Tone.GOOD, titleFa = "قدم بعدی",
+        is NextStepUi.Future -> ShortNextStepCard(
+            titleFa = "قدم بعدی",
+            summaryFa = "${step.titleFa}، ساعت ${step.timeFa}" +
+                if (step.tomorrow) " فردا" else "",
+            detailFa = null,
+            tone = Tone.GOOD,
+            whyFa = step.whyFa,
         )
-        NextStepUi.AllDone -> InfoCard(
-            "همه‌چیز انجام شده. خیالت راحت.", Tone.GOOD, titleFa = "قدم بعدی",
+        NextStepUi.AllDone -> ShortNextStepCard(
+            titleFa = "قدم بعدی",
+            summaryFa = "همه‌چیز انجام شده. خیالت راحت.",
+            detailFa = null,
+            tone = Tone.GOOD,
         )
-        NextStepUi.Loading -> InfoCard(
-            "در حال آماده کردن…", Tone.PLAIN, titleFa = "قدم بعدی",
+        NextStepUi.Loading -> ShortNextStepCard(
+            titleFa = "قدم بعدی",
+            summaryFa = "در حال آماده کردن…",
+            detailFa = null,
+            tone = Tone.ACCENT,
         )
     }
 }
@@ -396,8 +430,12 @@ private fun ShortNextStepCard(
     summaryFa: String,
     detailFa: String?,
     tone: Tone,
+    whyFa: String? = null,
 ) {
     var expanded by rememberSaveable(titleFa, summaryFa) { mutableStateOf(false) }
+    var whyShown by rememberSaveable(titleFa, summaryFa, whyFa) {
+        mutableStateOf(false)
+    }
     val colors = when (tone) {
         Tone.GOOD -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
         else -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -425,6 +463,31 @@ private fun ShortNextStepCard(
                 modifier = Modifier.fillMaxWidth())
             Text(summaryFa, style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.fillMaxWidth())
+            /* test51: «چرا؟» — one plain sentence, only on tap. */
+            if (!whyFa.isNullOrBlank()) {
+                AnimatedVisibility(visible = whyShown, enter = fadeIn() + expandVertically()) {
+                    Text(
+                        whyFa,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("next_step_why_text"),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { whyShown = !whyShown }
+                        .testTag("next_step_why_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (whyShown) "بستن" else "چرا؟",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             if (!detailFa.isNullOrBlank()) {
                 AnimatedVisibility(visible = expanded, enter = fadeIn() + expandVertically()) {
                     Text(
@@ -445,6 +508,114 @@ private fun ShortNextStepCard(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                }
+            }
+        }
+    }
+}
+
+/* test51: a safety due item (hypo/ketone recheck, night check)
+ * beyond the main action. Full card, own button, never folded. */
+@Composable
+private fun SafetyTaskCard(
+    task: ExtraTaskUi,
+    onNavigate: (Destination) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("home_safety_task_card"),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+        ),
+        shape = RoundedCornerShape(28.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(task.titleFa, style = MaterialTheme.typography.titleLarge)
+            if (task.whyFa.isNotBlank()) {
+                Text(
+                    task.whyFa,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+            SecondaryButton(
+                task.actionLabelFa,
+                iconRes = R.drawable.ic_clock,
+                modifier = Modifier.fillMaxWidth(),
+            ) { onNavigate(task.target) }
+        }
+    }
+}
+
+/* test51: routine due items folded behind one «کار دیگر» bar.
+ * One tap opens them; each keeps its own button. Safety items
+ * never reach this card (see SafetyTaskCard). */
+@Composable
+private fun FoldedTasksCard(
+    tasks: List<ExtraTaskUi>,
+    onNavigate: (Destination) -> Unit,
+) {
+    var open by rememberSaveable(tasks.map { it.titleFa }) {
+        mutableStateOf(false)
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("home_folded_tasks_card"),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+        shape = RoundedCornerShape(28.dp),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clickable(role = Role.Button) { open = !open }
+                    .testTag("home_folded_tasks_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    if (tasks.size == 1) "۱ کار دیگر"
+                    else "${ir.ckar.diabetesapp.ui.faNumber(tasks.size.toDouble())} کار دیگر",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    if (open) "بستن" else "ببین",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            AnimatedVisibility(
+                visible = open,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tasks.forEach { task ->
+                        Text(
+                            task.titleFa,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        if (task.whyFa.isNotBlank()) {
+                            Text(
+                                task.whyFa,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        }
+                        SecondaryButton(
+                            task.actionLabelFa,
+                            iconRes = R.drawable.ic_clock,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { onNavigate(task.target) }
+                    }
                 }
             }
         }

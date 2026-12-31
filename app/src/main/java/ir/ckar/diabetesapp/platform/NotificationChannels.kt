@@ -24,6 +24,7 @@ object NotificationChannels {
     const val CONFIRM = "confirm"        // insulin confirmation pending
     const val SYNC = "sync"
     const val FAMILY = "family_messages_v2"  // v2: old id was a quiet channel; importance cannot be raised in place
+    const val APP_UPDATE = "app_update"  // test51: new version available
 
     fun ensure(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -94,6 +95,28 @@ object NotificationChannels {
                 FAMILY, "پیام خانواده",
                 NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "پیام تازه از خانواده"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 150, 250)
+                setSound(
+                    RingtoneManager.getDefaultUri(
+                        RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(
+                            AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build())
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                setShowBadge(true)
+            }
+            manager.createNotificationChannel(ch)
+        }
+        // App update: normal notification sound, heads-up, not an
+        // alarm — like a normal app's update notice.
+        run {
+            val ch = NotificationChannel(
+                APP_UPDATE, "به‌روزرسانی برنامه",
+                NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "وقتی نسخه تازه برنامه آماده است"
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 150, 250)
                 setSound(

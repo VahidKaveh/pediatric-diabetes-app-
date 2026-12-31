@@ -40,10 +40,14 @@ fun extractReadings(entries: List<LogEntry>): List<ReportReading> {
             EntryKind.GLUCOSE, EntryKind.MEAL -> {
                 val g = e.glucose ?: continue
                 if (!g.isFinite() || g < 20 || g > 800) continue
-                var readingMs = e.occurredAtMs
-                if (e.isContextOnly) {
-                    readingMs = e.glucoseMeasuredAtMs ?: continue
-                }
+                /* test48: measured time always wins when known,
+                   context-only or not. */
+                val readingMs = e.glucoseMeasuredAtMs
+                    ?: e.glucoseAgeMinutes?.let {
+                        e.occurredAtMs - (it * 60000).toLong()
+                    }
+                    ?: if (e.isContextOnly) continue
+                    else e.occurredAtMs
                 raw += ReportReading(
                     value = g, atMs = readingMs, entryId = e.id,
                     kind = e.kind,
@@ -77,10 +81,19 @@ fun extractReadings(entries: List<LogEntry>): List<ReportReading> {
         var best = -1
         var bestDist = Long.MAX_VALUE
         out.forEachIndexed { i, k ->
-            if (k.reading.value != r.value) return@forEachIndexed
-            if (k.reading.kind != EntryKind.MEAL &&
-                r.kind != EntryKind.MEAL) return@forEachIndexed
             val dist = abs(k.anchorMs - r.atMs)
+            val corrected = abs(k.reading.value - r.value) <= 2 &&
+                dist <= 2 * 60000 &&
+                (k.reading.kind == EntryKind.MEAL) !=
+                    (r.kind == EntryKind.MEAL)
+            if (k.reading.value != r.value && !corrected)
+                return@forEachIndexed
+            if (k.reading.kind != EntryKind.MEAL &&
+                r.kind != EntryKind.MEAL && dist > 5 * 60000)
+                return@forEachIndexed
+            /* test48: meal-carried + standalone same value near
+               in time = same fingerstick reused; two standalone
+               same-value tests both count (kind check above). */
             if (dist <= 20 * 60000 && dist < bestDist) {
                 best = i
                 bestDist = dist
@@ -90,7 +103,9 @@ fun extractReadings(entries: List<LogEntry>): List<ReportReading> {
             out += Anchored(r, r.atMs)
         } else {
             val kept = out[best]
-            val winner = if (kept.reading.kind == EntryKind.MEAL &&
+            val winner = if (kept.reading.value != r.value) {
+                if (r.kind == EntryKind.MEAL) r else kept.reading
+            } else if (kept.reading.kind == EntryKind.MEAL &&
                 r.kind != EntryKind.MEAL
             ) r else kept.reading
             val loser = if (winner === r) kept.reading else r
@@ -181,6 +196,10 @@ data class RangeStats(
     val coverage: Coverage,
     val hba1cEstimate: Double?,
     val fatProtein: FatProteinReport,
+    /** test48: doctor target 80-150, separate from the general
+     *  70-180 band (75 and 165 are 100% in 70-180, 0% on target). */
+    val doctorTargetCount: Int = 0,
+    val doctorTargetPct: Int? = null,
 )
 
 private val WEEKDAYS_FA = listOf(
@@ -198,7 +217,7 @@ fun rangeStats(
         if (e.occurredAtMs !in fromMs until toMs) return@filter false
         seenRangeIds.add("${e.kind.wire}:${e.id}")
     }
-    val inRange = inRangeAll.filter { it.deletedAtMs == null && it.trusted }
+    val inRange = inRangeAll.filter { it.deletedAtMs == null && it.trusted && !it.unconfirmedDraft }
     val readings = extractReadings(entries)
         .filter { it.atMs in fromMs until toMs }
     val values = readings.map { it.value }
@@ -289,11 +308,13 @@ fun rangeStats(
             DayAcc(key, formatJalaliFa(ms))
         }
     }
-    /* Every calendar day of the range appears, empty days included. */
-    var t = fromMs
-    while (t < toMs) {
-        dayOf(min(t + 3600000, toMs - 1))
-        t += 12 * 3600000
+    /* test48: every Tehran calendar day of the range appears,
+       empty days included (23:30-01:30 spans two days). */
+    var dayStart = tehranSlotMs(fromMs, 0)
+    if (dayStart > fromMs) dayStart -= 86400000L
+    while (dayStart < toMs) {
+        dayOf(max(dayStart, fromMs))
+        dayStart += 86400000L
     }
     for (r in readings) {
         val d = dayOf(r.atMs)
@@ -327,9 +348,15 @@ fun rangeStats(
                             unknownCarbsMeals += 1
                         }
                         val fu = max(0.0, fuRaw ?: 0.0)
-                        totalCarbsG += fu * 15
-                        d.carbsG += fu * 15
-                        if (!e.isPostMealCorrection) {
+                        if (!e.isPostMealCorrection &&
+                            e.correctionForEntryKey == null &&
+                            !e.label.trim().startsWith("اصلاحی")) {
+                            totalCarbsG += fu * 15
+                            d.carbsG += fu * 15
+                        }
+                        if (!e.isPostMealCorrection &&
+                            e.correctionForEntryKey == null &&
+                            !e.label.trim().startsWith("اصلاحی")) {
                             if (e.meal == MealKey.SNACK) snacksCount += 1
                             else mealsCount += 1
                         }
@@ -483,6 +510,7 @@ fun rangeStats(
         episodes = fpEpisodes,
     )
 
+    val doctorTargetCount = values.count { it in 80.0..150.0 }
     val daysWithReadings = daily.count { it.count > 0 }
     val spanDays = if (readings.size >= 2) {
         (readings.last().atMs - readings.first().atMs) / 86400000.0
@@ -496,9 +524,20 @@ fun rangeStats(
         min = values.minOrNull(), max = values.maxOrNull(),
         belowPct = triPcts[0], inRangePct = triPcts[1],
         abovePct = triPcts[2],
-        hypoEvents = inRange.count { it.kind == EntryKind.HYPO },
+        hypoEvents = run {
+            val lowTimes = readings.filter {
+                it.value < hypoThreshold
+            }.map { it.atMs }.sorted()
+            var episodes = 0
+            var lastLow = Long.MIN_VALUE / 2
+            for (t in lowTimes) {
+                if (t - lastLow > 2 * 3600000L) episodes++
+                lastLow = t
+            }
+            episodes
+        },
         lowReadings = values.count { it < hypoThreshold },
-        ketoneHighs = values.count { it >= ketoneThreshold },
+        ketoneHighs = ketoneResults.count { it.result in setOf("moderate", "large") },
         inRangeCount = bandCounts[2],
         below54Count = bandCounts[0], above250Count = bandCounts[4],
         below54Pct = bandPcts[0], above250Pct = bandPcts[4],
@@ -521,10 +560,20 @@ fun rangeStats(
         daily = daily, hourPattern = hourPattern,
         weekdayPattern = weekdayPattern,
         coverage = Coverage(
-            daysWithReadings = daysWithReadings, daysTotal = days,
-            pct = coveragePct,
+            daysWithReadings = daysWithReadings,
+            daysTotal = daily.size,
+            pct = if (daily.isNotEmpty()) {
+                min(100, round(
+                    daysWithReadings.toDouble() / daily.size * 100,
+                ).toInt())
+            } else coveragePct,
             perDay = round(values.size.toDouble() / days * 10) / 10,
         ),
+        doctorTargetCount = doctorTargetCount,
+        doctorTargetPct = if (values.isNotEmpty()) {
+            round(doctorTargetCount.toDouble() / values.size * 100)
+                .toInt()
+        } else null,
         /* eAG estimate only with enough, spread-out data. */
         hba1cEstimate = if (avg != null && values.size >= 30 &&
             spanDays >= 14 && coveragePct >= 50

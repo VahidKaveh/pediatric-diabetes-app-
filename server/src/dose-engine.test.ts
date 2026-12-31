@@ -31,7 +31,7 @@ describe("dose engine scenario matrix", () => {
             if (prevUnits === 0 && carbsG > 15 && glucose >= 90 && glucose <= 180) {
               expect(r.outcome).toBe("ask"); // unknown history: never auto-zero
             }
-            if (glucose > 180 && glucose >= 70) expect(elapsedH < 1 && prevUnits > 0 ? ["normal","no_separate","ask"] : ["normal","no_separate"]).toContain(r.outcome); // continuity; too-recent dose still asks
+            if (glucose > 180 && glucose >= 70) expect(carbsG === 0 || (elapsedH < 1 && prevUnits > 0) ? ["normal","no_separate","ask"] : ["normal","no_separate"]).toContain(r.outcome); // continuity; too-recent dose still asks
           }
         }
       }
