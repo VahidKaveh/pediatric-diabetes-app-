@@ -651,7 +651,7 @@ fun entriesCsv(entries: List<LogEntry>): String {
             flags += "حذف‌شده؛ در آمار و مجموع‌ها نیست"
         }
         val note = listOf(
-            e.note,
+            displayDatesFa(e.note, tehranParts(e.occurredAtMs).year),
             if (hypoReadings.size > 1) {
                 "تست‌های افت: " +
                     hypoReadings.joinToString(" ← ") { numStr(it) }
@@ -677,7 +677,6 @@ fun entriesCsv(entries: List<LogEntry>): String {
         ) numStr(e.finalUnits) else ""
         listOf(
             formatJalaliFa(e.occurredAtMs),
-            tehranDayKey(e.occurredAtMs),
             tehranTimeFa(e.occurredAtMs),
             kindFa[e.kind] ?: e.kind.wire,
             e.label.ifEmpty {
@@ -711,7 +710,7 @@ fun entriesCsv(entries: List<LogEntry>): String {
     }
     return "\uFEFF" + (
         listOf(
-            "تاریخ شمسی,تاریخ میلادی,ساعت تهران,نوع,برچسب/وعده,قند," +
+            "تاریخ شمسی,ساعت تهران,نوع,برچسب/وعده,قند," +
                 "قند پایان افت,کربوهیدرات گرم,واحد غذا,انسولین تزریق‌شده " +
                 "واحد,انسولین پیشنهادشده واحد,وضعیت,غذاها,چربی گرم," +
                 "پروتئین گرم,سطح اثر دیررس,پیشنهاد عملی,نتیجه کتون," +

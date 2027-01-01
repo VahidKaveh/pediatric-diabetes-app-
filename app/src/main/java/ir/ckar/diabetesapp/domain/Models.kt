@@ -110,6 +110,11 @@ data class LogEntry(
     val previousRapidAtMs: Long? = null,
     /* basal payload */
     val basalUnits: Double? = null,
+    /* S54-15: recorded basal was reduced for a low glucose
+       (payload reducedForLowGlucose/lowGlucose); the doctor
+       report notes it instead of showing a bare lower number. */
+    val basalReducedForLowGlucose: Boolean = false,
+    val basalLowGlucose: Double? = null,
     /* context */
     val snackContext: SnackContext = SnackContext(),
     val fatProtein: FatProteinSnapshot? = null,
@@ -123,6 +128,8 @@ data class LogEntry(
     val readings: List<HypoReading> = emptyList(),
     val finalGlucose: Double? = null,
     val note: String = "",
+    /* test66: family's own explanation, shown in diary. */
+    val userNoteFa: String = "",
 ) {
     /** Imported-but-unreviewed / server-refused rows drive nothing. */
     val trusted: Boolean get() = !unverifiedImport && !queueFailed
@@ -161,21 +168,48 @@ data class LogEntry(
  * test45: a pending correction is already done when the family
  * merged it into a later injected meal/snack (mergedCorrection,
  * same glucose) or injected the correction itself — possibly
- * logged on another phone or directly on the server. Witnessed
- * 2026-12-30: glucose 201, correction pending on the father's
- * phone, night snack + 6 units injected and logged on the
- * server, yet «اصلاحی هنوز تزریق نشده؛ زدی یا نزدی؟» stayed.
+ * logged on another phone or directly on the server. A
+ * correction pending on one phone, merged into a night snack
+ * injected and logged on the server, must not keep asking
+ * «اصلاحی هنوز تزریق نشده؛ زدی یا نزدی؟».
  * Such a pending row must drive no card, alarm or notification.
+ *
+ * test55: the same holds for a PLAIN pending meal/snack
+ * (dosePurpose == null), which the correction-only gate above
+ * never closed. A snack decision pending on the phone whose
+ * dose was injected and logged directly on the server as a
+ * separate injected row must not keep asking «انسولین را زدی
+ * یا نزدی» after sync. A server/other-phone
+ * injected row closes the pending card when it is the same dose:
+ * same meal, same units, injected within the duplicate window
+ * (-5 min..+3 h of the decision), and no contradicting glucose
+ * or food amount. Anything weaker (different meal/dose, a
+ * correction row, a contradicting reading) keeps the card: an
+ * unconfirmed dose must never be hidden by a guess. The pending
+ * row itself stays in the log; only card/alarm/notification stop.
+ *
+ * The same-units gate alone is too narrow: the family may
+ * inject a different number of units than the phone suggested,
+ * and the server row may be stamped with the meal start,
+ * minutes before the decision. When identity is strong (same
+ * meal, the SAME fresh glucose value on both rows, food amount
+ * within 0.6 units on both rows, injected row within
+ * -45 min..+3 h), the injected row IS that snack even if the
+ * family injected a different number of units than the phone
+ * suggested. Without that strong identity the same-units rule
+ * above still applies unchanged.
  */
 fun LogEntry.pendingClosedBy(entries: List<LogEntry>): LogEntry? {
     if (kind != EntryKind.MEAL || status != "pending" ||
-        dosePurpose == null || deletedAtMs != null
+        deletedAtMs != null
     ) return null
+    val pendingUnits = actualUnits ?: finalUnits ?: 0.0
     return entries.firstOrNull { other ->
+        val otherUnits = other.actualUnits ?: other.finalUnits ?: 0.0
         other.key != key && other.safetyRecord &&
             other.deletedAtMs == null &&
             other.kind == EntryKind.MEAL && other.status == "injected" &&
-            ((other.actualUnits ?: other.finalUnits ?: 0.0) > 0) &&
+            otherUnits > 0 &&
             (
                 /* test49: an explicit identity link closes the card
                    whenever the resolving dose was logged (another
@@ -183,33 +217,109 @@ fun LogEntry.pendingClosedBy(entries: List<LogEntry>): LogEntry? {
                    below guards only the legacy value fallback. */
                 other.mergedCorrectionEntryId == key ||
                 other.mergedCorrectionEntryId == id ||
-                // The correction itself was injected and logged.
-                (other.isPostMealCorrection &&
-                    correctionForEntryKey != null &&
-                    other.correctionForEntryKey == correctionForEntryKey) ||
-                    // Legacy fallback: merged into an injected
-                    // meal/snack from the SAME fingerstick — same
-                    // value AND measurement times within 2 minutes.
-                    // Value+proximity alone never closes a row: two
-                    // distinct tests can share a value minutes apart.
-                    (other.occurredAtMs >= occurredAtMs - 5 * 60000L &&
-                        other.occurredAtMs <= occurredAtMs + 3 * 3600000L &&
-                        other.mergedCorrection &&
-                        !other.isPostMealCorrection &&
-                        other.mergedCorrectionEntryId == null &&
-                        glucose != null && other.glucose != null &&
-                        kotlin.math.abs(other.glucose - glucose) < 0.5 &&
-                        run {
-                            val mine = glucoseMeasuredAtMs ?: occurredAtMs
-                            val otherMeasured = other.glucoseMeasuredAtMs
-                                ?: other.glucoseAgeMinutes?.let {
-                                    other.occurredAtMs -
-                                        (it * 60000).toLong()
-                                }
-                            mine != null && otherMeasured != null &&
-                                kotlin.math.abs(
-                                    otherMeasured - mine) <= 2 * 60000L
-                        })
+                if (dosePurpose != null) {
+                    // The correction itself was injected and logged.
+                    (other.isPostMealCorrection &&
+                        correctionForEntryKey != null &&
+                        other.correctionForEntryKey ==
+                        correctionForEntryKey) ||
+                        // Legacy fallback: merged into an injected
+                        // meal/snack from the SAME fingerstick — same
+                        // value AND measurement times within 2 minutes.
+                        // Value+proximity alone never closes a row: two
+                        // distinct tests can share a value minutes apart.
+                        (other.occurredAtMs >= occurredAtMs - 5 * 60000L &&
+                            other.occurredAtMs <=
+                            occurredAtMs + 3 * 3600000L &&
+                            other.mergedCorrection &&
+                            !other.isPostMealCorrection &&
+                            other.mergedCorrectionEntryId == null &&
+                            glucose != null && other.glucose != null &&
+                            kotlin.math.abs(other.glucose - glucose) < 0.5 &&
+                            run {
+                                val mine = glucoseMeasuredAtMs ?: occurredAtMs
+                                val otherMeasured =
+                                    other.glucoseMeasuredAtMs
+                                        ?: other.glucoseAgeMinutes?.let {
+                                            other.occurredAtMs -
+                                                (it * 60000).toLong()
+                                        }
+                                otherMeasured != null &&
+                                    kotlin.math.abs(
+                                        otherMeasured - mine) <= 2 * 60000L
+                            })
+                } else {
+                    /* test55: plain meal/snack logged injected on
+                       the server / another phone as its own row.
+                       test56: strong identity (same meal, same
+                       fresh glucose, near-equal food amount)
+                       closes it even when the family injected a
+                       different dose than suggested and the
+                       server row is stamped at meal start, a
+                       few minutes before the phone decision. */
+                    !other.isPostMealCorrection &&
+                        other.dosePurpose == null &&
+                        meal != null && other.meal == meal &&
+                        pendingUnits > 0 &&
+                        (
+                            (
+                                /* Strong identity: units may
+                                   differ from the suggestion. */
+                                glucose != null &&
+                                    other.glucose != null &&
+                                    kotlin.math.abs(
+                                        other.glucose - glucose) < 0.5 &&
+                                    /* Same fingerstick when both
+                                       measurement times are known
+                                       (a small glucoseAgeMinutes
+                                       still counts). */
+                                    run {
+                                        val mine = glucoseMeasuredAtMs
+                                        val theirs =
+                                            other.glucoseMeasuredAtMs
+                                        mine == null || theirs == null ||
+                                            kotlin.math.abs(
+                                                theirs - mine) <=
+                                                15 * 60000L
+                                    } &&
+                                    foodUnits != null &&
+                                    other.foodUnits != null &&
+                                    kotlin.math.abs(
+                                        other.foodUnits -
+                                            foodUnits) <= 0.6 &&
+                                    other.rapidAtMs >=
+                                        occurredAtMs - 45 * 60000L &&
+                                    other.rapidAtMs <=
+                                        occurredAtMs + 3 * 3600000L
+                                ) ||
+                                (
+                                    kotlin.math.abs(
+                                        otherUnits - pendingUnits) < 0.01 &&
+                                        other.rapidAtMs >=
+                                            occurredAtMs - 5 * 60000L &&
+                                        other.rapidAtMs <=
+                                            occurredAtMs +
+                                            3 * 3600000L &&
+                                        /* A contradicting fresh
+                                           reading means a different
+                                           decision; a missing/context
+                                           reading on either row
+                                           cannot contradict. */
+                                        (glucose == null ||
+                                            other.glucose == null ||
+                                            isContextOnly ||
+                                            other.isContextOnly ||
+                                            kotlin.math.abs(
+                                                other.glucose -
+                                                    glucose) < 0.5) &&
+                                        (foodUnits == null ||
+                                            other.foodUnits == null ||
+                                            kotlin.math.abs(
+                                                other.foodUnits -
+                                                    foodUnits) <= 0.6)
+                                    )
+                            )
+                }
                 )
     }
 }

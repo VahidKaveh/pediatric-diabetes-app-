@@ -26,6 +26,47 @@ data class SyncConflict(
     val entryKeys: List<String> = emptyList(),
 )
 
+/**
+ * test64: the server copy already resolved this meal (injected,
+ * no-insulin, or explicitly not injected) while this phone still
+ * holds it open (pending / not_injected) with a queued or parked
+ * edit. The recorded resolution stands: the phone adopts the
+ * server copy and drops its stale queue item instead of nagging
+ * «معلوم نیست تزریق شده یا نه» forever. A local edit that itself
+ * carries a resolution (injected with a different dose) is NOT
+ * superseded — that stays a real conflict for the parents.
+ */
+fun serverResolutionSupersedesLocal(
+    localStatus: String,
+    serverStatus: String,
+    localActualUnits: Double? = null,
+    serverActualUnits: Double? = null,
+): Boolean {
+    /* The local queued confirm
+       itself says injected with the SAME dose the server
+       already recorded — the same fact, not a conflict. Adopt
+       the server copy and drop the stale queue item so the
+       unsaved card clears on sync. A different dose stays a
+       real conflict for the parents. */
+    if (localStatus == "injected" &&
+        serverStatus == "injected"
+    ) {
+        return localActualUnits != null &&
+            serverActualUnits != null &&
+            localActualUnits == serverActualUnits
+    }
+    if (localStatus == "no_insulin" &&
+        serverStatus == "no_insulin"
+    ) return true
+    val localOpen = localStatus == "pending" ||
+        localStatus == "not_injected"
+    if (!localOpen) return false
+    return serverStatus == "injected" ||
+        serverStatus == "no_insulin" ||
+        (serverStatus == "not_injected" &&
+            localStatus == "pending")
+}
+
 private const val NEAR_MEAL_MS = 15 * 60_000L
 private const val NEAR_GLUCOSE_MS = 5 * 60_000L
 private const val GLUCOSE_DIFF_MGDL = 15.0

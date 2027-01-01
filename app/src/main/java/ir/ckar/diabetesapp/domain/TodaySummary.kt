@@ -10,6 +10,7 @@ data class TodaySummary(
 fun todaySummary(
     entries: List<LogEntry>, nowMs: Long,
     insulinDurationHours: Double = 4.0,
+    simpleForMother: Boolean = false,
 ): TodaySummary {
     val today = tehranDayKey(nowMs)
     val rows = entries.filter {
@@ -19,8 +20,8 @@ fun todaySummary(
     /* test43: every real reading measured today shows at its own
        measured time, including a pre-meal reading stored inside a
        meal row with a glucose age (isContextOnly). Excluding those
-       hid 194/239/180 on 2026-12-30 while only standalone glucose
-       rows and age-0 meal rows showed. A reused reading measured
+       hid real readings while only standalone glucose rows
+       and age-0 meal rows showed. A reused reading measured
        yesterday belongs to yesterday, not to today's list; a
        context reading with no known measured time makes no line.
        One fingerstick, one line: the same value within 20 minutes
@@ -115,7 +116,7 @@ fun todaySummary(
             ((it.actualUnits ?: it.finalUnits ?: 0.0) > 0)
     }
     val injections = (rapid.map {
-        it.occurredAtMs to "ساعت ${tehranTimeFa(it.occurredAtMs)} — نوورپید " +
+        it.occurredAtMs to "ساعت ${tehranTimeFa(it.occurredAtMs)} — انسولین سریع " +
             "${faNum(it.actualUnits ?: it.finalUnits ?: 0.0)} واحد" +
             if (it.isPostMealCorrection) " (اصلاحی)" else ""
     } + rows.filter { it.kind == EntryKind.BASAL && it.status == "done" }
@@ -147,7 +148,8 @@ fun todaySummary(
     if (rolling.size >= 2) {
         val prev = rolling[rolling.size - 2]
         val cur = rolling.last()
-        val gap = (cur.occurredAtMs - prev.occurredAtMs) / 60000
+        val gapMs = cur.occurredAtMs - prev.occurredAtMs
+        val gap = gapMs / 60000
         /* test48: exemption only for the correction OF THIS meal
            (linked by id) in its 90-150 window. A correction for
            lunch must not silence the warning about an unrelated
@@ -199,21 +201,29 @@ fun todaySummary(
                     (e.kind == EntryKind.GLUCOSE &&
                         e.label == "دو ساعت بعد غذا"))
         }
-        if (gap in 0..120 && !orderedCorrection &&
+        /* Exact boundary: warn at 120:00 (quarter effect left),
+           not at 120:59 — millisecond precision, no truncation. */
+        if (gapMs in 0..120 * 60000L && !orderedCorrection &&
             nowMs - cur.occurredAtMs in 0..120 * 60000L &&
             pairActive >= 0.5 && !superseded
         ) {
-            /* 2026-12-31 witness: 7u 10:03 + 7u 11:44, card at
-               12:46 said «حدود ۰٫۷ واحد» — that was only the
-               first dose's remainder; the second still had ~3.9u.
-               Show the pair total with its breakdown so the card
+            /* Two close doses: showing only the first dose's
+               remainder understates active insulin while the
+               second is still strongly active. Show the pair
+               total with its breakdown so the card
                never understates active insulin. */
-            warning = "نوورپیدها با فاصله ${faNum(gap.toDouble())} دقیقه زده شده‌اند " +
-                "(ساعت ${tehranTimeFa(prev.occurredAtMs)} و " +
-                "${tehranTimeFa(cur.occurredAtMs)}). مجموع اثرشان هنوز " +
-                "حدود ${faNum(pairActive, 1)} واحد است؛ " +
-                "برای تزریق بعدی اول با برنامه حساب کن. " +
-                "این کارت وقتی اثرش کم شود خودش پاک می‌شود."
+            warning = if (simpleForMother) {
+                "دو انسولین نزدیک هم زده شده‌اند و هنوز اثرشان هست. " +
+                    "برای غذای بعدی، اول با برنامه حساب کن. " +
+                    "خودت انسولین اضافه نزن."
+            } else {
+                "انسولین‌های سریع با فاصله ${faNum(gap.toDouble())} دقیقه زده شده‌اند " +
+                    "(ساعت ${tehranTimeFa(prev.occurredAtMs)} و " +
+                    "${tehranTimeFa(cur.occurredAtMs)}). مجموع اثرشان هنوز " +
+                    "حدود ${faNum(pairActive, 1)} واحد است؛ " +
+                    "برای تزریق بعدی اول با برنامه حساب کن. " +
+                    "این کارت وقتی اثرش کم شود خودش پاک می‌شود."
+            }
         }
     }
     /* A pending correction already has its own «هنوز تزریق نشده»
@@ -223,13 +233,17 @@ fun todaySummary(
        and must not warn on its own result screen; a real pending
        row (not a draft) still warns. Merged/closed corrections
        are not pending and correction purposes stay excluded. */
+    /* test55: a plain pending already logged injected on the
+       server / another phone is closed — this warning must die
+       with its card and notification, not outlive them. */
     if (warning == null && rows.any {
             it.kind == EntryKind.MEAL && it.status == "pending" &&
                 !it.unconfirmedDraft &&
                 !it.isPostMealCorrection &&
-                it.dosePurpose != LogEntry.STANDALONE_CORRECTION_PURPOSE
+                it.dosePurpose != LogEntry.STANDALONE_CORRECTION_PURPOSE &&
+                it.pendingClosedBy(entries) == null
         }
-    ) warning = "یک انسولین هنوز تأیید نشده؛ اول بگو زده شده یا نه."
+    ) warning = "انسولین زده شده یا نه؟ اول همین را مشخص کن؛ یک انسولین هنوز تأیید نشده است."
     return TodaySummary(glucose, foods, injections, warning)
 }
 
@@ -269,7 +283,11 @@ fun pendingDuplicateWarning(
         (pending.occurredAtMs - it) / 60000 in 90..150
     }
     return entries.any { e ->
-        e.trusted && e.deletedAtMs == null && e.key != pending.key &&
+        /* test71: a queueFailed injected row really happened
+           (test49 safetyRecord); excluding it via trusted let the
+           lunch confirm through with no reason and the server
+           parked it as unsaved. */
+        e.safetyRecord && e.deletedAtMs == null && e.key != pending.key &&
             e.kind == EntryKind.MEAL && e.status == "injected" &&
             ((e.actualUnits ?: e.finalUnits ?: 0.0) > 0) &&
             /* test42: the server window is absolute — a rapid
@@ -278,6 +296,17 @@ fun pendingDuplicateWarning(
                refuses without a reason. */
             kotlin.math.abs(pending.occurredAtMs - e.occurredAtMs) <
                 windowMs &&
-            (mealAtMs == null || e.key != linkedMeal?.key)
+            (mealAtMs == null || e.key != linkedMeal?.key) &&
+            /* test71: a planned pending MAIN meal (lunch recorded
+               before injection) 90+ min after a DIFFERENT meal is
+               the routine next meal, not a duplicate dose; the
+               server accepts its confirm at the proposed dose
+               without a typed reason. Same-meal, snack, correction
+               and after-stamped rapids still warn. */
+            !(pending.status == "pending" && !pending.unconfirmedDraft &&
+                !pending.isPostMealCorrection &&
+                pending.meal != null && pending.meal != MealKey.SNACK &&
+                e.meal != null && e.meal != pending.meal &&
+                pending.occurredAtMs - e.occurredAtMs >= 90L * 60000L)
     }
 }

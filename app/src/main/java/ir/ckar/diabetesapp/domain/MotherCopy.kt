@@ -21,9 +21,9 @@ fun simpleSuggestionEvidenceFa(suggestion: LearningSuggestion): String {
     val id = suggestion.id
     return when {
         id.startsWith("coef-up-") ->
-            "در $s وعده اخیر، $p بار قند دو ساعت بعد بالا بوده."
+            "در $s ${mealNameFa(id)} بررسی‌شده با ضریب فعلی، $p بار قند بعد از غذا بالای ۱۸۰ بوده."
         id.startsWith("coef-down-") ->
-            "در $s وعده اخیر، $p بار قند دو ساعت بعد پایین بوده."
+            "در $s ${mealNameFa(id)} بررسی‌شده با ضریب فعلی، $p بار قند بعد از غذا زیر ۹۰ بوده."
         id == "snack-pattern-high" ->
             "در $s میان‌وعده اخیر، $p بار قند بعدش بالا بوده."
         id.startsWith("food-pattern-") ->
@@ -95,6 +95,16 @@ fun isSuggestionHidden(
     if (nowMs - feedback.atMs >= SUGGESTION_HIDE_DAYS * 86400000L) {
         return false
     }
+    /* Distinct NEW pattern episodes after the feedback reopen
+       it: older episodes synced late (atMs before the feedback)
+       never do, and new episodes replacing aged-out ones still
+       count even when the net window count is unchanged. */
+    if (suggestion.patternAtMs.isNotEmpty()) {
+        val newCases = suggestion.patternAtMs.count {
+            it > feedback.atMs
+        }
+        return newCases < SUGGESTION_NEW_PATTERN_CASES
+    }
     val baseline = feedback.patternCount
     if (baseline != null &&
         suggestion.patternCount - baseline >=
@@ -129,7 +139,10 @@ fun visibleSuggestions(
     feedbacks: List<SuggestionFeedback>,
     nowMs: Long,
 ): List<LearningSuggestion> {
-    val byId = feedbacks.associateBy { it.suggestionId }
+    /* Newest feedback per suggestion wins, never list order
+       (a late sync must not resurrect an older hide/doctor). */
+    val byId = feedbacks.groupBy { it.suggestionId }
+        .mapValues { (_, list) -> list.maxByOrNull { it.atMs }!! }
     return suggestions.filter {
         !isSuggestionHidden(it, byId[it.id], nowMs)
     }
@@ -141,9 +154,9 @@ fun simplifyMotherSuggestion(suggestion: LearningSuggestion): String {
     val id = suggestion.id
     return when {
         id.startsWith("coef-up-") ->
-            "قند بعد این وعده چند بار بالا مونده؛ با دکتر صحبت کن."
+            "قند بعد ${mealNameFa(id)} با دوز فعلی چند بار بالای ۱۸۰ مونده؛ با دکتر صحبت کن."
         id.startsWith("coef-down-") ->
-            "قند بعد این وعده چند بار پایین اومده؛ با دکتر صحبت کن."
+            "قند بعد ${mealNameFa(id)} با دوز فعلی چند بار زیر ۹۰ اومده؛ با دکتر صحبت کن."
         id == "snack-pattern-high" ->
             "قند بعد میان‌وعده چند بار بالا رفته؛ با دکتر بررسی کن."
         id.startsWith("food-pattern-") -> {
@@ -199,34 +212,104 @@ fun pickLearningSuggestionForMeal(
         ?: suggestions.first()
 }
 
-/** Plain, jargon-free Home card text for clinician titration warnings/proposals. */
+/** Plain, jargon-free Home card text for the deterministic doctor
+ *  rules (test57). These changes apply AUTOMATICALLY and the app
+ *  notifies; the card says the exact from→to values and never
+ *  asks a manager to confirm. «ضریب» stays out of mother copy —
+ *  «مقدار انسولین سریع» carries the same numbers. */
 fun simplifyMotherTitrationFa(
     proposal: TitrationProposal?,
     watch: CoefficientWatch?,
 ): Pair<String, String>? {
     if (proposal != null) {
         return when (proposal.kind) {
-            TitrationKind.BASAL_DOWN ->
-                /* test48: cause may be any low today, not fasting. */
-                "امروز قند پایین ثبت شده." to
-                    "مدیر انسولین پایه رو بررسی کنه؛ خودکار عوض نمی‌شه."
+            TitrationKind.BASAL_DOWN -> if (
+                proposal.key.startsWith("basal-down:fasting:")
+            ) {
+                /* C54-08: fasting low = permanent doctor step. */
+                ("قند ناشتا پایین بوده؛ پایه از " +
+                    "${faNum(proposal.fromValue)} به " +
+                    "${faNum(proposal.toValue)} واحد کمتر می‌شود.") to
+                    ("برنامه طبق دستور پزشک خودش این تغییر را اعمال " +
+                        "می‌کند و خبر می‌دهد؛ لازم نیست کسی تأیید " +
+                        "کند. برای دیدن قندها و دلیل «توضیح تغییر» " +
+                        "را بزن.")
+            } else {
+                /* Same-day fasting-low amount already in effect. */
+                ("قند ناشتای امروز پایین بوده؛ پایه امروز " +
+                    "${faNum(proposal.toValue)} واحد است به‌جای " +
+                    "${faNum(proposal.fromValue)} واحد.") to
+                    ("طبق دستور پزشک امروز همین مقدار کمتر را " +
+                        "بزن. برای دیدن دلیل و قندها «توضیح تغییر» " +
+                        "را بزن.")
+            }
             TitrationKind.BASAL_UP ->
-                "قند ناشتا دو روز بالا بوده." to
-                    "مدیر انسولین پایه رو بررسی کنه؛ خودکار عوض نمی‌شه."
+                ("قند ناشتا دو روز بالا بوده؛ پایه از " +
+                    "${faNum(proposal.fromValue)} به " +
+                    "${faNum(proposal.toValue)} واحد می‌شود.") to
+                    ("برنامه طبق دستور پزشک خودش این تغییر را اعمال " +
+                        "می‌کند و خبر می‌دهد؛ لازم نیست کسی تأیید " +
+                        "کند. برای دیدن قندها و دلیل «توضیح تغییر» " +
+                        "را بزن.")
+            TitrationKind.COEFFICIENT_DOWN ->
+                ("قند بعد غذا پایین بوده؛ مقدار انسولین سریع از " +
+                    "${faNum(proposal.fromValue, 1)} به " +
+                    "${faNum(proposal.toValue, 1)} می‌شود.") to
+                    ("برنامه طبق دستور پزشک خودش این تغییر را اعمال " +
+                        "می‌کند و خبر می‌دهد؛ از وعده بعد با مقدار " +
+                        "تازه حساب می‌شود و لازم نیست کسی تأیید " +
+                        "کند. برای دیدن قندها و دلیل «توضیح تغییر» " +
+                        "را بزن.")
             TitrationKind.COEFFICIENT_UP ->
-                "قند بعد غذا چند بار بالا بوده." to
-                    "مدیر مقدار انسولین را بررسی کند؛ خودکار عوض نمی‌شود."
+                ("قند بعد غذا چند بار بالا بوده؛ مقدار انسولین " +
+                    "سریع از ${faNum(proposal.fromValue, 1)} به " +
+                    "${faNum(proposal.toValue, 1)} می‌شود.") to
+                    ("برنامه طبق دستور پزشک خودش این تغییر را اعمال " +
+                        "می‌کند و خبر می‌دهد؛ از وعده بعد با مقدار " +
+                        "تازه حساب می‌شود و لازم نیست کسی تأیید " +
+                        "کند. برای دیدن قندها و دلیل «توضیح تغییر» " +
+                        "را بزن.")
         }
     }
     if (watch != null) {
         val heldNote = if (watch.heldForFeverAndBasal) {
-            "فعلاً تغییری پیشنهاد نمی‌شود."
+            "فعلاً مقدار انسولین سریع عوض نمی‌شود تا اثر تب/بیماری " +
+                "یا تغییر پایه با آن قاطی نشود."
         } else {
-            "اگر وعده بعد هم بالا ماند، مدیر بررسی می‌کند."
+            "اگر این وعده هم دو ساعت بعد بالا ماند، مقدار انسولین " +
+                "سریع از ${faNum(watch.fromCoefficient, 1)} به " +
+                "${faNum(watch.toCoefficient, 1)} می‌شود و برنامه " +
+                "خودش اعمال می‌کند و خبر می‌دهد."
         }
-        return "قند بعد غذا دو بار بالا بوده." to heldNote
+        val countFa = if (watch.streak == 2) "دو بار"
+            else "${faNum(watch.streak)} بار"
+        return "قند بعد غذا $countFa بالا بوده." to heldNote
     }
     return null
+}
+
+/** test57: Home card for a change already applied (possibly on
+ *  the other phone), shown while it is fresh. Same plain numbers,
+ *  no manager action. */
+fun simplifyMotherAppliedTitrationFa(
+    applied: TitrationApplied,
+): Pair<String, String> = when (applied.kind) {
+    TitrationKind.BASAL_DOWN ->
+        ("انسولین پایه از ${faNum(applied.fromValue)} به " +
+            "${faNum(applied.fromValue)} واحد.") to
+            "طبق دستور پزشک اعمال شد و از الان همین مقدار حساب " +
+            "و قندها «توضیح تغییر» را بزن."
+    TitrationKind.BASAL_UP ->
+        ("انسولین پایه از ${faNum(applied.fromValue)} به " +
+            "${faNum(applied.toValue)} واحد شد.") to
+            "طبق دستور پزشک اعمال شد و از الان همین مقدار حساب " +
+            "می‌شود. برای دیدن دلیل و قندها «توضیح تغییر» را بزن."
+    TitrationKind.COEFFICIENT_UP, TitrationKind.COEFFICIENT_DOWN ->
+        ("مقدار انسولین سریع از ${faNum(applied.fromValue, 1)} " +
+            "به ${faNum(applied.toValue, 1)} شد.") to
+            "طبق دستور پزشک اعمال شد؛ از وعده بعد با مقدار تازه " +
+            "حساب می‌شود. برای دیدن دلیل و قندها «توضیح تغییر» " +
+            "را بزن."
 }
 
 /** Replace any leftover technical terms in mother-facing labels. */
@@ -249,3 +332,87 @@ fun stripMotherJargon(text: String): String =
         .replace("CKAR", "")
         .replace("  ", " ")
         .trim()
+
+private fun mealNameFa(suggestionId: String): String =
+    when (suggestionId.substringAfterLast('-')) {
+        "breakfast" -> "صبحانه"
+        "lunch" -> "ناهار"
+        "dinner" -> "شام"
+        else -> "وعده"
+    }
+
+/* ---------- test63: confirm-button gate + plain sync copy ----------
+ * The confirm card must not demand a written reason when the
+ * typed actual units EQUAL the proposal, nor when the record
+ * already carries a written
+ * duplicateReason — the button stayed grey with no hint why.
+ * One pure gate now decides, shared by the result card and the
+ * pending-confirm card, and always says what is missing. */
+data class ConfirmGate(val enabled: Boolean, val hintFa: String?)
+
+fun confirmInjectGate(
+    actualText: String,
+    proposedUnits: Double?,
+    duplicateWarning: Boolean,
+    reason: String,
+    warningsAcked: Boolean,
+): ConfirmGate {
+    if (!warningsAcked) return ConfirmGate(
+        false, "اول هشدارها را بخوان و تیک «هشدارها را خواندم» را بزن.")
+    val actual = if (actualText.isBlank()) null
+        else parseDecimalInput(actualText)
+    if (actualText.isNotBlank() &&
+        (actual == null || actual <= 0 || actual > 30)
+    ) return ConfirmGate(
+        false,
+        "عدد واقعی درست نیست؛ بین ۱ تا ۳۰ واحد بنویس یا خالی بگذار.")
+    val differs = actual != null &&
+        (proposedUnits == null ||
+            kotlin.math.abs(actual - proposedUnits) > 1e-9)
+    if ((duplicateWarning || differs) && reason.trim().length < 2) {
+        return ConfirmGate(
+            false,
+            if (differs && !duplicateWarning)
+                "عدد واقعی با پیشنهاد فرق دارد؛ دلیلش را در کادر " +
+                    "«دلیل» بنویس تا دکمه فعال شود."
+            else
+                "برای فعال‌شدن دکمه، دلیل را در کادر «دلیل» بنویس؛ " +
+                    "مثلاً: اصلاحی با میان‌وعده یکجا شد.")
+    }
+    return ConfirmGate(true, null)
+}
+
+/** Warnings shown on the pending-confirm card: exact repeats are
+ *  dropped, and the generic «previous rapid still active» warning
+ *  is superseded by the duplicate-dose card + reason field (the
+ *  same text twice only confuses). */
+fun visiblePendingWarnings(
+    warnings: List<String>, duplicateWarning: Boolean,
+): List<String> = warnings.distinct().filterNot {
+    duplicateWarning && it.contains("انسولین سریع قبلی")
+}
+
+/* test63: one plain sync-failure sentence for the mother — what
+ * happened, that nothing is lost, the exact next tap, and the
+ * safety line (never re-inject because sync failed). */
+const val SYNC_FAILED_MOTHER_FA =
+    "یک ثبت هنوز به سرور نرسیده؛ روی همین گوشی ذخیره است و پاک " +
+        "نشده. اینترنت را چک کن و دکمهٔ «همین حالا همگام کن» را " +
+        "بزن. اگر باز نشد، به مدیر بگو. انسولین را دوباره نزن."
+
+/** Plain version of a parked-record reason for the sync screen.
+ *  Known technical server reasons become one clear action; an
+ *  unknown reason is kept (manager diagnosis) with the action. */
+fun failedSyncReasonMotherFa(raw: String?): String {
+    val r = raw?.trim().orEmpty()
+    return when {
+        r.isEmpty() -> SYNC_FAILED_MOTHER_FA
+        r.contains("انسولین فعال") || r.contains("بازه هشدار") ||
+            r.contains("دوز تکراری") ->
+            "این ثبت روی گوشی ذخیره است و پاک نشده. دکمهٔ «تلاش " +
+                "دوباره» را بزن؛ اگر باز نشد، به مدیر بگو. " +
+                "انسولین را دوباره نزن."
+        else -> "$r روی گوشی ذخیره است و پاک نشده؛ «تلاش دوباره» " +
+            "را بزن و اگر باز نشد به مدیر بگو."
+    }
+}

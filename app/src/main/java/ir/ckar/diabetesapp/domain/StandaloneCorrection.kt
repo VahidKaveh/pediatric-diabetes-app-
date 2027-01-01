@@ -167,7 +167,7 @@ fun decideStandaloneCorrection(
     if (lastRapid != null && gapMin != null && gapMin < minGapMin) {
         val what = if (lastRapid.isPostMealCorrection) {
             "اصلاحی قبلی"
-        } else "آخرین نوورپید"
+        } else "آخرین انسولین سریع"
         return base(
             PostMealCorrectionOutcome.BLOCKED,
             "$what ${faNum(prevUnits ?: 0.0)} واحد ساعت " +
@@ -180,14 +180,25 @@ fun decideStandaloneCorrection(
         glucose, dose.threshold, dose.correctionDivisor, coefficient,
     )
     val suggested = roundDoctor(raw, dose.roundingStep, glucose, dose.threshold)
+    val (safetyLevel, safetyReasons) = doseSafetyLevel(
+        glucose, 0.0, maxOf(raw, suggested))
+    if (safetyLevel == DoseSafetyLevel.HARD) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            doseHardBlockFa(glucose, 0.0, suggested, safetyReasons),
+            raw, 0.0, prevUnits, prevAt,
+            short = "قند یا دوز خارج از محدوده استاندارد است؛ خودکار نزن، کتون را چک کن و با تیم درمان تماس بگیر.",
+            formula = suggested,
+        )
+    }
     val remainingActive = if (prevUnits != null && gapMin != null &&
         gapMin < 240
     ) {
         quadraticActiveInsulin(prevUnits, gapMin, 4.0)
     } else null
     val activeFa = if (remainingActive != null) {
-        " از نوورپید قبلی حدود ${faNum(remainingActive, 1)} واحد هنوز اثر دارد؛ این اثر از این اصلاحی کم نشد و اصلاحی جدا حساب شد."
-    } else " نوورپید فعالی از قبل نیست."
+        " از انسولین سریع قبلی حدود ${faNum(remainingActive, 1)} واحد هنوز اثر دارد؛ این اثر از این اصلاحی کم نشد و اصلاحی جدا حساب شد."
+    } else " انسولین سریع فعالی از قبل نیست."
     val scopeFa = " این اصلاحی مستقل در متن دستور پزشکِ ثبت‌شده (همراه وعده و دو ساعت بعد وعده) نیست و نیاز به تصمیم خانواده/تیم درمان دارد."
     val formula = "قند ${faNum(glucose)} بالای ${faNum(dose.threshold)} است. " +
         "حساب اصلاحی: (${faNum(glucose)}−${faNum(dose.threshold)})÷" +

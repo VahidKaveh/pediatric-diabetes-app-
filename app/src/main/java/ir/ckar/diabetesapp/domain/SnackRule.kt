@@ -278,13 +278,14 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
 
     /* A most-recent entry with missing/0 units must not hide older
        valid doses; sort by instant, not text. */
-    val validRapids = input.recentRapids
+    /* Sol food/dose review: one injection listed twice must count
+       once, and the gate uses the newest valid rapid from either
+       source (a stale lastRapid must not hide a fresher dose). */
+    val validRapids = (input.recentRapids + listOfNotNull(input.lastRapid))
         .filter { it.units > 0 && it.units.isFinite() }
+        .distinctBy { it.atMs to it.units }
         .sortedByDescending { it.atMs }
-    val effectiveLastRapid =
-        if (input.lastRapid != null && input.lastRapid.units > 0) {
-            input.lastRapid
-        } else validRapids.firstOrNull()
+    val effectiveLastRapid = validRapids.firstOrNull()
 
     fun make(
         outcome: SnackOutcome, suggestedUnits: Double, reasonFa: String,
@@ -386,9 +387,28 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             "کودک بیمار است؛ برای انسولین میان‌وعده از $askName یا تیم درمان بپرس.",
         )
     }
+    /* A rapid injected AFTER the merged-correction card was
+       decided voids the merge exemption in every branch,
+       including zero-food (the guard below the food branch
+       never saw zero-food corrections). */
+    val rapidAfterMergedDecision = input.mergedCorrection &&
+        input.mergedCorrectionDecidedAtMs != null &&
+        effectiveLastRapid != null &&
+        effectiveLastRapid.atMs > input.mergedCorrectionDecidedAtMs
     if (input.foodUnits <= 0) {
         val zeroMinutes = effectiveLastRapid?.let {
             (input.entryMs - it.atMs) / 60000.0
+        }
+        if (rapidAfterMergedDecision &&
+            input.normalFinalUnits > 0
+        ) {
+            return make(
+                SnackOutcome.ASK, 0.0,
+                "بعد از تصمیم اصلاحی، انسولین سریع دیگری ثبت شده؛ " +
+                    "اصلاحی را خودکار نزن و از $askName بپرس تا روی " +
+                    "هم نیفتد.",
+                null, zeroMinutes,
+            )
         }
         if (input.normalFinalUnits > 0) {
             /* test29: a zero-unit snack correction is a standalone
@@ -476,10 +496,6 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
        correction card was decided (14:00 card, 14:05 other rapid,
        14:10 merge). The meal dose the card already accounted for
        predates the decision and stays exempt. */
-    val rapidAfterMergedDecision = input.mergedCorrection &&
-        input.mergedCorrectionDecidedAtMs != null &&
-        effectiveLastRapid != null &&
-        effectiveLastRapid.atMs > input.mergedCorrectionDecidedAtMs
     if ((!input.mergedCorrection || rapidAfterMergedDecision) &&
         effectiveLastRapid != null && input.normalFinalUnits > 0
     ) {
@@ -495,6 +511,47 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
         }
     }
     if (!doseReducingAllowed) {
+        /* Family overlap rule (not a doctor instruction, labelled as
+           such): a large snack dose is reduced by the still-active
+           rapid insulin, exactly as the family calculates in chat
+           and as the server accepts with a recorded deduction.
+           Exemptions (no separate insulin) still need doctor
+           confirmation and never happen here: the result is floored
+           at one pen step. Learning never applies. */
+        if (rule.enabled && effectiveLastRapid != null &&
+            input.rawDose >= 2.0 && input.normalFinalUnits > 0
+        ) {
+            val minutes = (input.entryMs - effectiveLastRapid.atMs) / 60000.0
+            if (minutes >= rule.minMinutesSinceRapid) {
+                val active = validRapids.sumOf { d ->
+                    quadraticActiveInsulin(
+                        d.units,
+                        (input.entryMs - d.atMs) / 60000.0,
+                        rule.insulinDurationHours,
+                    )
+                }
+                if (active > 0) {
+                    val suggested = max(
+                        input.roundingStep,
+                        roundDoctor(
+                            input.rawDose - active,
+                            input.roundingStep,
+                            input.glucoseForRounding,
+                        ),
+                    )
+                    if (suggested < input.normalFinalUnits) {
+                        return make(
+                            SnackOutcome.NORMAL, suggested,
+                            "انسولین قبلی هنوز حدود ${faNum(active)} واحد " +
+                                "اثر دارد و از حساب کم شد تا روی هم " +
+                                "نیفتد؛ این کم‌کردن قاعده خانواده است، " +
+                                "نه دستور پزشک.",
+                            active, minutes,
+                        )
+                    }
+                }
+            }
+        }
         val uncovered = if (input.normalFinalUnits == 0.0 &&
             input.rawDose > 0
         ) {
@@ -541,18 +598,16 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             "ساعت این ثبت با تزریق قبلی نمی‌خواند؛ از $askName بپرس.",
         )
     }
-    val durationMinutes = rule.insulinDurationHours * 60
-    /* The effective last rapid always counts, even when the caller's
-       recent list does not include it. */
-    val doses = if (validRapids.any {
-            it.atMs == effectiveLastRapid.atMs &&
-                it.units == effectiveLastRapid.units
-        }
-    ) validRapids else listOf(effectiveLastRapid) + validRapids
-    val active = doses.sumOf { d ->
-        val m = (input.entryMs - d.atMs) / 60000.0
-        val tau = m / durationMinutes
-        if (m >= 0 && tau < 1) d.units * (1 - tau) * (1 - tau) else 0.0
+    val durationMinutes =
+        (if (rule.insulinDurationHours.isFinite() &&
+            rule.insulinDurationHours > 0
+        ) rule.insulinDurationHours else 4.0) * 60
+    val active = validRapids.sumOf { d ->
+        quadraticActiveInsulin(
+            d.units,
+            (input.entryMs - d.atMs) / 60000.0,
+            rule.insulinDurationHours,
+        )
     } * iobTrust
     if (minutes < rule.minMinutesSinceRapid) {
         return make(
@@ -596,6 +651,16 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
     } else {
         if (activeForDose >= input.rawDose + biasUnits) 0.0
         else input.normalFinalUnits
+    }
+    if (suggested <= 0 && input.normalFinalUnits > 0 &&
+        input.glucose > input.correctionThreshold
+    ) {
+        return make(
+            SnackOutcome.NORMAL, input.roundingStep,
+            "قند بالای مرز اصلاحی است؛ دست‌کم یک گام قلم لازم است " +
+                "تا اصلاحی حذف نشود.",
+            active, minutes,
+        )
     }
     if (suggested <= 0) {
         return guardNoSeparate(

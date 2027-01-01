@@ -313,9 +313,7 @@ class RepositorySyncPort(
         repo.flushQueue(includeFailed, excludeActions = excludeActions)
 
     override suspend fun queueCounts(): Pair<Int, Int> =
-        withContext(Dispatchers.IO) {
-            repo.queue.pending().size to repo.queue.failed().size
-        }
+        repo.queueCounts()
 
     override suspend fun callRead(
         action: String, args: Map<String, Any?>,
@@ -441,6 +439,7 @@ class AndroidPlatform(
 
     override suspend fun downloadAndInstallUpdate(
         url: String, sha256: String, expectedVersionCode: Long,
+        onProgress: (Long, Long) -> Unit,
     ): String? = kotlinx.coroutines.withContext(
         kotlinx.coroutines.Dispatchers.IO,
     ) {
@@ -488,6 +487,9 @@ class AndroidPlatform(
                 val digest = java.security.MessageDigest
                     .getInstance("SHA-256")
                 var total = 0L
+                val expectedBytes = conn!!.contentLengthLong
+                onProgress(0L, expectedBytes)
+                var lastPercent = -1
                 conn!!.inputStream.use { input ->
                     file.outputStream().use { out ->
                         val buf = ByteArray(64 * 1024)
@@ -501,6 +503,13 @@ class AndroidPlatform(
                             }
                             digest.update(buf, 0, n)
                             out.write(buf, 0, n)
+                            val pct = if (expectedBytes > 0)
+                                ((total * 100) / expectedBytes)
+                                    .toInt().coerceIn(0, 100) else -1
+                            if (pct != lastPercent) {
+                                lastPercent = pct
+                                onProgress(total, expectedBytes)
+                            }
                         }
                     }
                 }
@@ -619,6 +628,37 @@ class AndroidPlatform(
             .setAutoCancel(true).setContentIntent(pending).build()
         context.getSystemService(NotificationManager::class.java)
             ?.notify(titleFa.hashCode(), notification)
+    }
+
+    /* test57: deterministic doctor-rule change notice. Tap opens
+       the explanation page (TITRATION) with the evidence; the
+       full reason rides in BigText so nothing is truncated. */
+    override fun notifyTitrationChange(
+        changeKey: String, titleFa: String, bodyFa: String,
+    ) {
+        NotificationChannels.ensure(context)
+        val open = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(AlarmScheduler.EXTRA_DESTINATION, "TITRATION")
+        }
+        val id = ("titration:" + changeKey).hashCode()
+        val pending = PendingIntent.getActivity(
+            context, id, open,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(
+            context, NotificationChannels.SYNC,
+        )
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(titleFa).setContentText(bodyFa)
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(bodyFa),
+            )
+            .setAutoCancel(true).setContentIntent(pending).build()
+        context.getSystemService(NotificationManager::class.java)
+            ?.notify(id, notification)
     }
 
     override fun notifyAdvice(

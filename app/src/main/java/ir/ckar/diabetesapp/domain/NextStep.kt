@@ -55,6 +55,53 @@ data class NextStepInput(
 
 enum class DueKind { BASAL, NIGHT, TWO_HOUR, BEDTIME, CHECK }
 
+/* test67: «چرا؟» must ANSWER why in plain colloquial Persian a
+ * mother understands at a glance — never restate the clock or the
+ * task itself. One shared wording per reason, used by due cards
+ * and future cards alike (Hormouz-reviewed, meaning unchanged). */
+const val WHY_HYPO_RETEST_FA =
+    "باید مطمئن بشیم قندش واقعاً برگشته بالا و دیگه تو خطر افت دوباره نیست."
+const val WHY_KETONE_RETEST_FA =
+    "باید ببینیم کتون بدنش داره کم می‌شه یا نه، تا مطمئن بشیم حالش رو به بهبوده و خطرش رفع شده."
+const val WHY_SICK_RETEST_FA =
+    "وقت مریضی قند خیلی سریع و بی‌هوا بالا و پایین می‌ره، پس باید زودبه‌زود حواسمون باشه غافلگیر نشیم."
+const val WHY_LATE_FAT_FA =
+    "غذای چرب دیر هضم می‌شه و ممکنه چند ساعت بعد قندش یهو بره بالا؛ می‌خوایم مطمئن بشیم قندش خوب مونده."
+const val WHY_HIGH_RETEST_FA =
+    "باید ببینیم قندش داره پایین میاد یا هنوز بالا مونده، تا اگه لازم شد زودتر جلوش رو بگیریم."
+const val WHY_NIGHT_FA =
+    "وسط شب ممکنه قند بی‌سروصدا بیفته و بچه تو خواب متوجه نشه؛ اینجوری خیالمون از امنیت خوابش راحت می‌شه."
+const val WHY_TWO_HOUR_FA =
+    "اینجوری می‌فهمیم انسولینی که برای این وعده زدیم با غذاش خوب جور بوده یا نه."
+const val WHY_BEDTIME_FA =
+    "می‌خوایم مطمئن بشیم قندش تو محدوده امنه تا شب با خیال راحت بخوابه و تو خواب قندش نیفته."
+const val WHY_BASAL_FA =
+    "انسولین پایه قند رو تو کل شبانه‌روز آروم و پایدار نگه می‌داره؛ ثبتش کمک می‌کنه نه یادمون بره، نه اشتباهی دو بار تزریق بشه."
+const val WHY_BASAL_YESTERDAY_FA =
+    "اگه دیروز زده شده فقط ثبتش کن؛ دوز جبرانی ممکنه قند رو خطرناک پایین بیاره. نوبت امروز سر ساعت خودش زده می‌شه."
+const val WHY_MEAL_START_FA =
+    "اول باید بدونیم قندش الان چنده تا مقدار انسولین این وعده درست حساب بشه."
+const val WHY_FUTURE_FA =
+    "فعلاً لازم نیست کاری کنی؛ فقط از الان یادآوری کردیم که تو ذهنت باشه و به موقع براش آماده باشی."
+
+/** Plain why for a future alarm, by its id kind. */
+fun futureWhyFa(alarmId: String): String {
+    val ids = alarmId.split("+")
+    return when {
+        ids.any { it.startsWith("hypoRetest") } -> WHY_HYPO_RETEST_FA
+        ids.any { it.startsWith("ketoneRecheck") } -> WHY_KETONE_RETEST_FA
+        ids.any { it.startsWith("sickRecheck") } -> WHY_SICK_RETEST_FA
+        ids.any { it.startsWith("lateFatProtein") } -> WHY_LATE_FAT_FA
+        ids.any { it.startsWith("highRecheck") } -> WHY_HIGH_RETEST_FA
+        ids.any { it.startsWith("twoHour") } -> WHY_TWO_HOUR_FA
+        ids.contains("night") -> WHY_NIGHT_FA
+        ids.contains("bedtime") -> WHY_BEDTIME_FA
+        ids.contains("basal") -> WHY_BASAL_FA
+        ids.contains("fasting") -> WHY_MEAL_START_FA
+        else -> WHY_FUTURE_FA
+    }
+}
+
 /* test51 phase-1 smartness: one due item with its plain «چرا؟»
  * sentence and whether it is a safety item. Safety items (hypo /
  * ketone recheck, night check) are NEVER collapsed behind the
@@ -240,7 +287,10 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
                 ?: if (e.isContextOnly) null else e.occurredAtMs
             atMs?.let { it to e.key }
         } +
-        entries.filter { it.trusted }.flatMap { e ->
+        entries.filter {
+            it.trusted && !it.unconfirmedDraft &&
+                it.status != "pending"
+        }.flatMap { e ->
             e.readings.filter { it.glucose.isFinite() }.map { r ->
                 r.atMs to e.key
             }
@@ -304,6 +354,9 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
 
     val bedtimeDone = entries.any {
         it.kind == EntryKind.GLUCOSE && it.trusted && !it.isContextOnly &&
+            it.glucose != null && it.glucose.isFinite() &&
+            it.glucose > 0 && !it.unconfirmedDraft &&
+            it.status != "pending" &&
             dayOf(it) == today &&
             it.occurredAtMs <= nowMs + 5 * 60000 &&
             ((it.label == "قبل خواب" && minutesOf(it) >= bedtimeMin - 120) ||
@@ -325,16 +378,22 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     val nightSlotMs = tehranSlotMs(nowMs, nightMin)
     val nightDone = entries.any { e ->
         if (!e.trusted || e.deletedAtMs != null ||
-            e.unconfirmedDraft || e.status == "pending" ||
-            e.glucose == null
+            e.unconfirmedDraft || e.status == "pending"
         ) false else {
-            val atMs = e.glucoseMeasuredAtMs
-                ?: if (e.isContextOnly) null else e.occurredAtMs
-            atMs != null &&
+            val topMs = if (e.glucose != null &&
+                e.glucose.isFinite() &&
                 (e.kind == EntryKind.GLUCOSE ||
-                    e.kind == EntryKind.MEAL) &&
+                    e.kind == EntryKind.MEAL)
+            ) {
+                e.glucoseMeasuredAtMs
+                    ?: if (e.isContextOnly) null else e.occurredAtMs
+            } else null
+            (listOfNotNull(topMs) +
+                e.readings.filter { it.glucose.isFinite() }
+                    .map { it.atMs }).any { atMs ->
                 atMs >= nightSlotMs - 60 * 60000 &&
-                atMs <= nowMs + 5 * 60000
+                    atMs <= nowMs + 5 * 60000
+            }
         }
     }
     val nightDue = input.nightCheckEnabled && input.remindNight &&
@@ -347,15 +406,45 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
        confirmation have their own cards and are excluded. */
     /* Sol audit: EVERY overdue safety recheck gets its own card,
        urgent first — one must never mask another. */
+    /* A stale caller list must not resurrect a safety card:
+       each component expires on the same horizon checkAlarms
+       uses, and a synced completing reading (plus a ketone
+       result for ketone/sick checks) at/after the due time
+       closes it on this phone too. */
+    fun componentLive(id: String, atMs: Long): Boolean {
+        val horizonMin = when {
+            id.startsWith("hypoRetest:") -> 180
+            id.startsWith("highRecheck:") -> 720
+            else -> 240
+        }
+        if (nowMs > atMs + horizonMin * 60000L) return false
+        val glucoseDone = readings.any { (ms, _) ->
+            ms >= atMs - 15 * 60000 && ms <= nowMs + 5 * 60000
+        }
+        val ketoneDone = entries.any { e ->
+            e.trusted && !e.unconfirmedDraft &&
+                e.status != "pending" &&
+                !e.ketoneResult.isNullOrEmpty() &&
+                e.occurredAtMs >= atMs - 15 * 60000 &&
+                e.occurredAtMs <= nowMs + 5 * 60000
+        }
+        return when {
+            id.startsWith("ketoneRecheck:") -> !ketoneDone
+            id.startsWith("sickRecheck:") ->
+                !(glucoseDone && ketoneDone)
+            else -> !glucoseDone
+        }
+    }
     val overdueChecks = input.nextAlarms
         .filter { it.atMs <= nowMs }
         .filter { alarm ->
             alarm.id.split("+").any { id ->
-                id.startsWith("hypoRetest:") ||
+                (id.startsWith("hypoRetest:") ||
                     id.startsWith("ketoneRecheck:") ||
                     id.startsWith("sickRecheck:") ||
                     id.startsWith("highRecheck:") ||
-                    id.startsWith("lateFatProtein:")
+                    id.startsWith("lateFatProtein:")) &&
+                    componentLive(id, alarm.atMs)
             }
         }
         .sortedWith(
@@ -395,14 +484,14 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
             val ids = alarm?.id?.split("+").orEmpty()
             return when {
                 ids.any { it.startsWith("hypoRetest:") } ->
-                    "قند پایین بود؛ برای اطمینان دوباره قند را بگیر."
+                    WHY_HYPO_RETEST_FA
                 ids.any { it.startsWith("ketoneRecheck:") } ->
-                    "کتون بالا بود؛ قند و کتون را دوباره چک کن."
+                    WHY_KETONE_RETEST_FA
                 ids.any { it.startsWith("sickRecheck:") } ->
-                    "روز بیماری است؛ قند را دوباره چک کن."
+                    WHY_SICK_RETEST_FA
                 ids.any { it.startsWith("lateFatProtein:") } ->
-                    "غذای چرب قند را دیرتر بالا می‌برد؛ دوباره قند را بگیر."
-                else -> "قند بالا بود؛ دوباره قند را بگیر."
+                    WHY_LATE_FAT_FA
+                else -> WHY_HIGH_RETEST_FA
             }
         }
         val checkQueue = ArrayDeque(overdueChecks)
@@ -418,28 +507,22 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
                     )
                 }
                 DueKind.NIGHT -> DueItem(
-                    kind,
-                    "چک قند شب طبق برنامه پزشک ساعت " +
-                        "${faDigits(input.nightCheckTime)} است.",
-                    safety = true,
+                    kind, WHY_NIGHT_FA, safety = true,
                 )
                 DueKind.TWO_HOUR -> DueItem(
-                    kind,
-                    "غذا ساعت " + tehranTimeFa(
-                        (twoHourDueMs ?: nowMs) -
-                            input.twoHourMinutes * 60000L,
-                    ) + " ثبت شد و دو ساعت گذشته است.",
-                    safety = true,
+                    kind, WHY_TWO_HOUR_FA, safety = true,
                 )
                 DueKind.BEDTIME -> DueItem(
-                    kind,
-                    "ساعت خواب رسیده و قند قبل خواب هنوز ثبت نشده.",
-                    safety = false,
+                    kind, WHY_BEDTIME_FA, safety = false,
                 )
                 DueKind.BASAL -> DueItem(
                     kind,
-                    "ساعت انسولین پایه ${faDigits(input.basalTime)} " +
-                        "است و هنوز ثبت نشده.",
+                    /* Yesterday's unlogged basal is a logging
+                       follow-up, not today's dose coming early;
+                       never invite a catch-up injection. */
+                    if (nowMin < basalMin && basalHistory &&
+                        !basalYesterdayDone
+                    ) WHY_BASAL_YESTERDAY_FA else WHY_BASAL_FA,
                     safety = true,
                 )
             }
@@ -465,7 +548,7 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
        is that check, never the next meal card. */
     /* test48: any meal with a still-pending two-hour check keeps
        the food cycle open, not only the latest one. */
-    val openFoodCycle = entries.any { e ->
+    val openFoodCycle = input.remindTwoHour && entries.any { e ->
         if (e.kind != EntryKind.MEAL || !e.trusted ||
             e.isPostMealCorrection ||
             e.status !in listOf("injected", "no_insulin",
@@ -528,14 +611,30 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
     if (mealStart != null) {
         return NextStepDecision(
             due, mealStart, null, null, false,
-            whyFa = "ساعت همیشگی ${mealStart.fa} نزدیک است و " +
-                "هنوز ثبت نشده.",
+            whyFa = WHY_MEAL_START_FA,
         )
     }
 
+    /* Stale caller list: a future basal/bedtime/night card for
+       a slot already completed today (e.g. registered on the
+       other phone and synced) must not show. Tomorrow's slot
+       is a different day and stays. */
+    fun slotSatisfied(alarm: TimedAlarm): Boolean {
+        if (tehranDayKey(alarm.atMs) != today) return false
+        val ids = alarm.id.split("+")
+        return ids.all { id ->
+            when (id) {
+                "basal" -> basalToday
+                "bedtime" -> bedtimeDone
+                "night" -> nightDone
+                else -> false
+            }
+        }
+    }
     val candidates = input.nextAlarms.ifEmpty {
         listOfNotNull(input.nextAlarm)
-    }.filter { it.atMs > nowMs }.sortedBy { it.atMs }
+    }.filter { it.atMs > nowMs && !slotSatisfied(it) }
+        .sortedBy { it.atMs }
     /* The caller's upcomingAlarms list already applied the bedtime
        merge with full entry identity; filtering it again by id
        prefix hid real earlier alarms (snack after bedtime, a later
@@ -582,8 +681,7 @@ fun decideNextStep(input: NextStepInput): NextStepDecision {
         return NextStepDecision(
             due, null, next.titleFa, next.atMs,
             tehranDayKey(next.atMs) != today,
-            whyFa = "این کار ساعت ${tehranTimeFa(next.atMs)} است؛ " +
-                "هنوز وقتش نرسیده.",
+            whyFa = futureWhyFa(next.id),
         )
     }
     return NextStepDecision(due, null, null, null, false)

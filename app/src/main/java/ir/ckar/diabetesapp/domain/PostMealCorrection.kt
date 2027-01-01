@@ -268,6 +268,24 @@ fun decidePostMealCorrection(
         glucose, dose.threshold, dose.correctionDivisor, coeff,
     )
     val formulaUnits = roundDoctor(raw, dose.roundingStep, glucose, dose.threshold)
+    /* test61: same hard plausibility gate as meal dosing. A critical
+       glucose or an implausible correction never becomes INJECT. */
+    val (safetyLevel, safetyReasons) = doseSafetyLevel(
+        glucose, 0.0, maxOf(raw, formulaUnits))
+    if (safetyLevel == DoseSafetyLevel.HARD) {
+        return base(
+            PostMealCorrectionOutcome.BLOCKED,
+            raw = raw, suggested = 0.0,
+            reason = doseHardBlockFa(
+                glucose, 0.0, formulaUnits, safetyReasons),
+            short = if (DoseSafetyReason.GLUCOSE in safetyReasons) {
+                "قند خیلی بالاست؛ اصلاحی خودکار نزن، کتون را چک کن و فوری با تیم درمان تماس بگیر."
+            } else {
+                "این دوز استاندارد نیست؛ اصلاحی خودکار نزن و از تیم درمان بپرس."
+            },
+            formula = formulaUnits,
+        )
+    }
     /* test38 overlap: another injected rapid less than 120 min
        before this meal's dose. Only then does the correction drop
        one pen step, with a one-step floor when the formula reached
@@ -332,7 +350,9 @@ fun decidePostMealCorrection(
             PostMealCorrectionOutcome.INJECT,
             raw = raw,
             suggested = suggested,
-            reason = formulaFa + overlapFa + previousFa + roundingFa +
+            reason = (if (safetyLevel == DoseSafetyLevel.HIGH) {
+                doseHighWarningFa(glucose, 0.0, formulaUnits, safetyReasons) + " "
+            } else "") + formulaFa + overlapFa + previousFa + roundingFa +
                 " فقط همین یک اصلاحی را بزن و «زدم» را ثبت کن؛ دوباره پشت سر هم نزن.",
             short = "قند ${faNum(glucose)} بالاست. اصلاحی ${faNum(suggested)} واحد بزن.",
             formula = formulaUnits,

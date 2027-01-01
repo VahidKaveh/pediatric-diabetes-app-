@@ -567,13 +567,35 @@ fun computeRoutineSchedule(
             }
             isNewDay -> {
                 val rawDelta = circularDiffMinutes(prevApplied, targetMin)
-                // S34-05: small deadband hysteresis for variable/bimodal
-                // routines prevents day-to-day ping-pong oscillation.
-                if (chosenEst.stability == RoutineStability.VARIABLE &&
-                    abs(rawDelta) <= 12
-                ) {
+                /* S54-04: stronger hysteresis — a small move is
+                   HELD unless the same-direction target repeats
+                   on a later day. The pending target rides in
+                   lastAppliedMinutes under "<key>:pending" so it
+                   persists with the applied map (no schema
+                   change). A flipped target replaces the pending
+                   one and still holds: ping-pong never moves the
+                   alarm. Larger moves step at once as before. */
+                val deadband = when (chosenEst.stability) {
+                    RoutineStability.VARIABLE -> 20
+                    RoutineStability.MODERATE -> 15
+                    else -> 10
+                }
+                val pendingKey = "$stateKey:pending"
+                val pendingTarget =
+                    routineSettings.lastAppliedMinutes[pendingKey]
+                val repeated = pendingTarget != null &&
+                    rawDelta != 0 &&
+                    circularDiffMinutes(prevApplied, pendingTarget)
+                        .let { it != 0 && (it > 0) == (rawDelta > 0) } &&
+                    abs(circularDiffMinutes(pendingTarget, targetMin)) <= 10
+                if (rawDelta == 0) {
+                    nextAppliedMap.remove(pendingKey)
+                    prevApplied
+                } else if (abs(rawDelta) <= deadband && !repeated) {
+                    nextAppliedMap[pendingKey] = targetMin
                     prevApplied
                 } else {
+                    nextAppliedMap.remove(pendingKey)
                     val step = rawDelta.coerceIn(
                         -RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
                         RoutineConstants.MAX_SHIFT_PER_DAY_MINUTES,
@@ -600,6 +622,7 @@ fun computeRoutineSchedule(
             nextAppliedMap[stateKey] = appliedMin
         } else {
             nextAppliedMap.remove(stateKey)
+            nextAppliedMap.remove("$stateKey:pending")
         }
 
         val activeBucket = if (todayDayType == RoutineDayType.WEEKEND &&
@@ -670,7 +693,7 @@ fun computeRoutineSchedule(
                 normalizeMinutesOfDay(base + delta),
             )
         }
-        repeat(3) {
+        for (pass in 0 until 3) {
             var anyMoved = false
             for ((pair, gap) in gaps) {
                 val (earlier, later) = pair
@@ -725,7 +748,39 @@ fun computeRoutineSchedule(
                     anyMoved = true
                 }
             }
-            if (!anyMoved) return@run
+            if (!anyMoved) break
+        }
+        /* S54-05: constraint notes are decided in a POST-PASS
+           over the final applied times. A note written mid-pass
+           went stale when a later pass (or a chained gap) moved
+           the neighbour again: satisfied gaps now read as a
+           plain shift, still-violated gaps say so, and a
+           violated gap nobody could move still gets its note. */
+        val violatedSides = mutableSetOf<RoutineEvent>()
+        for ((pair, gap) in gaps) {
+            val (earlier, later) = pair
+            val a = plans[earlier] ?: continue
+            val b = plans[later] ?: continue
+            val diff = circularDiffMinutes(
+                a.appliedMinutes, b.appliedMinutes)
+            if (diff < gap && diff > -720) {
+                violatedSides += earlier
+                violatedSides += later
+            }
+        }
+        for (side in RoutineEvent.entries) {
+            val plan = plans[side] ?: continue
+            val note = when {
+                side in violatedSides && plan.usesLearnedTime ->
+                    "فاصله لازم از رویداد همسایه با سقف جابه‌جایی روزانه ممکن نشد؛ زمان‌های مدیر را بررسی کنید."
+                side in violatedSides -> plan.constraintNoteFa
+                plan.constraintNoteFa == null -> null
+                else ->
+                    "برای حفظ فاصله از رویداد همسایه، این زمان کمی جابه‌جا شد."
+            }
+            if (note != plan.constraintNoteFa) {
+                plans[side] = plan.copy(constraintNoteFa = note)
+            }
         }
     }
 
