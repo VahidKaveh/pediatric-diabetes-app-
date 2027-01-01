@@ -47,10 +47,9 @@ class Test46FamilyDeliveryTest {
         assertTrue(isFamilyMessageRecipient(read, FamilyDeviceRole.FATHER))
     }
 
-    @Test fun allMessageVisibleOnSenderPhoneToo() {
-        /* test36 standing behaviour, kept in test46. */
+    @Test fun allMessageNotIncomingOnSenderPhone() {
         val m = msg(FamilyDeviceRole.ALL, "62")
-        assertTrue(isFamilyMessageRecipient(
+        assertFalse(isFamilyMessageRecipient(
             m, FamilyDeviceRole.FATHER, deviceId = "62"))
         assertTrue(isFamilyMessageRecipient(
             m, FamilyDeviceRole.MOTHER, deviceId = "102"))

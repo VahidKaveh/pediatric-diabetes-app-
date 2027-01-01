@@ -275,7 +275,7 @@ class Phase3Test {
             DiabetesTheme {
                 GlucoseScreen(
                     state = GlucoseUiState(showKetone = true),
-                    onSave = { _, _, _ -> }, onBack = {},
+                    onSave = { _, _, _, _ -> }, onBack = {},
                     onOpenLesson = { openedLesson = it },
                 )
             }

@@ -52,10 +52,19 @@ class Test34FixesTest {
             LogEntry(id = "g2", kind = EntryKind.GLUCOSE, status = "done",
                 occurredAtMs = base + 120 * 60000L, glucose = 150.0,
                 label = "دو ساعت بعد غذا"),
+            // S54-06: 75 and 180 min are outside 90..150; they are
+            // «قندهای دیگر» in notes, never the two-hour cell.
+            LogEntry(id = "g3", kind = EntryKind.GLUCOSE, status = "done",
+                occurredAtMs = base + 75 * 60000L, glucose = 255.0),
+            LogEntry(id = "g4", kind = EntryKind.GLUCOSE, status = "done",
+                occurredAtMs = base + 180 * 60000L, glucose = 240.0),
         )
         val rows = doctorTableRows(
             logs, base - 86400000L, base + 86400000L)
         assertTrue(listOf(150.0) == rows[0].glucoseMorningAfter)
+        assertTrue(rows[0].noteFa.contains("قندهای دیگر"))
+        assertTrue(rows[0].noteFa.contains("۲۵۵"))
+        assertTrue(rows[0].noteFa.contains("۲۴۰"))
     }
 
     @Test fun standaloneCorrectionBlockedAtNightUnlabelled() {
@@ -110,16 +119,17 @@ class Test34FixesTest {
         assertFalse(s.useFixedCoefficient)
     }
 
-    @Test fun ownFamilyMessageHasUnreadCard() {
+    @Test fun ownFamilyMessageHasNoUnreadCard() {
         val msg = FamilyMessage(
             id = "m1", targetRole = FamilyDeviceRole.ALL,
             bodyFa = "test", createdAtMs = 1000, senderDeviceId = "dev1",
         )
-        assertEquals(msg, nextUnreadMessageFor(
+        assertNull(nextUnreadMessageFor(
             listOf(msg), FamilyDeviceRole.MOTHER, "dev1"))
     }
 
-    @Test fun nightLowReducesTodayBasal() {
+    @Test fun nightLowDoesNotReduceTodayBasal() {
+        // C54-08: only a fasting low reduces basal.
         // 03:00 Tehran = 23:30Z previous day; now 10:00 Tehran.
         val low = LogEntry(
             id = "g", kind = EntryKind.GLUCOSE, status = "done",
@@ -131,8 +141,8 @@ class Test34FixesTest {
             listOf(low), DoseSettings(basalUnits = 22.0),
             DoctorTitrationSettings(), now,
         )
-        assertTrue(eff.reduced)
-        assertEquals(21.0, eff.units, 0.001)
+        assertFalse(eff.reduced)
+        assertEquals(22.0, eff.units, 0.001)
         // Already recorded today: no retroactive change.
         val done = LogEntry(
             id = "b", kind = EntryKind.BASAL, status = "done",
@@ -144,18 +154,17 @@ class Test34FixesTest {
             DoctorTitrationSettings(),
             tehranMs("2026-01-05T08:30:00Z"),
         ).reduced)
-        // Proposal also fires for the night low.
+        // No basal-down proposal for a night low either.
         val proposals = titrationProposals(
             listOf(low), DoseSettings(basalUnits = 22.0), 1.5,
             DoctorTitrationSettings(), now,
         )
-        assertTrue(proposals.any {
-            it.kind == TitrationKind.BASAL_DOWN &&
-                it.toValue == 21.0
+        assertFalse(proposals.any {
+            it.kind == TitrationKind.BASAL_DOWN
         })
     }
 
-    @Test fun syntheticNightLowReducesBasalAndRoundsRapidCorrection() {
+    @Test fun syntheticNightLowDoesNotReduceBasalAndRoundsRapidCorrection() {
         // Synthetic test case: 68 at 03:20 Tehran, 94 at 03:38,
         // basal due 11:00, configured basal 18.
         // 03:20 Tehran = 23:50Z prev; 03:38 = 00:08Z; 11:00 = 07:30Z.
@@ -175,8 +184,8 @@ class Test34FixesTest {
             DoseSettings(basalUnits = 18.0),
             DoctorTitrationSettings(), now,
         )
-        assertTrue(eff.reduced)
-        assertEquals(17.0, eff.units, 0.001)
+        assertFalse(eff.reduced)
+        assertEquals(18.0, eff.units, 0.001)
         // Rapid check: glucose 250, coefficient 1.6, correction
         // (250-150)/100*1.6 = 1.60 -> nearest pen step 2 units.
         val dose = calculateDose(

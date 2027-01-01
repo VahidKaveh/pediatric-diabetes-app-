@@ -330,12 +330,19 @@ class Test48AuditTest {
         )
     }
 
-    @Test fun motherBasalDownCauseIsGeneric() {
+    @Test fun motherBasalDownSameDayFastingWording() {
         val proposal = TitrationProposal(
-            kind = TitrationKind.BASAL_DOWN, key = "k",
+            kind = TitrationKind.BASAL_DOWN,
+            key = "basal-down:low:2027-01-10",
             fromValue = 22.0, toValue = 21.0, reasonFa = "x",
         )
         val copy = simplifyMotherTitrationFa(proposal, null)
-        assertEquals("امروز قند پایین ثبت شده.", copy!!.first)
+        /* C54-08: fasting cause, exact values, in effect today. */
+        assertEquals(
+            "قند ناشتای امروز پایین بوده؛ پایه امروز ۲۱ واحد " +
+                "است به‌جای ۲۲ واحد.",
+            copy!!.first,
+        )
+        assertFalse(copy.second.contains("خودکار عوض نمی"))
     }
 }

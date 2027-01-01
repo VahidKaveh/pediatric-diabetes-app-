@@ -222,9 +222,11 @@ class BackendAuditRegressionTest {
     }
 
     @Test
-    fun coefficientWatchIgnoresUnlinkedOrNullCoefficientMeals() {
+    fun coefficientWatchExcludesLegacyNoMealAndNullCoefficientMeals() {
+        // C34-11/12: a legacy two-hour reading with no linked meal
+        // is excluded, never counted at the current coefficient.
         val entries = listOf(
-            // No linked meal at all
+            // No linked meal at all (legacy reading)
             glucose("p0", "2026-01-10T21:30", 300.0, "دو ساعت بعد غذا"),
             // Linked meal with null coefficient
             meal("d1", "2026-01-11T19:30", MealKey.DINNER, coeff = null),

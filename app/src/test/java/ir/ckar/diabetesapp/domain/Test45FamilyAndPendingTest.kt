@@ -12,18 +12,23 @@ import org.junit.Test
 class Test45FamilyAndPendingTest {
     private fun t(w: String) = tehranWallToMs(w)!!
 
-    @Test fun motherPhoneNameInfersMotherRole() {
+    @Test fun roleWordPhoneNameInfersRole() {
+        // Synthetic role words only — real names never in tests.
         assertEquals(FamilyDeviceRole.MOTHER,
-            FamilyDeviceRole.inferFromDeviceName("ندا"))
+            FamilyDeviceRole.inferFromDeviceName("مادر"))
+        assertEquals(FamilyDeviceRole.MOTHER,
+            FamilyDeviceRole.inferFromDeviceName("mother"))
         assertEquals(FamilyDeviceRole.FATHER,
-            FamilyDeviceRole.inferFromDeviceName("وهاب"))
+            FamilyDeviceRole.inferFromDeviceName("پدر"))
+        assertEquals(FamilyDeviceRole.FATHER,
+            FamilyDeviceRole.inferFromDeviceName("father"))
         assertNull(FamilyDeviceRole.inferFromDeviceName("گوشی"))
     }
 
     @Test fun messageToMotherShowsWhenRoleUnset() {
         val msg = FamilyMessage(
             id = "m1", targetRole = FamilyDeviceRole.MOTHER,
-            bodyFa = "سلام ندا", createdAtMs = t("2026-12-30T23:29"),
+            bodyFa = "سلام مادر", createdAtMs = t("2026-12-30T23:29"),
             senderLabelFa = "پدر", senderDeviceId = "62",
         )
         /* test46 supersedes: unset role receives nothing

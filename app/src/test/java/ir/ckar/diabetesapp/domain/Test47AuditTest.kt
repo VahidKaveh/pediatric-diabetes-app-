@@ -157,7 +157,8 @@ class Test47AuditTest {
             d.level != KetoneLevel.URGENT)
     }
 
-    @Test fun nestedHypoReadingTodayLowersBasal() {
+    @Test fun nestedHypoReadingTodayDoesNotLowerBasal() {
+        // C54-08: nested hypo readings are not fasting evidence.
         val hypo = LogEntry(
             id = "h", clientMutationId = "h", kind = EntryKind.HYPO,
             status = "done", occurredAtMs = at("2027-01-10T23:50"),
@@ -170,8 +171,8 @@ class Test47AuditTest {
         val eff = effectiveBasalToday(
             listOf(hypo), dose.copy(basalUnits = 22.0),
             DoctorTitrationSettings(), at("2027-01-11T10:00"))
-        assertTrue(eff.reduced)
-        assertEquals(21.0, eff.units, 0.0)
+        assertFalse(eff.reduced)
+        assertEquals(22.0, eff.units, 0.0)
     }
 
     @Test fun coefficientWatchIgnores45MinuteReadings() {
@@ -199,8 +200,8 @@ class Test47AuditTest {
         val candy = FoodBank.ITEMS.first { it.id == "sugarfree-candy" }
         assertEquals(0.4, effectiveFoodUnits(candy, 1.0), 1e-9)
         val milk = FoodBank.ITEMS.first { it.id == "milk" }
-        assertEquals(1.0, effectiveFoodUnits(milk, 1.0), 1e-9)
-        assertEquals(1.8, effectiveFoodUnits(milk, 2.0), 1e-9)
+        assertEquals(0.8, effectiveFoodUnits(milk, 1.0), 1e-9)
+        assertEquals(1.6, effectiveFoodUnits(milk, 2.0), 1e-9)
     }
 
     @Test fun dolmehHouseholdAmountIsSixPieces() {

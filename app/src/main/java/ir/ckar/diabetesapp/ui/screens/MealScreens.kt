@@ -47,6 +47,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ir.ckar.diabetesapp.R
+import ir.ckar.diabetesapp.domain.confirmInjectGate
+import ir.ckar.diabetesapp.domain.parseDecimalInput
 import ir.ckar.diabetesapp.ui.DoseDecisionUi
 import ir.ckar.diabetesapp.ui.FoodUiItem
 import ir.ckar.diabetesapp.ui.GlucoseNeedUi
@@ -253,7 +255,7 @@ fun MealFoodScreen(
                 } else {
                     "در این دسته هنوز خوراکی نیست."
                 },
-                Tone.PLAIN,
+                Tone.ACCENT,
             )
         }
         state.foodCountLabelFa?.let {
@@ -459,24 +461,25 @@ fun MealGlucoseScreen(
     need: GlucoseNeedUi,
     errorFa: String?,
     saving: Boolean,
-    onSubmitGlucose: (String) -> Unit,
-    onContinueWithoutGlucose: () -> Unit,
+    onSubmitGlucose: (String, String) -> Unit,
+    onContinueWithoutGlucose: (String) -> Unit,
     onWantFreshGlucose: () -> Unit,
     onBack: () -> Unit,
 ) {
     var glucose by remember { mutableStateOf("") }
+    var explanation by remember { mutableStateOf("") }
     Page(
         bottomBar = {
             when (need) {
                 is GlucoseNeedUi.NeedsFresh -> BigButton(
                     "ادامه", enabled = glucose.isNotBlank() && !saving,
                     iconRes = R.drawable.ic_droplet,
-                ) { onSubmitGlucose(glucose) }
+                ) { onSubmitGlucose(glucose, explanation) }
                 is GlucoseNeedUi.FreshReady -> {
                     BigButton(
                         "ادامه", enabled = !saving,
                         iconRes = R.drawable.ic_check_circle,
-                    ) { onContinueWithoutGlucose() }
+                    ) { onContinueWithoutGlucose(explanation) }
                     SecondaryButton("قند تازه می‌گیرم", iconRes = R.drawable.ic_droplet) {
                         onWantFreshGlucose()
                     }
@@ -485,14 +488,19 @@ fun MealGlucoseScreen(
                     "ادامه", enabled = !saving,
                     iconRes = R.drawable.ic_check_circle,
                 ) {
-                    if (glucose.isBlank()) onContinueWithoutGlucose()
-                    else onSubmitGlucose(glucose)
+                    if (glucose.isBlank()) onContinueWithoutGlucose(explanation)
+                    else onSubmitGlucose(glucose, explanation)
                 }
             }
             SecondaryButton("برگرد به خوراکی", iconRes = R.drawable.ic_back) { onBack() }
         },
     ) {
         ScreenTitle("قند")
+        androidx.compose.material3.OutlinedTextField(
+            value = explanation, onValueChange = { explanation = it },
+            label = { Text("توضیح (اختیاری)") },
+            modifier = Modifier.fillMaxWidth(),
+        )
         when (need) {
             is GlucoseNeedUi.NeedsFresh -> {
                 InfoCard(need.messageFa, Tone.WARN, titleFa = "قند تازه بگیر")
@@ -551,36 +559,53 @@ fun DoseResultScreen(
         else -> false
     }
     val canAct = warnings.isEmpty() || ack
+    /* test63: typing the proposed units themselves (13 = 13)
+       must not demand a reason; the gate says what is missing. */
+    val resultGate = confirmInjectGate(
+        actual,
+        (decision as? DoseDecisionUi.Inject)?.unitsFa
+            ?.let { parseDecimalInput(it) },
+        duplicate, duplicateReason, canAct,
+    )
     Page(
         bottomBar = {
             inlineNoticeFa?.let { notice ->
                 InlineNoticeBanner(notice, onDismissNotice)
             }
+            if (decision is DoseDecisionUi.Inject &&
+                !resultGate.enabled && !saving) {
+                resultGate.hintFa?.let { hint ->
+                    Text(hint, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error)
+                }
+            }
             when (decision) {
-                is DoseDecisionUi.Inject -> Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    /* test48: the button CONFIRMS a done injection;
-                       the instruction lives in the card title. */
+                is DoseDecisionUi.Inject -> {
+                    /* test61: primary full-width; the two secondary
+                       actions share one equal row with short
+                       horizontal labels (never vertical letters). */
                     BigButton(
                         if (decision.bedtimeChoice)
                             "چیزی نمی‌خورد؛ زدم، ثبت کن"
                         else "زدم، ثبت کن",
-                        enabled = !saving && canAct && (!duplicate || duplicateReason.trim().length >= 2),
+                        enabled = !saving && resultGate.enabled,
                         iconRes = R.drawable.ic_check_circle,
-                        modifier = Modifier.weight(1.4f),
                     ) { onInjected(actual, duplicateReason) }
-                    SecondaryButton(
-                        "نزدم", enabled = !saving && canAct,
-                        modifier = Modifier.weight(1f),
-                    ) { onNotInjected() }
-                    SecondaryButton(
-                        "ده دقیقه دیگر می‌زنم",
-                        enabled = !saving && canAct,
-                        iconRes = R.drawable.ic_clock,
-                        modifier = Modifier.weight(1.2f),
-                    ) { onDefer() }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SecondaryButton(
+                            "نزدم", enabled = !saving,
+                            modifier = Modifier.weight(1f),
+                        ) { onNotInjected() }
+                        SecondaryButton(
+                            "۱۰ دقیقه دیگر",
+                            enabled = !saving && canAct,
+                            iconRes = R.drawable.ic_clock,
+                            modifier = Modifier.weight(1f),
+                        ) { onDefer() }
+                    }
                 }
                 is DoseDecisionUi.NoInject -> BigButton(
                     "ثبت غذا، انسولین نمی‌خواهد", enabled = !saving && canAct,
@@ -588,11 +613,11 @@ fun DoseResultScreen(
                 ) { onSaveNoInsulin() }
                 is DoseDecisionUi.Ask -> {
                     BigButton(
-                        "ثبت خوراکی و قند بدون انسولین",
+                        "ثبت بدون انسولین",
                         iconRes = R.drawable.ic_check_circle,
                     ) { onAskSaveNoInsulin() }
                     SecondaryButton(
-                        "پرسیدم، برگرد به خانه", iconRes = R.drawable.ic_home,
+                        "برگرد به خانه", iconRes = R.drawable.ic_home,
                     ) { onAskDone() }
                 }
                 is DoseDecisionUi.RecheckGlucose -> BigButton(
@@ -608,7 +633,7 @@ fun DoseResultScreen(
                     summaryFa = decision.summaryFa)
                 decision.learningNoteFa?.let { note ->
                     InfoCard(
-                        note, Tone.PLAIN,
+                        note, Tone.ACCENT,
                         titleFa = "پیشنهاد برای مشورت با پزشک",
                         alwaysExpanded = true,
                     )
@@ -628,7 +653,7 @@ fun DoseResultScreen(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                decision.warningsFa.forEach {
+                decision.warningsFa.distinct().forEach {
                     InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
                 }
             }
@@ -637,7 +662,7 @@ fun DoseResultScreen(
                     summaryFa = decision.summaryFa)
                 decision.learningNoteFa?.let { note ->
                     InfoCard(
-                        note, Tone.PLAIN,
+                        note, Tone.ACCENT,
                         titleFa = "پیشنهاد برای مشورت با پزشک",
                         alwaysExpanded = true,
                     )
@@ -645,16 +670,18 @@ fun DoseResultScreen(
                 decision.learningSuggestion?.let { sug ->
                     LearningSuggestionCard(sug, onSuggestionFeedback)
                 }
-                decision.warningsFa.forEach {
+                decision.warningsFa.distinct().forEach {
                     InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
                 }
             }
             is DoseDecisionUi.Ask -> {
-                InfoCard(decision.reasonFa, Tone.DANGER, titleFa = "از ${decision.askWhoFa} بپرس",
+                InfoCard(decision.reasonFa, Tone.DANGER,
+                    titleFa = decision.titleFa
+                        ?: "از ${decision.askWhoFa} بپرس",
                     summaryFa = decision.summaryFa, alwaysExpanded = true)
             }
             is DoseDecisionUi.RecheckGlucose -> {
-                InfoCard(decision.reasonFa, Tone.WARN, titleFa = "اول قند را دوباره بگیر",
+                InfoCard(decision.reasonFa, Tone.DANGER, titleFa = decision.titleFa ?: "اول قند را دوباره بگیر",
                     summaryFa = decision.summaryFa, alwaysExpanded = true)
             }
         }
@@ -684,7 +711,12 @@ fun DoseResultScreen(
                 Checkbox(checked = ack, onCheckedChange = {
                     ack = it; onWarningsAck(it)
                 })
-                Text("هشدارها را خواندم و مطمئنم")
+                Text(
+                    if ((decision as? DoseDecisionUi.Inject)
+                            ?.requiresInputRecheck == true) {
+                        "قند و مقدار غذا را دوباره چک کردم"
+                    } else "هشدارها را خواندم و مطمئنم",
+                )
             }
         }
         if (decision is DoseDecisionUi.Inject) {
@@ -731,9 +763,34 @@ private fun LearningSuggestionCard(
         modifier = Modifier.fillMaxWidth()
             .testTag("learning_suggestion_card"),
         colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            containerColor = ir.ckar.diabetesapp.ui.components
+                .tonePalette(
+                    ir.ckar.diabetesapp.ui.components.Tone.ACCENT,
+                    MaterialTheme.colorScheme.background.let {
+                        (0.299 * it.red + 0.587 * it.green +
+                            0.114 * it.blue) < 0.5
+                    },
+                ).container,
+            contentColor = ir.ckar.diabetesapp.ui.components
+                .tonePalette(
+                    ir.ckar.diabetesapp.ui.components.Tone.ACCENT,
+                    MaterialTheme.colorScheme.background.let {
+                        (0.299 * it.red + 0.587 * it.green +
+                            0.114 * it.blue) < 0.5
+                    },
+                ).content,
         ),
         shape = RoundedCornerShape(24.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            ir.ckar.diabetesapp.ui.components.tonePalette(
+                ir.ckar.diabetesapp.ui.components.Tone.ACCENT,
+                MaterialTheme.colorScheme.background.let {
+                    (0.299 * it.red + 0.587 * it.green +
+                        0.114 * it.blue) < 0.5
+                },
+            ).border,
+        ),
     ) {
         Column(
             Modifier.padding(16.dp),
@@ -742,22 +799,18 @@ private fun LearningSuggestionCard(
             Text(
                 "پیشنهاد برای مشورت با پزشک",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Text(
                 suggestion.textFa,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Text(
                 suggestion.evidenceFa,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Text(
-                "دوز را خودت عوض نکن.",
+                "این را با دکتر در میان بگذار. خودت دوز را عوض نکن.",
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryButton(
@@ -794,20 +847,32 @@ fun ConfirmPendingScreen(
     nowTimeHhMm: String = "12:00",
     onManualTimeChanged: (String?) -> Unit = {},
     onDefer: () -> Unit = {},
+    proposedUnits: Double? = null,
+    storedDuplicateReason: String = "",
 ) {
     var actual by remember(detailFa) { mutableStateOf("") }
-    var duplicateReason by remember(detailFa) { mutableStateOf("") }
+    /* test63: a reason already written on the record is shown in
+       the field (visible + editable), not demanded again blank. */
+    var duplicateReason by remember(detailFa, storedDuplicateReason) {
+        mutableStateOf(storedDuplicateReason)
+    }
     var ack by remember(detailFa) { mutableStateOf(false) }
     val canAct = warningsFa.isEmpty() || ack
+    val gate = confirmInjectGate(
+        actual, proposedUnits, duplicateWarning, duplicateReason, canAct)
     Page(
         bottomBar = {
             inlineNoticeFa?.let { notice ->
                 InlineNoticeBanner(notice, onDismissNotice)
             }
+            if (!gate.enabled && !saving) {
+                gate.hintFa?.let { hint ->
+                    Text(hint, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error)
+                }
+            }
             BigButton(
-                "زدم، ثبت کن", enabled = !saving && canAct &&
-                    (!duplicateWarning || duplicateReason.trim().length >= 2) &&
-                    (actual.isBlank() || duplicateReason.trim().length >= 2),
+                "زدم، ثبت کن", enabled = !saving && gate.enabled,
                 iconRes = R.drawable.ic_check_circle,
             ) { onInjected(actual, duplicateReason) }
             Row(
@@ -815,10 +880,13 @@ fun ConfirmPendingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SecondaryButton(
-                    "نزدم", enabled = !saving && canAct, modifier = Modifier.weight(1f),
+                    "نزدم", enabled = !saving, modifier = Modifier.weight(1f),
                 ) { onNotInjected() }
                 SecondaryButton(
-                    "ده دقیقه دیگر می‌زنم", iconRes = R.drawable.ic_clock,
+                    "۱۰ دقیقه دیگر", iconRes = R.drawable.ic_clock,
+                    /* U54-06: defer obeys the same saving gate as
+                       «نزدم» — no double action mid-save. */
+                    enabled = !saving,
                     modifier = Modifier.weight(1f),
                 ) { onDefer() }
             }
@@ -827,7 +895,7 @@ fun ConfirmPendingScreen(
         ScreenTitle("انسولین را زدی؟")
         InfoCard(detailFa, Tone.WARN, alwaysExpanded = true)
         TodayAccordion("تزریق‌های امروز", todayInjectionsFa, injectionWarningFa)
-        warningsFa.forEach {
+        warningsFa.distinct().forEach {
             InfoCard(it, Tone.WARN, titleFa = "توجه", alwaysExpanded = true)
         }
         if (duplicateWarning) {
@@ -839,6 +907,18 @@ fun ConfirmPendingScreen(
                 alwaysExpanded = true,
             )
         }
+        /* test63: the reason field sits right under its warning,
+           always visible — never below the fold. */
+        OutlinedTextField(
+            value = duplicateReason, onValueChange = { duplicateReason = it },
+            label = {
+                Text(
+                    if (duplicateWarning) "دلیل (لازم است — اینجا بنویس)"
+                    else "دلیل (اگر عدد واقعی فرق دارد لازم است)"
+                )
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        )
         if (warningsFa.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = ack, onCheckedChange = {
@@ -856,11 +936,6 @@ fun ConfirmPendingScreen(
         )
         BigNumberField(actual, { actual = it },
             "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
-        OutlinedTextField(
-            value = duplicateReason, onValueChange = { duplicateReason = it },
-            label = { Text("دلیل (برای دوز تکراری یا عدد واقعی متفاوت لازم است)") },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-        )
     }
 }
 

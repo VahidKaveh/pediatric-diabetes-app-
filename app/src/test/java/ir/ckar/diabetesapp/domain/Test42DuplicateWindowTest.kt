@@ -213,6 +213,27 @@ class Test42DuplicateWindowTest {
         assertFalse(
             pendingDuplicateWarning(pending, listOf(edge), 3.0),
         )
+        // test71: a queueFailed injected dose really happened;
+        // it must still warn (2027-01-01 breakfast parked, lunch
+        // confirm slipped through and parked unsaved instead).
+        assertTrue(
+            pendingDuplicateWarning(
+                pending, listOf(after.copy(queueFailed = true)), 3.0),
+        )
+        // test71: planned pending lunch 126 min after breakfast
+        // is the routine next meal — no duplicate warning.
+        val lunch = LogEntry(
+            id = "lunch-1", clientMutationId = "lunch-1",
+            kind = EntryKind.MEAL, status = "pending",
+            occurredAtMs = t("2026-01-12T13:03"), meal = MealKey.LUNCH,
+            finalUnits = 5.0,
+        )
+        val breakfast = injected(
+            "breakfast-1", "2026-01-12T10:57", MealKey.BREAKFAST, 7.0,
+        )
+        assertFalse(
+            pendingDuplicateWarning(lunch, listOf(breakfast), 3.0),
+        )
     }
 
     @Test fun standaloneCorrectionSpacingMatchesWindow() {

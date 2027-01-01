@@ -41,6 +41,7 @@ class Test51SmartnessPhase1Test {
         status = status, occurredAtMs = t(wall), meal = key,
         glucose = glucose, foodUnits = 3.0,
         actualUnits = 6.0, finalUnits = 6.0, items = items,
+        coefficient = DoctorDefaults.COEFFICIENT,
     )
 
     private fun basal(wall: String) = LogEntry(
@@ -82,14 +83,9 @@ class Test51SmartnessPhase1Test {
             listOf(DueKind.BASAL), plan.safetyExtras.map { it.kind },
         )
         assertTrue(plan.folded.isEmpty())
-        // «چرا؟» names the real meal time, one plain sentence.
-        assertTrue(
-            plan.primary!!.whyFa.contains("۱۲:۳۰"),
-        )
-        assertTrue(plan.primary.whyFa.contains("دو ساعت گذشته"))
-        assertTrue(
-            plan.safetyExtras.single().whyFa.contains("۱۱:۰۰"),
-        )
+        // test67: «چرا؟» answers WHY in plain words, never the clock.
+        assertEquals(WHY_TWO_HOUR_FA, plan.primary!!.whyFa)
+        assertEquals(WHY_BASAL_FA, plan.safetyExtras.single().whyFa)
         assertTrue(plan.primary.safety)
         assertTrue(plan.safetyExtras.single().safety)
     }
@@ -154,7 +150,7 @@ class Test51SmartnessPhase1Test {
         val plan = homeActionPlan(decision)
         assertEquals(DueKind.CHECK, plan.primary?.kind)
         assertTrue(plan.primary!!.safety)
-        assertTrue(plan.primary.whyFa.contains("قند پایین بود"))
+        assertEquals(WHY_HYPO_RETEST_FA, plan.primary.whyFa)
         assertEquals(
             listOf(DueKind.BASAL), plan.safetyExtras.map { it.kind },
         )
@@ -172,8 +168,7 @@ class Test51SmartnessPhase1Test {
         val plan = homeActionPlan(decision)
         assertEquals(DueKind.NIGHT, plan.primary?.kind)
         assertTrue(plan.primary!!.safety)
-        assertTrue(plan.primary.whyFa.contains("چک قند شب"))
-        assertTrue(plan.primary.whyFa.contains("۰۳:۰۰"))
+        assertEquals(WHY_NIGHT_FA, plan.primary.whyFa)
         assertEquals(
             listOf(DueKind.BASAL), plan.safetyExtras.map { it.kind },
         )
@@ -199,7 +194,7 @@ class Test51SmartnessPhase1Test {
         assertEquals(
             listOf(DueKind.BEDTIME), plan.folded.map { it.kind },
         )
-        assertTrue(plan.folded.single().whyFa.contains("قبل خواب"))
+        assertEquals(WHY_BEDTIME_FA, plan.folded.single().whyFa)
         assertTrue(plan.safetyExtras.isEmpty())
     }
 
@@ -216,7 +211,7 @@ class Test51SmartnessPhase1Test {
             ),
         )
         assertEquals(MealKey.LUNCH, mealStart.mealStart)
-        assertTrue(mealStart.whyFa!!.contains("ناهار"))
+        assertEquals(WHY_MEAL_START_FA, mealStart.whyFa)
         assertTrue(homeActionPlan(mealStart).primary == null)
 
         val future = step(
@@ -235,8 +230,28 @@ class Test51SmartnessPhase1Test {
             ),
         )
         assertEquals(t("2027-01-10T16:30"), future.futureAtMs)
-        assertTrue(future.whyFa!!.contains("۱۶:۳۰"))
-        assertTrue(future.whyFa.contains("هنوز وقتش نرسیده"))
+        assertEquals(WHY_FUTURE_FA, future.whyFa)
+    }
+
+    /* test67: every future alarm kind answers its own why. */
+    @Test fun futureWhyCoversEveryAlarmKind() {
+        assertEquals(WHY_HYPO_RETEST_FA, futureWhyFa("hypoRetest:g1"))
+        assertEquals(WHY_KETONE_RETEST_FA, futureWhyFa("ketoneRecheck:g1"))
+        assertEquals(WHY_SICK_RETEST_FA, futureWhyFa("sickRecheck:g1"))
+        assertEquals(WHY_LATE_FAT_FA, futureWhyFa("lateFatProtein:e1"))
+        assertEquals(WHY_HIGH_RETEST_FA, futureWhyFa("highRecheck:g1"))
+        assertEquals(WHY_TWO_HOUR_FA, futureWhyFa("twoHour:e1"))
+        assertEquals(WHY_NIGHT_FA, futureWhyFa("night"))
+        assertEquals(WHY_BEDTIME_FA, futureWhyFa("bedtime"))
+        assertEquals(WHY_BASAL_FA, futureWhyFa("basal"))
+        assertEquals(WHY_MEAL_START_FA, futureWhyFa("fasting"))
+        assertEquals(WHY_FUTURE_FA, futureWhyFa("beforeSnack"))
+        // No why text is a clock restatement.
+        for (w in listOf(WHY_HYPO_RETEST_FA, WHY_NIGHT_FA,
+            WHY_TWO_HOUR_FA, WHY_BASAL_FA, WHY_FUTURE_FA)) {
+            assertFalse(w.contains("ساعت"))
+            assertTrue(w.isNotBlank())
+        }
     }
 
     /* ---------- 2) plain suggestion text ---------- */
@@ -286,7 +301,7 @@ class Test51SmartnessPhase1Test {
             patternCount = 4,
         )
         assertEquals(
-            "در ۶ وعده اخیر، ۴ بار قند دو ساعت بعد بالا بوده.",
+            "در ۶ ناهار بررسی‌شده با ضریب فعلی، ۴ بار قند بعد از غذا بالای ۱۸۰ بوده.",
             simpleSuggestionEvidenceFa(coef),
         )
     }

@@ -114,7 +114,7 @@ class ScreenshotTest {
                             "ساعت ۰۹:۰۰ — قند ۱۱۸ (ناشتا / قبل صبحانه)",
                             "ساعت ۲۱:۳۰ — قند ۱۷۲ (دو ساعت بعد غذا)",
                         ),
-                    ), { _, _, _ -> }, {},
+                    ), { _, _, _, _ -> }, {},
                 )
             }
         }
@@ -127,8 +127,8 @@ class ScreenshotTest {
             DoseDecisionUi.Inject("۲", "اصلاحی مستقل طبق دستور پزشک."),
             false, { _, _ -> }, {}, {}, {}, {},
             todayInjectionsFa = listOf(
-                "ساعت ۱۳:۰۰ — نوورپید ۵ واحد",
-                "ساعت ۱۵:۰۵ — نوورپید ۱ واحد (اصلاحی)",
+                "ساعت ۱۳:۰۰ — انسولین سریع ۵ واحد",
+                "ساعت ۱۵:۰۵ — انسولین سریع ۱ واحد (اصلاحی)",
             ),
         )
     }
@@ -182,7 +182,7 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
                 showSymptoms = true,
                 symptomOptionsFa = listOf("تب", "دل‌درد", "تهوع", "خواب‌آلودگی زیاد"),
                 showKetone = true,
-            ), { _, _, _ -> }, {},
+            ), { _, _, _, _ -> }, {},
         )
     }
 
@@ -204,14 +204,14 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
     @Test fun needsFresh() = shot("08-needs-fresh") {
         MealGlucoseScreen(
             GlucoseNeedUi.NeedsFresh("این خوراکی کربوهیدرات دارد و قند تازه نداریم. اول قند را بگیر؛ عدد قبلی برای حساب استفاده نمی‌شود."),
-            null, false, {}, {}, {}, {},
+            null, false, { _, _ -> }, {}, {}, {},
         )
     }
 
     @Test fun zeroCarb() = shot("09-zero-carb") {
         MealGlucoseScreen(
             GlucoseNeedUi.ZeroCarb("این خوراکی انسولین غذا نمی‌خواهد. اگر الان قند گرفتی می‌توانی عددش را ثبت کنی؛ در حساب غذا اعمال نمی‌شود."),
-            null, false, {}, {}, {}, {},
+            null, false, { _, _ -> }, {}, {}, {},
         )
     }
 
@@ -278,7 +278,7 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
     }
 
     @Test fun logEdit() = shot("16-log-edit") {
-        LogEditScreen("قند ۱۱۶", "۱۱۶", null, false, { _, _ -> }, {})
+        LogEditScreen("قند ۱۱۶", "۱۱۶", null, "", false, { _, _, _ -> }, {})
     }
 
     @Test fun report() = shot("17-report") {
@@ -387,7 +387,7 @@ composeRule.onRoot().captureRoboImage(File(out, "03-migration-expanded.png"))
             DiabetesTheme {
                 GlucoseScreen(
                     GlucoseUiState(showKetone = true),
-                    { _, _, _ -> }, {},
+                    { _, _, _, _ -> }, {},
                 )
             }
         }
@@ -669,10 +669,10 @@ val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             AppUiState(
                 home = homeState().copy(
                     syncWarningFa = "۱ ثبت هنوز روی سرور ذخیره نشده. از تنظیمات مدیر دوباره تلاش کن.",
-                    titrationTitleFa = "تغییر مقدار انسولین؛ تأیید مدیر",
-                    titrationSummaryFa = "چند نوبت قند دو ساعت بعد غذا بالا بوده؛ مدیر بررسی کند.",
-                    titrationFa = "جزئیات کامل داخل صفحه دستور پزشک است.",
-                    titrationNeedsManager = true,
+                    titrationTitleFa = "انسولین سریع‌اثر بیشتر می‌شود",
+                    titrationSummaryFa = "قند بعد غذا چند بار بالا بوده؛ مقدار انسولین سریع از ۲٫۰ به ۲٫۲ می‌شود.",
+                    titrationFa = "برنامه طبق دستور پزشک خودش این تغییر را اعمال می‌کند و خبر می‌دهد.",
+                    titrationNeedsManager = false,
                 ),
             ),
             AppCallbacks(),
@@ -815,7 +815,7 @@ val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             ),
             saving = false,
             onSetDeviceRole = {},
-            onSendMessage = { _, _ -> },
+            onSendMessage = { _, _, _ -> },
             onBack = {},
         )
     }
@@ -828,7 +828,7 @@ val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             onBack = {},
             basalSet = true,
             scheduledTime = "11:00",
-            onRecordWithTime = { _, _ -> },
+            onRecordWithTime = { _, _, _ -> },
         )
     }
 
@@ -844,10 +844,10 @@ val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         DiabetesApp(
             AppUiState(
                 home = homeState().copy(
-                    titrationTitleFa = "تغییر مقدار انسولین؛ تأیید مدیر",
-                    titrationSummaryFa = "چند نوبت قند دو ساعت بعد غذا بالا بوده؛ مدیر مقدار انسولین غذا را بررسی کند.",
-                    titrationFa = "هیچ تغییری خودکار انجام نمی‌شود؛ فقط با تأیید مدیر.",
-                    titrationNeedsManager = true,
+                    titrationTitleFa = "انسولین سریع‌اثر بیشتر می‌شود",
+                    titrationSummaryFa = "قند بعد غذا چند بار بالا بوده؛ مقدار انسولین سریع از ۲٫۰ به ۲٫۲ می‌شود.",
+                    titrationFa = "برنامه طبق دستور پزشک خودش این تغییر را اعمال می‌کند و خبر می‌دهد؛ از وعده بعد با مقدار تازه حساب می‌شود.",
+                    titrationNeedsManager = false,
                 ),
             ),
             AppCallbacks(),

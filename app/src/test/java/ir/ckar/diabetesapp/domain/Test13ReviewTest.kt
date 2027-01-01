@@ -105,7 +105,8 @@ class Test13ReviewTest {
                 entries, DoseSettings(), 1.5,
                 DoctorTitrationSettings(), t("2026-01-12T12:41"),
             ).none { it.kind == TitrationKind.COEFFICIENT_UP })
-        // Third consecutive high -> confirmable proposal 1.5 -> 1.7.
+        // Third consecutive high -> deterministic rule 1.5 -> 1.7,
+        // applied automatically and notified (test57).
         val third = entries + listOf(
             meal("lunch", "2026-01-12T13:30", MealKey.LUNCH, 1.5),
             glucose("post-lunch", "2026-01-12T15:30", 210.0,
@@ -116,7 +117,9 @@ class Test13ReviewTest {
             t("2026-01-12T15:31"),
         ).first { it.kind == TitrationKind.COEFFICIENT_UP }
         assertEquals(1.7, proposal.toValue, 0.001)
-        assertTrue(proposal.shortFa.contains("تأیید"))
+        assertTrue(proposal.shortFa.contains("خودش"))
+        assertTrue(proposal.shortFa.contains("خبرش می‌آید"))
+        assertFalse(proposal.shortFa.contains("تأیید"))
         assertTrue(proposal.reasonFa.contains("تب"))
         assertTrue(proposal.reasonFa.contains("خطر افت"))
     }

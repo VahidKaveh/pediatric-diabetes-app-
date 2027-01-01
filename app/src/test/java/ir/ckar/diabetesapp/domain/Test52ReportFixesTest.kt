@@ -22,7 +22,7 @@ class Test52ReportFixesTest {
                 glucoseAgeMinutes = 9.0, foodUnits = 0.0,
                 actualUnits = 3.0,
                 dosePurpose = "standalone_correction",
-                note = "تب دارد؛ جمع خام 2.505؛ تأیید وهاب؛ سرور"),
+                note = "تب دارد؛ جمع خام 2.505؛ تأیید پدر؛ سرور"),
             LogEntry(id = "g239", kind = EntryKind.GLUCOSE,
                 status = "done",
                 occurredAtMs = ms("2026-01-05T12:03:00Z"),
@@ -53,7 +53,7 @@ class Test52ReportFixesTest {
             day.glucoseNoonBefore + day.glucoseNoonAfter +
             day.glucoseNightBefore + day.glucoseNightAfter
         assertEquals(1, all.count { it == 239.0 })
-        assertTrue(!rows.first().noteFa.contains("وهاب"))
+        assertTrue(!rows.first().noteFa.contains("پدر"))
         assertTrue(!rows.first().noteFa.contains("جمع خام"))
         assertTrue(!rows.first().noteFa.contains("سرور"))
     }

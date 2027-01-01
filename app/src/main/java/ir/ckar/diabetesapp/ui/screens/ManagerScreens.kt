@@ -1,11 +1,13 @@
 package ir.ckar.diabetesapp.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,26 +52,114 @@ import ir.ckar.diabetesapp.ui.faDigits
 import ir.ckar.diabetesapp.ui.normalizeDigits
 import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 
-/** «بیشتر»: everything that is not a daily decision, one tap each.
- * test41: family messages, alarm times, alarm permissions and the
- * read-only guide live here WITHOUT the manager PIN; only sensitive
- * settings (doctor order, emergency edit, analysis consent, pairing,
- * backup) stay behind «تنظیمات مدیر». */
+/** «بیشتر»: compact grouped cards (test65). Non-security items
+ * open without the manager PIN; only «تنظیمات مدیر» (doctor order,
+ * pairing, backup, emergency edit) stays behind the PIN. */
 @Composable
 fun MoreScreen(onNavigate: (Destination) -> Unit) {
     Page {
         ScreenTitle("بیشتر")
-        BigButton("آموزش ساده", iconRes = R.drawable.ic_book) { onNavigate(Destination.EDUCATION) }
-        SecondaryButton("گزارش پزشک", iconRes = R.drawable.ic_report) { onNavigate(Destination.REPORT) }
-        SecondaryButton("پیام خانواده", iconRes = R.drawable.ic_info) { onNavigate(Destination.FAMILY_MESSAGES) }
-        SecondaryButton("زمان‌های آلارم و خواب", iconRes = R.drawable.ic_clock) { onNavigate(Destination.ALARM_TIMES) }
-        SecondaryButton("آلارم‌ها و اجازه‌ها", iconRes = R.drawable.ic_alarm) { onNavigate(Destination.ALARMS_PERMISSIONS) }
-        SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY) }
-        SecondaryButton("راهنمای سریع مادر", iconRes = R.drawable.ic_book) { onNavigate(Destination.MOTHER_GUIDE) }
-        SecondaryButton("راهنمای مدیر", iconRes = R.drawable.ic_book) { onNavigate(Destination.MANAGER_GUIDE) }
-        SecondaryButton("رنگ و ظاهر برنامه", iconRes = R.drawable.ic_settings) { onNavigate(Destination.APPEARANCE) }
-        SecondaryButton("ویجت و ساعت هوشمند", iconRes = R.drawable.ic_info) { onNavigate(Destination.WIDGET_GUIDE) }
-        SecondaryButton("تنظیمات مدیر", iconRes = R.drawable.ic_settings) { onNavigate(Destination.MANAGER_PIN) }
+        BigButton("کارت اضطراری", iconRes = R.drawable.ic_phone) {
+            onNavigate(Destination.EMERGENCY)
+        }
+        MoreGroup("آموزش و راهنما") {
+            MoreRow("آموزش ساده", R.drawable.ic_book) {
+                onNavigate(Destination.EDUCATION)
+            }
+            MoreRow("راهنمای سریع مادر", R.drawable.ic_book) {
+                onNavigate(Destination.MOTHER_GUIDE)
+            }
+            MoreRow("راهنمای مدیر", R.drawable.ic_book) {
+                onNavigate(Destination.MANAGER_GUIDE)
+            }
+            MoreRow("ویجت و ساعت هوشمند", R.drawable.ic_info) {
+                onNavigate(Destination.WIDGET_GUIDE)
+            }
+        }
+        MoreGroup("گزارش و پیام") {
+            MoreRow("گزارش پزشک", R.drawable.ic_report) {
+                onNavigate(Destination.REPORT)
+            }
+            MoreRow("توضیح تغییر مقدار انسولین", R.drawable.ic_info) {
+                onNavigate(Destination.TITRATION)
+            }
+            MoreRow("پیام خانواده", R.drawable.ic_info) {
+                onNavigate(Destination.FAMILY_MESSAGES)
+            }
+            MoreRow("یادگیری و تحلیل", R.drawable.ic_info) {
+                onNavigate(Destination.ANALYSIS)
+            }
+        }
+        MoreGroup("آلارم‌ها") {
+            MoreRow("آلارم‌ها و اعلان‌ها", R.drawable.ic_clock) {
+                onNavigate(Destination.ALARM_TIMES)
+            }
+            MoreRow("آلارم‌ها و اجازه‌ها", R.drawable.ic_alarm) {
+                onNavigate(Destination.ALARMS_PERMISSIONS)
+            }
+        }
+        MoreGroup("ظاهر و ابزار") {
+            MoreRow("رنگ و ظاهر برنامه", R.drawable.ic_settings) {
+                onNavigate(Destination.APPEARANCE)
+            }
+        }
+        MoreGroup("مدیر") {
+            MoreRow("تنظیمات مدیر", R.drawable.ic_lock) {
+                onNavigate(Destination.MANAGER_PIN)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreGroup(
+    titleFa: String,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                titleFa,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun MoreRow(
+    labelFa: String,
+    iconRes: Int,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable { onClick() }
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .semantics { contentDescription = labelFa },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            painterResource(iconRes), contentDescription = null,
+            modifier = Modifier.size(22.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            labelFa, style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -82,15 +172,15 @@ fun EmergencyScreen(state: EmergencyUiState, onCall: (String) -> Unit, onBack: (
     ) {
         ScreenTitle("کارت اضطراری")
         InfoCard("اول افت قند را از صفحه «افت قند» شروع کن؛ این کارت برای تماس است.", Tone.WARN, alwaysExpanded = true)
-        state.doctorName?.let { InfoCard("نام پزشک: $it", Tone.PLAIN, alwaysExpanded = true) }
+        state.doctorName?.let { InfoCard("نام پزشک: $it", Tone.ACCENT, alwaysExpanded = true) }
         if (state.doctorPhone != null) BigButton("تلفن دکتر: ${state.doctorPhone}", iconRes = R.drawable.ic_phone) { onCall(state.doctorPhone) }
         if (state.familyPhone != null) SecondaryButton("تلفن خانواده: ${state.familyPhone}", iconRes = R.drawable.ic_phone) { onCall(state.familyPhone) }
-        state.hospital?.let { InfoCard("بیمارستان: $it", Tone.PLAIN, alwaysExpanded = true) }
-        state.notes?.let { InfoCard(it, Tone.PLAIN, titleFa = "یادداشت اضطراری", alwaysExpanded = true) }
+        state.hospital?.let { InfoCard("بیمارستان: $it", Tone.ACCENT, alwaysExpanded = true) }
+        state.notes?.let { InfoCard(it, Tone.ACCENT, titleFa = "یادداشت اضطراری", alwaysExpanded = true) }
         if (state.doctorPhone == null && state.familyPhone == null) {
-            InfoCard("شماره‌ها را مدیر در تنظیمات مدیر، بخش کارت اضطراری، وارد می‌کند.", Tone.PLAIN, alwaysExpanded = true)
+            InfoCard("شماره‌ها را مدیر در تنظیمات مدیر، بخش کارت اضطراری، وارد می‌کند.", Tone.ACCENT, alwaysExpanded = true)
         }
-        state.doctorOrderFa?.let { InfoCard(it, Tone.PLAIN, titleFa = "دستور فعلی پزشک", alwaysExpanded = true) }
+        state.doctorOrderFa?.let { InfoCard(it, Tone.ACCENT, titleFa = "دستور فعلی پزشک", alwaysExpanded = true) }
     }
 }
 
@@ -124,7 +214,7 @@ fun EducationScreen(
         state.legacyNoteFa?.let { note ->
             InfoCard(
                 note,
-                Tone.PLAIN,
+                Tone.ACCENT,
                 titleFa = "آموزش‌های نسخه قبل",
                 alwaysExpanded = true,
             )
@@ -214,7 +304,7 @@ fun WidgetGuideScreen(onBack: () -> Unit) {
                 "۲. «ویجت‌ها» را بزن.\n" +
                 "۳. در فهرست، برنامه دیابت را پیدا کن و ویجت «قدم بعدی» را نگه دار و روی صفحه بگذار.\n" +
                 "۴. اگر اندازه یا رنگ خواست، انتخاب کن و تأیید بزن.",
-            Tone.PLAIN, titleFa = "ویجت روی صفحه اصلی گوشی",
+            Tone.ACCENT, titleFa = "ویجت روی صفحه اصلی گوشی",
             alwaysExpanded = true,
         )
         InfoCard(
@@ -223,7 +313,7 @@ fun WidgetGuideScreen(onBack: () -> Unit) {
                 "۲. بخش اعلان‌ها را باز کن.\n" +
                 "۳. برنامه دیابت را روشن کن تا آلارم‌ها روی ساعت هم بیایند.\n" +
                 "۴. در تنظیمات گوشی هم اجازه اعلان برنامه دیابت باید روشن باشد.",
-            Tone.PLAIN, titleFa = "آلارم روی ساعت هوشمند",
+            Tone.ACCENT, titleFa = "آلارم روی ساعت هوشمند",
             alwaysExpanded = true,
         )
         InfoCard(
@@ -287,7 +377,6 @@ fun ManagerMenuScreen(onNavigate: (Destination) -> Unit, onLock: () -> Unit) {
         ScreenTitle("تنظیمات مدیر", "دستور پزشک و تنظیم‌های حساس این‌جا با رمز عوض می‌شود.")
         BigButton("دستور فعلی پزشک", iconRes = R.drawable.ic_book) { onNavigate(Destination.DOCTOR_ORDER) }
         SecondaryButton("کارت اضطراری", iconRes = R.drawable.ic_phone) { onNavigate(Destination.EMERGENCY_EDIT) }
-        SecondaryButton("یادگیری و تحلیل", iconRes = R.drawable.ic_info) { onNavigate(Destination.ANALYSIS) }
         SecondaryButton("جفت‌سازی و همگام‌سازی", iconRes = R.drawable.ic_sync) { onNavigate(Destination.PAIRING) }
         SecondaryButton("پشتیبان و بازیابی", iconRes = R.drawable.ic_backup) { onNavigate(Destination.BACKUP) }
         SecondaryButton("قفل کن", iconRes = R.drawable.ic_lock) { onLock() }
@@ -342,10 +431,16 @@ fun DoctorOrderScreen(
         InfoCard("فقط وقتی پزشک دستور تازه داده است این‌ها را عوض کن.", Tone.WARN, alwaysExpanded = true)
         if (state.ruleFa.isNotBlank()) InfoCard(state.ruleFa, Tone.ACCENT, titleFa = "قانون پلکانی پزشک", summaryFa = "قانون پزشک را این‌جا ببین.")
         state.proposals.forEach { proposal ->
-            InfoCard(proposal.reasonFa, Tone.WARN, titleFa = proposal.titleFa, alwaysExpanded = true)
-            BigButton("اعمال همین تغییر", iconRes = R.drawable.ic_check_circle) {
-                onApplyTitration(proposal.key)
-            }
+            /* test57: deterministic doctor rules apply
+               automatically (server-validated) and notify; there
+               is no manager apply/confirm step anymore. */
+            InfoCard(
+                proposal.reasonFa +
+                    "\nاین تغییر طبق دستور پزشک خودکار اعمال می‌شود " +
+                    "و خبرش به هر دو گوشی می‌رسد؛ تأیید مدیر لازم نیست.",
+                Tone.WARN, titleFa = proposal.titleFa,
+                alwaysExpanded = true,
+            )
         }
         BigNumberField(coefficient, { coefficient = it }, "ضریب غذا", decimal = true)
         BigNumberField(threshold, { threshold = it }, "مرز اصلاحی قند")
@@ -416,7 +511,7 @@ fun AlarmsPermissionsScreen(
                 "روی ساعت هوشمند جفت‌شده با همین گوشی هم می‌آید؛ اگر نیامد، " +
                 "در برنامه ساعت روی گوشی اجازه اعلان «برنامه دیابت» را بده. " +
                 "عدد قند را می‌شود از خود اعلان یا ساعت هم ثبت کرد.",
-            Tone.PLAIN,
+            Tone.ACCENT,
         )
         InfoCard(
             "جمع‌بندی: اجازه اعلان، آلارم دقیق، تمام‌صفحه و عبور از مزاحم نشوید هر کدام جدا هستند؛ هیچ‌کدام به‌تنهایی رسیدن، زمان یا صدای آلارم را تضمین نمی‌کند. نتیجه واقعی فقط با تست آلارم روی همین گوشی معلوم می‌شود.",
@@ -424,7 +519,7 @@ fun AlarmsPermissionsScreen(
             alwaysExpanded = true,
         )
         state.testAlarmFa?.let {
-            InfoCard(it, Tone.PLAIN, titleFa = "نتیجه تست آلارم",
+            InfoCard(it, Tone.ACCENT, titleFa = "نتیجه تست آلارم",
                 alwaysExpanded = true)
         }
         SecondaryButton("تست آلارم یک دقیقه دیگر", iconRes = R.drawable.ic_alarm) { onTestAlarm() }
@@ -499,7 +594,7 @@ fun PairingScreen(
         }
         if (state.failedItems.isNotEmpty()) {
             InfoCard(
-                "این ثبت‌ها روی گوشی ذخیره شده‌اند، ولی هنوز روی سرور نرفته‌اند.",
+                "این ثبت‌ها روی گوشی ذخیره‌اند و پاک نشده‌اند؛ فقط هنوز به سرور نرسیده‌اند. برای هر کدام «تلاش دوباره» را بزن. اگر باز نشد، به مدیر بگو. انسولین را دوباره نزن.",
                 Tone.WARN,
                 titleFa = "ثبت‌های ذخیره‌نشده (${faDigits(state.failedItems.size.toString())})",
                 alwaysExpanded = true,
@@ -596,7 +691,7 @@ fun PairingScreen(
                 SecondaryButton("نه، وصل بماند") { confirmDisconnect = false }
             }
         } else {
-            InfoCard("نام این گوشی را بنویس تا روی سرور معلوم باشد کدام گوشی است. کد یک‌بارمصرف را وارد کن. اگر مدیر سرور آدرس دومی برای مسیر جایگزین داده، آن را هم بنویس تا اگر مسیر اول روی این اینترنت بسته بود، برنامه خودش از مسیر دوم وصل شود.", Tone.PLAIN, titleFa = "چطور جفت کنم؟", summaryFa = "نام گوشی و کد یک‌بارمصرف را بنویس؛ آدرس دوم اختیاری است.")
+            InfoCard("نام این گوشی را بنویس تا روی سرور معلوم باشد کدام گوشی است. کد یک‌بارمصرف را وارد کن. اگر مدیر سرور آدرس دومی برای مسیر جایگزین داده، آن را هم بنویس تا اگر مسیر اول روی این اینترنت بسته بود، برنامه خودش از مسیر دوم وصل شود.", Tone.ACCENT, titleFa = "چطور جفت کنم؟", summaryFa = "نام گوشی و کد یک‌بارمصرف را بنویس؛ آدرس دوم اختیاری است.")
             OutlinedTextField(
                 value = address, onValueChange = { address = it },
                 label = { Text("آدرس سرور خانواده (https)") }, singleLine = true,
@@ -737,16 +832,17 @@ fun AnalysisScreen(
             }
         },
     ) {
-        ScreenTitle("یادگیری و تحلیل", "تنظیمات و رضایت مدیر")
+        ScreenTitle("تحلیل ساده", "برای فهم خانواده؛ جدا از گزارش پزشک")
         InfoCard(
-            "چه داده‌ای و به کجا می‌رود؟ فقط با روشن کردن کلید زیر، سرور خانواده " +
-                "خلاصه ناشناس حداکثر ۳۰ روز اخیر را برای تحلیل به یک ارائه‌دهنده " +
-                "هوش مصنوعی بیرونی می‌فرستد. داده‌ها: میانگین و پراکندگی قند، " +
-                "تعداد افت‌ها، وعده‌ها و واحدهای غذا و انسولین ثبت‌شده و زمان‌ها. " +
-                "نام، مشخصات شخصی، شماره تماس و متن پیام‌های خانواده فرستاده نمی‌شود. " +
-                "تحلیل هرگز دوز انسولین را خودکار تغییر نمی‌دهد.",
-            Tone.PLAIN,
-            titleFa = "حریم خصوصی و نحوه کار",
+            "تحلیل، چند جمله ساده درباره قندهاست؛ جدول نیست. " +
+                "جدول‌های دقیق فقط در «گزارش پزشک» هستند. " +
+                "با روشن‌کردن رضایت، فقط جمع‌بندی‌های ناشناس ۳۰ روز اخیر " +
+                "به سرویس هوش مصنوعیِ سرور خانواده (ارائه‌دهنده‌ای که مدیر سرور تنظیم کرده) فرستاده می‌شود: " +
+                "برای هر وعده تعداد مشاهده، میانگین قند شروع و پایان، میانگین مانده و شمار پایان‌های بالا و پایین؛ " +
+                "جمع‌بندی ناشتا، قبل خواب و چک شب؛ شمار افت‌های ۳۰ روز؛ و پارامترهای یادگرفته‌شده برنامه. " +
+                "نام، تاریخ، نام غذا، متن آزاد و پیام‌های خانواده فرستاده نمی‌شود و تحلیل دوز را عوض نمی‌کند.",
+            Tone.ACCENT,
+            titleFa = "تحلیل چیست؟",
             alwaysExpanded = true,
         )
         Card(
@@ -801,12 +897,12 @@ fun AnalysisScreen(
         state.messageFa?.let { InfoCard(it, Tone.GOOD, alwaysExpanded = true) }
         InfoCard(
             state.statusFa,
-            if (state.aiPending) Tone.WARN else Tone.PLAIN,
-            titleFa = "وضعیت تحلیل",
+            if (state.aiPending) Tone.WARN else Tone.ACCENT,
+            titleFa = "وضعیت",
             alwaysExpanded = true,
         )
         state.resultFa?.let {
-            InfoCard(it, Tone.ACCENT, titleFa = "نتیجه تحلیل", alwaysExpanded = true)
+            InfoCard(it, Tone.ACCENT, titleFa = "نتیجه ساده تحلیل", alwaysExpanded = true)
         }
         // test34: structured suggestions with manager decision.
         state.suggestions.forEach { suggestion ->
@@ -817,7 +913,7 @@ fun AnalysisScreen(
                         "rejected" -> "\nرد شده است."
                         else -> ""
                     },
-                Tone.PLAIN, titleFa = "پیشنهاد تحلیل",
+                Tone.ACCENT, titleFa = "نکته برای پزشک",
                 alwaysExpanded = true,
             )
             if (suggestion.status == "pending") {
@@ -837,9 +933,8 @@ fun AnalysisScreen(
         }
         // test34: learning switches (manager only screen).
         InfoCard(
-            "یادگیری فقط پیشنهاد می‌دهد. اعمال روی دوز میان‌وعده فقط " +
-                "با تأیید پزشک ممکن است و دستور پزشک همیشه حاکم است.",
-            Tone.PLAIN, titleFa = "تنظیم یادگیری",
+            "یادگیری فقط وقتی روی دوز میان‌وعده اثر می‌گذارد که پزشک تأیید کرده باشد و مدیر آن را روشن کند؛ دوز از فرمول پزشک بیشتر نمی‌شود.",
+            Tone.ACCENT, titleFa = "تنظیم یادگیری",
             alwaysExpanded = true,
         )
         LearningSwitchRow(
@@ -850,9 +945,10 @@ fun AnalysisScreen(
             state.learningDoctorConfirmed, !state.busy,
         ) { onLearningSetting("doctorConfirmed", it) }
         LearningSwitchRow(
-            "پیشنهاد یادگیری روی دوز میان‌وعده اعمال شود (فعلاً قفل تا تأیید هماهنگی با سرور)",
+            "پیشنهاد یادگیری روی دوز میان‌وعده اعمال شود",
             state.learningApplyToDose,
-            enabled = false,
+            enabled = !state.busy && state.learningEnabled &&
+                state.learningDoctorConfirmed,
         ) { onLearningSetting("applyToDose", it) }
         SecondaryButton(
             "قطع رضایت و پاک کردن تحلیل",
@@ -860,7 +956,7 @@ fun AnalysisScreen(
             modifier = Modifier.fillMaxWidth().testTag("revoke_analysis_button"),
         ) { confirmRevoke = true }
         InfoCard(
-            "تحلیل فقط پیشنهاد است؛ دوز را عوض نمی‌کند. تغییر دستور فقط با پزشک و مدیر است.",
+            "تحلیل دوز را عوض نمی‌کند؛ تغییر دستور فقط با پزشک است.",
             Tone.WARN,
             alwaysExpanded = true,
         )
@@ -901,7 +997,7 @@ fun BackupScreen(
         InfoCard(
             "پشتیبان را در فایلی که خودت انتخاب می‌کنی ذخیره می‌کند. " +
                 "بازیابی، ثبت‌های فایل را به دفتر اضافه می‌کند و چیزی را پاک نمی‌کند؛ تکراری‌ها رد می‌شوند.",
-            Tone.PLAIN, titleFa = "پشتیبان یعنی چه؟",
+            Tone.ACCENT, titleFa = "پشتیبان یعنی چه؟",
             summaryFa = "یک فایل از دفتر می‌سازی؛ بازیابی بدون تأیید تو چیزی را عوض نمی‌کند.",
         )
         messageFa?.let { InfoCard(it, Tone.GOOD, titleFa = "نتیجه") }

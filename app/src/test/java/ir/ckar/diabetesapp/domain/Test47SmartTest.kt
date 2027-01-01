@@ -136,7 +136,7 @@ class Test47SmartTest {
         val s = step("2027-01-10T20:05", entries)
         assertNull(s.mealStart)
         assertEquals(t("2027-01-10T22:00"), s.futureAtMs)
-        val pending = meal("pend-other", "2027-01-10T20:00",
+        val pending = meal("pend-other", "2027-01-10T21:00",
             status = "pending")
         assertEquals(1, (entries + pending).openPendingMeals().size)
         val alarms = upcomingAlarms(

@@ -129,6 +129,11 @@ fun AlarmTimesScreen(
         state.fastingEnabled, state.beforeLunchEnabled, state.beforeSnackEnabled,
         state.beforeDinnerEnabled, state.bedtimeEnabled, state.nightEnabled,
         state.basalEnabled, state.twoHourAfterMealEnabled, state.hypoRetestEnabled,
+        state.lateFatProteinEnabled, state.sickRecheckEnabled,
+        state.ketoneRecheckEnabled, state.highRecheckEnabled,
+        state.staleGlucoseEnabled, state.confirmInsulinEnabled,
+        state.familyMessageNotifEnabled, state.appUpdateNotifEnabled,
+        state.titrationNotifEnabled, state.adviceNotifEnabled,
         state.sound, state.vibrate, state.repeatMinutesFa,
         state.routineLearningEnabled, state.pinnedRoutineEvents,
     ) { mutableStateOf(state) }
@@ -189,13 +194,13 @@ fun AlarmTimesScreen(
             }
         },
     ) {
-        ScreenTitle("زمان‌های آلارم و خواب", "ساعت‌های یادآوری و خواب را اینجا تنظیم کن.")
+        ScreenTitle("آلارم‌ها و اعلان‌ها", "هر یادآوری را جدا روشن یا خاموش کن؛ ساعت‌ها هم همین‌جا هستند.")
         state.errorFa?.let { InfoCard(it, Tone.DANGER, alwaysExpanded = true) }
         state.savedFa?.let { InfoCard(it, Tone.GOOD, alwaysExpanded = true) }
         if (!state.managerUnlocked) {
             InfoCard(
-                "چک شب و یادآوری‌های مهم برای ایمنی روشن می‌مانند و این‌جا خاموش نمی‌شوند. فقط ساعت‌هایشان را می‌شود عوض کرد.",
-                Tone.PLAIN, alwaysExpanded = true,
+                "فقط چک شب، انسولین پایه، تست دوباره افت و چک کتون برای ایمنی با رمز مدیر خاموش می‌شوند و ساعت چک شب هم بدون رمز مدیر عوض نمی‌شود؛ بقیه را همین‌جا می‌شود روشن و خاموش کرد.",
+                Tone.ACCENT, alwaysExpanded = true,
             )
         }
 
@@ -227,15 +232,7 @@ fun AlarmTimesScreen(
                     labelFa = "یادگیری هوشمند فعال باشد",
                     checked = form.routineLearningEnabled,
                     testTag = "routine_learning_toggle",
-                    enabled = state.managerUnlocked,
                 ) { form = form.copy(routineLearningEnabled = it) }
-                if (!state.managerUnlocked) {
-                    Text(
-                        "روشن و خاموش کردن یادگیری هوشمند را مدیر انجام می‌دهد.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
 
@@ -265,7 +262,7 @@ fun AlarmTimesScreen(
                             },
                             checked = isPinned,
                             testTag = "routine_pin_${slot.eventWire}",
-                            enabled = !alwaysLocked && state.managerUnlocked,
+                            enabled = !alwaysLocked,
                         ) { pin ->
                             val nextPins = if (pin) {
                                 form.pinnedRoutineEvents + slot.eventWire
@@ -314,25 +311,19 @@ fun AlarmTimesScreen(
 
         TimeSlotRow("قند ناشتا", form.fastingTime, form.fastingEnabled,
             onToggle = { form = form.copy(fastingEnabled = it) },
-            onPick = { activePicker = "fasting" },
-            toggleEnabled = state.managerUnlocked || !state.fastingEnabled)
+            onPick = { activePicker = "fasting" })
         TimeSlotRow("قبل ناهار", form.beforeLunchTime, form.beforeLunchEnabled,
             onToggle = { form = form.copy(beforeLunchEnabled = it) },
-            onPick = { activePicker = "lunch" },
-            toggleEnabled = state.managerUnlocked ||
-                !state.beforeLunchEnabled)
+            onPick = { activePicker = "lunch" })
         TimeSlotRow("قبل میان‌وعده", form.beforeSnackTime, form.beforeSnackEnabled,
             onToggle = { form = form.copy(beforeSnackEnabled = it) },
             onPick = { activePicker = "snack" })
         TimeSlotRow("قبل شام", form.beforeDinnerTime, form.beforeDinnerEnabled,
             onToggle = { form = form.copy(beforeDinnerEnabled = it) },
-            onPick = { activePicker = "dinner" },
-            toggleEnabled = state.managerUnlocked ||
-                !state.beforeDinnerEnabled)
+            onPick = { activePicker = "dinner" })
         TimeSlotRow("قبل خواب", form.bedtimeTime, form.bedtimeEnabled,
             onToggle = { form = form.copy(bedtimeEnabled = it) },
-            onPick = { activePicker = "bedtime" },
-            toggleEnabled = state.managerUnlocked || !state.bedtimeEnabled)
+            onPick = { activePicker = "bedtime" })
         TimeSlotRow(
             if (!state.managerUnlocked && state.nightEnabled) {
                 "چک شب — برای ایمنی روشن می‌ماند"
@@ -341,6 +332,9 @@ fun AlarmTimesScreen(
             onToggle = { form = form.copy(nightEnabled = it) },
             onPick = { activePicker = "night" },
             toggleEnabled = state.managerUnlocked || !state.nightEnabled,
+            /* U54-03: the night-check TIME is doctor-locked too —
+               without the manager PIN the picker never opens. */
+            pickEnabled = state.managerUnlocked,
         )
 
         Card(
@@ -351,19 +345,13 @@ fun AlarmTimesScreen(
                 Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("یادآوری‌های دیگر", style = MaterialTheme.typography.titleMedium)
+                Text("یادآوری‌های مهم (خاموش‌کردن با رمز مدیر)",
+                    style = MaterialTheme.typography.titleMedium)
                 ToggleRow(
                     "یادآوری انسولین پایه", form.basalEnabled,
                     enabled = state.managerUnlocked || !state.basalEnabled,
                 ) {
                     form = form.copy(basalEnabled = it)
-                }
-                ToggleRow(
-                    "یادآوری دو ساعت بعد غذا", form.twoHourAfterMealEnabled,
-                    enabled = state.managerUnlocked ||
-                        !state.twoHourAfterMealEnabled,
-                ) {
-                    form = form.copy(twoHourAfterMealEnabled = it)
                 }
                 ToggleRow(
                     "یادآوری تست دوباره افت", form.hypoRetestEnabled,
@@ -372,9 +360,71 @@ fun AlarmTimesScreen(
                     form = form.copy(hypoRetestEnabled = it)
                 }
                 ToggleRow(
-                    "صدای آلارم", form.sound,
-                    enabled = state.managerUnlocked || !state.sound,
+                    "یادآوری چک دوباره کتون", form.ketoneRecheckEnabled,
+                    enabled = state.managerUnlocked ||
+                        !state.ketoneRecheckEnabled,
                 ) {
+                    form = form.copy(ketoneRecheckEnabled = it)
+                }
+                Text("یادآوری‌های چک قند",
+                    style = MaterialTheme.typography.titleMedium)
+                ToggleRow(
+                    "یادآوری دو ساعت بعد غذا", form.twoHourAfterMealEnabled,
+                ) {
+                    form = form.copy(twoHourAfterMealEnabled = it)
+                }
+                ToggleRow(
+                    "چک دیررس بعد غذای چرب", form.lateFatProteinEnabled,
+                ) {
+                    form = form.copy(lateFatProteinEnabled = it)
+                }
+                ToggleRow(
+                    "چک دوباره روز بیماری", form.sickRecheckEnabled,
+                ) {
+                    form = form.copy(sickRecheckEnabled = it)
+                }
+                ToggleRow(
+                    "چک دوباره بعد قند بالا", form.highRecheckEnabled,
+                ) {
+                    form = form.copy(highRecheckEnabled = it)
+                }
+                ToggleRow(
+                    "یادآوری اگر مدت زیادی قند گرفته نشد",
+                    form.staleGlucoseEnabled,
+                ) {
+                    form = form.copy(staleGlucoseEnabled = it)
+                }
+                ToggleRow(
+                    "یادآوری تأیید انسولین", form.confirmInsulinEnabled,
+                ) {
+                    form = form.copy(confirmInsulinEnabled = it)
+                }
+                Text("اعلان‌های دیگر",
+                    style = MaterialTheme.typography.titleMedium)
+                ToggleRow(
+                    "اعلان پیام خانواده", form.familyMessageNotifEnabled,
+                ) {
+                    form = form.copy(familyMessageNotifEnabled = it)
+                }
+                ToggleRow(
+                    "اعلان نسخه تازه برنامه", form.appUpdateNotifEnabled,
+                ) {
+                    form = form.copy(appUpdateNotifEnabled = it)
+                }
+                ToggleRow(
+                    "اعلان تغییر مقدار انسولین", form.titrationNotifEnabled,
+                ) {
+                    form = form.copy(titrationNotifEnabled = it)
+                }
+                ToggleRow(
+                    "اعلان قدم بعدی بعد ثبت قند از اعلان",
+                    form.adviceNotifEnabled,
+                ) {
+                    form = form.copy(adviceNotifEnabled = it)
+                }
+                Text("صدا و لرزش",
+                    style = MaterialTheme.typography.titleMedium)
+                ToggleRow("صدای آلارم", form.sound) {
                     form = form.copy(sound = it)
                 }
                 ToggleRow("لرزش آلارم", form.vibrate) {
@@ -383,8 +433,6 @@ fun AlarmTimesScreen(
                 ToggleRow(
                     "صدای آلارم حتی در سایلنت و مزاحم نشوید",
                     form.bypassSilentDnd,
-                    enabled = state.managerUnlocked ||
-                        !state.bypassSilentDnd,
                 ) {
                     form = form.copy(bypassSilentDnd = it)
                 }
@@ -413,6 +461,7 @@ private fun TimeSlotRow(
     onToggle: (Boolean) -> Unit,
     onPick: () -> Unit,
     toggleEnabled: Boolean = true,
+    pickEnabled: Boolean = true,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -427,7 +476,7 @@ private fun TimeSlotRow(
             SecondaryButton(
                 "ساعت $titleFa: ${faDigits(normalizeDigits(timeHhMm))}",
                 iconRes = R.drawable.ic_clock,
-                enabled = enabled,
+                enabled = enabled && pickEnabled,
             ) { onPick() }
         }
     }

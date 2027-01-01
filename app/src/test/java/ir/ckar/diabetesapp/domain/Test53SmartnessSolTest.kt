@@ -66,7 +66,7 @@ class Test53SmartnessSolTest {
         assertTrue(plan.folded.isEmpty())
     }
 
-    @Test fun learningNeverChangesDose() {
+    @Test fun learningAppliesOnlyWithDoctorConfirmation() {
         val state = LearningState(
             enabled = true, iobTrust = 0.5, episodes = emptyList(),
             certainEpisodes = 9, certainSnackEpisodes = 9,
@@ -98,10 +98,22 @@ class Test53SmartnessSolTest {
             ),
             correctionDivisor = 100.0, snackCoefficient = 2.0,
         )!!
-        assertEquals(0.0, input.biasUnits, 0.0)
-        assertEquals(1.0, input.iobTrust, 0.0)
-        assertFalse(input.applyToDose)
-        assertFalse(input.doctorConfirmed)
+        // test68: all three legs on -> bounded real values pass.
+        assertEquals(1.0, input.biasUnits, 0.0)
+        assertEquals(0.5, input.iobTrust, 0.0)
+        assertTrue(input.applyToDose)
+        assertTrue(input.doctorConfirmed)
+        // Without doctor confirmation the flags stay off, so
+        // SnackRule keeps learning suggestion-only.
+        val unconfirmed = learningDoseInput(
+            state,
+            LearningSettings(
+                enabled = true, applyToDose = true,
+                doctorConfirmed = false,
+            ),
+            correctionDivisor = 100.0, snackCoefficient = 2.0,
+        )!!
+        assertFalse(unconfirmed.doctorConfirmed)
     }
 
     /* 2026-12-31 exact scenario: breakfast 10:03 7u, snack 11:44

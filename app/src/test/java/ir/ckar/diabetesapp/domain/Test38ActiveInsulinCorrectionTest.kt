@@ -303,7 +303,10 @@ class Test38ActiveInsulinCorrectionTest {
                 correction, todayEntries() + extra, 3.0,
             ),
         )
-        // A plain pending meal inside the window still warns.
+        // test71: a planned pending MAIN meal 90+ min after a
+        // different meal is the routine next meal (lunch 13:03
+        // after breakfast 11:00 parked unsaved on 2027-01-01);
+        // no duplicate warning for its proposed-dose confirm.
         val plainMeal = LogEntry(
             id = "dinner-1", clientMutationId = "dinner-1",
             kind = EntryKind.MEAL, status = "pending",
@@ -311,8 +314,14 @@ class Test38ActiveInsulinCorrectionTest {
             finalUnits = 5.0,
         )
         assertEquals(
-            true,
+            false,
             pendingDuplicateWarning(plainMeal, todayEntries(), 3.0),
+        )
+        // Same meal kind inside the window still warns.
+        val sameMeal = plainMeal.copy(meal = MealKey.LUNCH)
+        assertEquals(
+            true,
+            pendingDuplicateWarning(sameMeal, todayEntries(), 3.0),
         )
     }
 

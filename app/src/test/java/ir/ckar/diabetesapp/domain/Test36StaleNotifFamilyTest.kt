@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** test36 synthetic: meal-carried reading clears late-fat check;
- *  own ALL family message is visible on sender phone. */
+ *  own ALL family message is not incoming on sender phone. */
 class Test36StaleNotifFamilyTest {
     private fun ms(iso: String) = java.time.Instant.parse(iso).toEpochMilli()
 
@@ -33,14 +33,14 @@ class Test36StaleNotifFamilyTest {
         assertFalse(checks.any { it.kind == CheckAlarmKind.LATE_FAT_PROTEIN })
     }
 
-    @Test fun ownAllFamilyMessageVisible() {
+    @Test fun ownAllFamilyMessageNotIncoming() {
         val msg = FamilyMessage(
             id = "m1", targetRole = FamilyDeviceRole.ALL,
             bodyFa = "test", createdAtMs = 1000,
             senderDeviceId = "dev1",
         )
         assertEquals(
-            msg,
+            null,
             nextUnreadMessageFor(
                 listOf(msg), FamilyDeviceRole.FATHER, "dev1", true),
         )
@@ -49,7 +49,7 @@ class Test36StaleNotifFamilyTest {
 
 class Test36DoctorReportTest {
     private fun ms(iso: String) = java.time.Instant.parse(iso).toEpochMilli()
-    @org.junit.Test fun mealCarriedAndBedtimeReadingsInTable() {
+    @org.junit.Test fun mealCarriedInTableBedtimeOutsideWindowToNotes() {
         fun meal(id: String, at: String, key: MealKey, g: Double, measured: String, age: Double) =
             LogEntry(id = id, kind = EntryKind.MEAL, status = "injected",
                 occurredAtMs = ms(at), meal = key, glucose = g,
@@ -72,6 +72,10 @@ class Test36DoctorReportTest {
         org.junit.Assert.assertTrue(listOf(316.0) == r.glucoseNoonBefore)
         org.junit.Assert.assertTrue(listOf(289.0) == r.glucoseNoonAfter)
         org.junit.Assert.assertTrue(listOf(244.0) == r.glucoseNightBefore)
-        org.junit.Assert.assertTrue(listOf(175.0) == r.glucoseNightAfter)
+        // S54-06: bedtime 77 min after dinner is outside the
+        // 90..150 two-hour window; it lands in notes, not the
+        // night-after cell.
+        org.junit.Assert.assertTrue(r.glucoseNightAfter.isEmpty())
+        org.junit.Assert.assertTrue(r.noteFa.contains("۱۷۵"))
     }
 }
