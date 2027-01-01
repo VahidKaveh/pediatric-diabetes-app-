@@ -548,18 +548,14 @@ class AppController(
     private suspend fun restoreHypoSession() {
         val raw = prefs.blob(HYPO_KEY) ?: return
         val obj = Json.parseOrNull(raw).asObject() ?: return
-        hypoStartedAtMs = obj["startedAtMs"]?.let {
-            (it as? Number)?.toLong()
-        }
+        hypoStartedAtMs = obj.num("startedAtMs")?.toLong()
         hypoTreated = obj["treated"] == true
-        hypoRetestDueMs = obj["retestDueMs"]?.let {
-            (it as? Number)?.toLong()
-        }
+        hypoRetestDueMs = obj.num("retestDueMs")?.toLong()
         hypoReadings = obj.list("readings")?.mapNotNull { item ->
             val m = item.asObject() ?: return@mapNotNull null
-            val g = (m["glucose"] as? Number)?.toDouble()
+            val g = m.num("glucose")
                 ?: return@mapNotNull null
-            val at = (m["atMs"] as? Number)?.toLong()
+            val at = m.num("atMs")?.toLong()
                 ?: return@mapNotNull null
             g to at
         } ?: emptyList()
@@ -2346,7 +2342,7 @@ class AppController(
                    the card shows the FINAL units and says plainly
                    what the formula was and why it dropped. */
                 val formulaUnits =
-                    (e.payload["formulaUnits"] as? Number)?.toDouble()
+                    e.payload.num("formulaUnits")
                 if (formulaUnits != null && formulaUnits > units) {
                     append(
                         ". فرمول ${faNum(formulaUnits)} واحد بود و " +
@@ -3012,7 +3008,7 @@ class AppController(
                 it.payload["unconfirmedDraft"] == true
         }
         val decidedAt = maxOf(atMs, now())
-        val existingRemind = (existing?.payload?.get("pendingRemindAtMs") as? Number)
+        val existingRemind = existing?.payload?.num("pendingRemindAtMs")
             ?.toLong()?.takeIf { it > now() }
         val draftPayload = LinkedHashMap(payload).apply {
             put("unconfirmedDraft", true)
@@ -4681,7 +4677,7 @@ class AppController(
     private fun clampPayloadGlucoseTime(
         payload: LinkedHashMap<String, Any?>, atMs: Long,
     ) {
-        val measured = (payload["glucoseMeasuredAtMs"] as? Number)
+        val measured = payload.num("glucoseMeasuredAtMs")
             ?.toLong() ?: return
         val clamped = mealGlucoseMeasuredAtMs(measured, atMs)
         payload["glucoseMeasuredAtMs"] = clamped
@@ -4907,16 +4903,14 @@ class AppController(
             if (!mergedCorrectionFresh() &&
                 payload["mergedCorrection"] == true) {
                 mergedCorrectionGlucose =
-                    (payload["mergedCorrectionGlucose"] as? Number)
-                        ?.toDouble()
+                    payload.num("mergedCorrectionGlucose")
                 mergedCorrectionEntryId =
                     payload["mergedCorrectionEntryId"] as? String
                 mergedCorrectionDeductionUnits =
-                    (payload["mergedCorrectionDeductionUnits"] as? Number)
-                        ?.toDouble() ?: 0.0
+                    payload.num("mergedCorrectionDeductionUnits")
+                        ?: 0.0
                 mergedCorrectionActiveInsulin =
-                    (payload["mergedCorrectionActiveInsulin"] as? Number)
-                        ?.toDouble()
+                    payload.num("mergedCorrectionActiveInsulin")
                 mergedCorrectionAtMs = now()
             }
             /* test47: merged correction closes only when the meal
@@ -6798,7 +6792,7 @@ class AppController(
         Server payload normalisation must not look like an edit. */
     private fun conflictFingerprint(e: StoredEntry): String {
         fun num(key: String) =
-            (e.payload[key] as? Number)?.toDouble()?.toString()
+            e.payload.num(key)?.toString()
         return listOf(
             e.kind, e.status, e.occurredAtIso, e.deletedAtIso,
             num("glucose"), num("finalUnits"), num("actualUnits"),
@@ -7171,12 +7165,17 @@ class AppController(
                        Compare the effective dose, else the same
                        5u lunch looks like a real conflict and
                        the parked confirm is held forever. */
-                    ((existing.payload["actualUnits"] as? Number)
-                        ?: (existing.payload["finalUnits"] as? Number))
-                        ?.toDouble(),
-                    ((parsed.payload["actualUnits"] as? Number)
-                        ?: (parsed.payload["finalUnits"] as? Number))
-                        ?.toDouble())
+                    /* test73: payload numbers parsed from JSON
+                       are JsonNumber, not Number — `as? Number`
+                       read null on both sides, so the same-dose
+                       lunch/snack confirm never superseded and
+                       the conflict + unsaved cards stayed up on
+                       the real phone (2027-01-01 14:05, v102).
+                       Map.num reads JsonNumber and Number. */
+                    existing.payload.num("actualUnits")
+                        ?: existing.payload.num("finalUnits"),
+                    parsed.payload.num("actualUnits")
+                        ?: parsed.payload.num("finalUnits"))
             ) {
                 existing.clientMutationId?.let { key ->
                     runCatching { sync.deleteQueuedOrFailed(key) }
