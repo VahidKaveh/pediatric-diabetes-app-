@@ -392,6 +392,18 @@ fun visiblePendingWarnings(
     duplicateWarning && it.contains("انسولین سریع قبلی")
 }
 
+/** Warnings may arrive from another client/server writer as one
+ * string instead of a JSON list. UI and confirm logic must parse
+ * them identically; otherwise the controller can demand a tick
+ * that the screen never renders. */
+fun payloadWarningsFa(value: Any?): List<String> = when (value) {
+    is String -> listOf(value.trim()).filter { it.isNotEmpty() }
+    is List<*> -> value.mapNotNull {
+        (it as? String)?.trim()?.takeIf { text -> text.isNotEmpty() }
+    }.distinct()
+    else -> emptyList()
+}
+
 /* test63: one plain sync-failure sentence for the mother — what
  * happened, that nothing is lost, the exact next tap, and the
  * safety line (never re-inject because sync failed). */

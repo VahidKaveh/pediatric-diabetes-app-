@@ -84,7 +84,7 @@ class Phase5Test {
         assertFalse(g!!.isLowSafety)
         assertTrue(g.messageFa.contains("آخرین قند"))
         assertTrue(g.messageFa.contains("۱۵:۰۰"))
-        assertTrue(g.suggestionFa.contains("شیرین"))
+        assertTrue(g.suggestionFa.contains("داخل انسولین همان غذا"))
     }
 
     @Test
@@ -97,7 +97,8 @@ class Phase5Test {
         val g = computeMealGuidance(nowMs, MealKey.SNACK, entries, settings)
         assertNotNull(g)
         assertFalse(g!!.isLowSafety)
-        assertTrue(g.messageFa.contains("وعده قبلی زیاد بود"))
+        assertTrue(g.titleFa.contains("وعده قبلی زیاد بود"))
+        assertTrue(g.messageFa.contains("غذا ممنوع نیست"))
     }
 
     @Test

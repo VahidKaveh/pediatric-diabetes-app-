@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
@@ -523,6 +524,25 @@ fun MealGlucoseScreen(
  * Ask/Recheck -> no dose is shown as an instruction at all.
  */
 @Composable
+private fun WarningAckRow(
+    checked: Boolean,
+    labelFa: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable { onCheckedChange(!checked) }
+            .semantics { contentDescription = labelFa }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
+        Text(labelFa, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
 fun DoseResultScreen(
     decision: DoseDecisionUi,
     saving: Boolean,
@@ -677,13 +697,22 @@ fun DoseResultScreen(
             is DoseDecisionUi.Ask -> {
                 InfoCard(decision.reasonFa, Tone.DANGER,
                     titleFa = decision.titleFa
-                        ?: "از ${decision.askWhoFa} بپرس",
+                        ?: "الان دوز خودکار نزن؛ قدم بعدی این است",
                     summaryFa = decision.summaryFa, alwaysExpanded = true)
             }
             is DoseDecisionUi.RecheckGlucose -> {
                 InfoCard(decision.reasonFa, Tone.DANGER, titleFa = decision.titleFa ?: "اول قند را دوباره بگیر",
                     summaryFa = decision.summaryFa, alwaysExpanded = true)
             }
+        }
+        if (warnings.isNotEmpty()) {
+            WarningAckRow(
+                checked = ack,
+                labelFa = if ((decision as? DoseDecisionUi.Inject)
+                        ?.requiresInputRecheck == true) {
+                    "قند و مقدار غذا را دوباره چک کردم"
+                } else "هشدارها را خواندم و مطمئنم",
+            ) { ack = it; onWarningsAck(it) }
         }
         if (warnings.any { it.contains("کتون") && it.contains("تست") }) {
             SecondaryButton("نوار ندارم") { ketoneNoStrip = true }
@@ -706,19 +735,6 @@ fun DoseResultScreen(
             )
         }
         TodayAccordion("تزریق‌های امروز", todayInjectionsFa, injectionWarningFa)
-        if (warnings.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = ack, onCheckedChange = {
-                    ack = it; onWarningsAck(it)
-                })
-                Text(
-                    if ((decision as? DoseDecisionUi.Inject)
-                            ?.requiresInputRecheck == true) {
-                        "قند و مقدار غذا را دوباره چک کردم"
-                    } else "هشدارها را خواندم و مطمئنم",
-                )
-            }
-        }
         if (decision is DoseDecisionUi.Inject) {
             BigNumberField(actual, { actual = it },
                 "عدد واقعی که زدی (اگر با پیشنهاد فرق دارد)", decimal = true)
@@ -907,6 +923,12 @@ fun ConfirmPendingScreen(
                 alwaysExpanded = true,
             )
         }
+        if (warningsFa.isNotEmpty()) {
+            WarningAckRow(
+                checked = ack,
+                labelFa = "هشدارها را خواندم و مطمئنم",
+            ) { ack = it; onWarningsAck(it) }
+        }
         /* test63: the reason field sits right under its warning,
            always visible — never below the fold. */
         OutlinedTextField(
@@ -919,14 +941,6 @@ fun ConfirmPendingScreen(
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         )
-        if (warningsFa.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = ack, onCheckedChange = {
-                    ack = it; onWarningsAck(it)
-                })
-                Text("هشدارها را خواندم و مطمئنم")
-            }
-        }
         EntryTimeSelector(
             defaultLabelFa = "الان زدم",
             manualTimeHhMm = manualTimeHhMm,

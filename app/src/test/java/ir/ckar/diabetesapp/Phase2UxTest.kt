@@ -1,6 +1,7 @@
 package ir.ckar.diabetesapp
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -213,6 +214,29 @@ class Phase2UxTest {
         composeRule.onNodeWithText("نزدم").assertIsDisplayed()
         composeRule.onNodeWithText("دیدم").performClick()
         assertTrue(dismissed)
+    }
+
+    @Test fun pendingWarningAckRowIsVisibleAndWholeRowToggles() {
+        var acked: Boolean? = null
+        composeRule.setContent {
+            DiabetesTheme {
+                ConfirmPendingScreen(
+                    detailFa = "وعده نمونه",
+                    saving = false,
+                    onInjected = { _, _ -> },
+                    onNotInjected = {},
+                    onStillNotYet = {},
+                    warningsFa = listOf("هشدار نمونه"),
+                    onWarningsAck = { acked = it },
+                    proposedUnits = 4.0,
+                )
+            }
+        }
+        composeRule.onNodeWithText("زدم، ثبت کن").assertIsNotEnabled()
+        composeRule.onNodeWithText("هشدارها را خواندم و مطمئنم")
+            .assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(true, acked) }
+        composeRule.onNodeWithText("زدم، ثبت کن").assertIsEnabled()
     }
 
     @Test fun freshInstallNavigateExternalSetsNewPinMode() = runBlocking {

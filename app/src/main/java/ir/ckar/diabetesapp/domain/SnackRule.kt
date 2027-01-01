@@ -19,8 +19,11 @@ import kotlin.math.min
  * be recorded without separate insulin when the next meal is within
  * ~2 hours and still unlogged. Unknown history, illness, unknown
  * carbs, pending insulin or a too-recent dose never silently become
- * zero: outcome ASK. Dose-reducing branches need explicit doctor
- * confirmation (rule.doctorConfirmed); enabled alone is not enough.
+ * zero: outcome ASK. A calculable overlap is analysed here, even
+ * minutes after the previous rapid: the quadratic IOB estimate is
+ * subtracted (tapered at high glucose) and the card gives one clear
+ * reduced dose or zero with a recheck time. ASK is reserved for
+ * genuinely missing/ambiguous data, illness and unknown carbs.
  * Learning is suggestion-only unless applyToDose AND doctorConfirmed. */
 
 data class SnackRuleSettings(
@@ -336,7 +339,9 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                 return make(
                     SnackOutcome.ASK, 0.0,
                     "${similarFa}حساب این میان‌وعده کمتر از یک گام قلم " +
-                        "است؛ از $askName بپرس.",
+                        "است؛ الان انسولین جدا نزن و قند را دو ساعت " +
+                        "بعد یا قبل از وعده بعد، هرکدام زودتر است، " +
+                        "دوباره بگیر.",
                     activeInsulin, minutesSinceRapid,
                 )
             }
@@ -360,11 +365,44 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
         activeInsulin, minutesSinceRapid,
     )
 
+    fun overlapDetailFa(
+        active: Double, minutes: Double, suggested: Double,
+        activeForDose: Double = active,
+    ): String {
+        val elapsedFa = if (minutes < 60) {
+            "${faNum(minutes)} دقیقه"
+        } else {
+            "${faNum(minutes / 60, 1)} ساعت"
+        }
+        val previousFa = effectiveLastRapid?.let {
+            "تزریق سریع قبلی ${faNum(it.units)} واحد، $elapsedFa پیش بوده"
+        } ?: "تزریق سریع قبلی در دفتر هست"
+        val actionFa = if (suggested > 0) {
+            "فقط همین ${faNum(suggested)} واحد را بعد از غذا بزن؛ " +
+                "اصلاحی جدا نزن."
+        } else {
+            "الان انسولین جدا نزن. قند را دو ساعت بعد این خوراکی " +
+                "یا قبل از وعده بعد، هرکدام زودتر است، دوباره بگیر."
+        }
+        val taperFa = if (activeForDose < active - 0.001) {
+            " چون قند بالاست، برای اینکه اصلاحی حذف نشود فقط " +
+                "${faNum(activeForDose, 1)} واحد از اثر فعال در حساب کم شد."
+        } else ""
+        return "$previousFa و هنوز حدود ${faNum(active, 1)} واحد " +
+            "اثر فعال تقریبی دارد. حساب خام این خوراکی " +
+            "${faNum(input.rawDose, 2)} واحد و فرمول گرد‌شده " +
+            "${faNum(input.normalFinalUnits)} واحد بود؛ اثر فعال از " +
+            "حساب کم شد تا انسولین‌ها روی هم نیفتند.$taperFa " +
+            "$actionFa این کم‌کردن قاعده خانواده است، نه دستور " +
+            "پزشک؛ عدد اثر فعال تقریبی است."
+    }
+
     if (input.pendingInsulin) {
         return make(
             SnackOutcome.ASK, 0.0,
             "یک انسولین ثبت شده ولی هنوز معلوم نیست زده شده یا نه؛ اول " +
-                "همان را روشن کن یا از $askName بپرس، بعد میان‌وعده را حساب کن.",
+                "در کارت همان تزریق بگو زده شده یا نه، بعد میان‌وعده " +
+                "را دوباره حساب کن. الان انسولین جدا نزن.",
         )
     }
     if (input.glucose < input.hypoThreshold) {
@@ -377,14 +415,17 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
     if (input.hasUnknownCarbs) {
         return make(
             SnackOutcome.ASK, 0.0,
-            "کربوهیدرات یکی از خوراکی‌ها نامشخص است؛ از $askName بپرس. " +
-                "حساب معمولی فقط برای غذاهای مشخص است.",
+            "کربوهیدرات یکی از خوراکی‌ها نامشخص است؛ مقدار روی " +
+                "برچسب را وارد کن یا خوراکی مشخص انتخاب کن. حدس نزن و " +
+                "الان دوز خودکار نده.",
         )
     }
     if (input.illness) {
         return make(
             SnackOutcome.ASK, 0.0,
-            "کودک بیمار است؛ برای انسولین میان‌وعده از $askName یا تیم درمان بپرس.",
+            "کودک بیمار است؛ الان دوز خودکار نده. طبق برنامه روز " +
+                "بیماری قند و کتون را چک کن و برای دوز با تیم درمان " +
+                "تماس بگیر.",
         )
     }
     /* A rapid injected AFTER the merged-correction card was
@@ -405,8 +446,8 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             return make(
                 SnackOutcome.ASK, 0.0,
                 "بعد از تصمیم اصلاحی، انسولین سریع دیگری ثبت شده؛ " +
-                    "اصلاحی را خودکار نزن و از $askName بپرس تا روی " +
-                    "هم نیفتد.",
+                    "اصلاحی را خودکار نزن؛ قند تازه بگیر و اگر خوراکی " +
+                    "می‌خورد، اصلاحی را با همان غذا دوباره حساب کن.",
                 null, zeroMinutes,
             )
         }
@@ -422,9 +463,10 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                     } == true)) {
                     return make(
                         SnackOutcome.ASK, 0.0,
-                        "قند نیمه‌شب بالاست؛ اصلاحی خودکار نزن. طبق " +
-                            "برنامه چک شب عمل کن و اگر علامت دارد یا " +
-                            "بالا موند از تیم درمان بپرس.",
+                        "قند نیمه‌شب بالاست؛ اصلاحی خودکار نزن. کتون و " +
+                            "علامت‌ها را چک کن، طبق برنامه چک شب دوباره " +
+                            "قند بگیر و اگر کتون یا علامت خطر بود فوری با " +
+                            "تیم درمان تماس بگیر.",
                         null, zeroMinutes,
                     )
                 }
@@ -436,8 +478,9 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                     return make(
                         SnackOutcome.ASK, 0.0,
                         "از انسولین قبلی هنوز زیاد نگذشته؛ الان اصلاحی " +
-                            "جدا نزن. بعداً قند را دوباره بگیر یا از " +
-                            "$askName بپرس.",
+                            "جدا نزن. قند را دو ساعت بعد غذا یا قبل از " +
+                            "وعده بعد، هرکدام زودتر است، دوباره بگیر تا " +
+                            "اصلاحی با عدد تازه حساب شود.",
                         null, zeroMinutes,
                     )
                 }
@@ -452,9 +495,11 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                     SnackOutcome.ASK, 0.0,
                     "خوراکی واحد غذا ندارد و این اصلاحی مستقل است؛ " +
                         "در متن دستور پزشک (همراه وعده و دو ساعت بعد " +
-                        "وعده) نیست و خودکار داده نمی‌شود. تصمیم " +
-                        "خانواده/تیم درمان لازم است؛ اگر می‌خورد، " +
-                        "خوراکی واحددار انتخاب کن تا با غذا حساب شود.",
+                        "وعده) نیست و خودکار داده نمی‌شود. اگر می‌خورد، " +
+                        "خوراکی واحددار انتخاب کن تا اصلاحی با غذا حساب " +
+                        "شود. اگر نمی‌خورد، الان نزن و قند را قبل از وعده " +
+                        "بعد دوباره بگیر؛ اگر کتون یا علامت خطر بود با " +
+                        "تیم درمان تماس بگیر.",
                     null, zeroMinutes,
                 )
             }
@@ -489,26 +534,34 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                 "بعد تصمیم بگیر.",
         )
     }
-    /* test47: a very recent rapid blocks a new snack dose even
-       when the dose-reducing rule is off — otherwise the correction
-       just injected is added again inside the snack formula. */
-    /* test49: merging never bypasses a rapid injected AFTER the
-       correction card was decided (14:00 card, 14:05 other rapid,
-       14:10 merge). The meal dose the card already accounted for
-       predates the decision and stays exempt. */
-    if ((!input.mergedCorrection || rapidAfterMergedDecision) &&
+    /* test76: a recent rapid is calculable overlap, not a reason
+       to ask the person holding the phone. The branches below use
+       elapsed time + quadratic IOB and return a reduced dose or a
+       clear zero. Only a rapid injected AFTER a merged-correction
+       decision remains ASK: that card's correction may already be
+       inside the new dose, so the data itself is ambiguous. */
+    if (rapidAfterMergedDecision &&
         effectiveLastRapid != null && input.normalFinalUnits > 0
     ) {
         val sinceRapid = (input.entryMs - effectiveLastRapid.atMs) / 60000.0
-        if (rapidAfterMergedDecision ||
-            sinceRapid in 0.0..<rule.minMinutesSinceRapid) {
-            return make(
-                SnackOutcome.ASK, 0.0,
-                "از تزریق سریع قبلی تازه گذشته است؛ برای انسولین جدا " +
-                    "از $askName بپرس تا اصلاحی دوباره روی هم نیفتد.",
-                null, sinceRapid,
-            )
-        }
+        return make(
+            SnackOutcome.ASK, 0.0,
+            "بعد از تصمیم اصلاحی، انسولین سریع دیگری ثبت شده و معلوم " +
+                "نیست اصلاحی داخل آن بوده یا نه؛ قند تازه بگیر و این " +
+                "ابهام را روشن کن. الان خودکار انسولین نزن.",
+            null, sinceRapid,
+        )
+    }
+    if (effectiveLastRapid != null &&
+        effectiveLastRapid.atMs > input.entryMs &&
+        input.normalFinalUnits > 0
+    ) {
+        return make(
+            SnackOutcome.ASK, 0.0,
+            "ساعت این ثبت با تزریق قبلی نمی‌خواند؛ ساعت غذا و تزریق " +
+                "را درست کن، بعد حساب کن.",
+            null, (input.entryMs - effectiveLastRapid.atMs) / 60000.0,
+        )
     }
     if (!doseReducingAllowed) {
         /* Family overlap rule (not a doctor instruction, labelled as
@@ -522,7 +575,7 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             input.rawDose >= 2.0 && input.normalFinalUnits > 0
         ) {
             val minutes = (input.entryMs - effectiveLastRapid.atMs) / 60000.0
-            if (minutes >= rule.minMinutesSinceRapid) {
+            if (minutes >= 0) {
                 val active = validRapids.sumOf { d ->
                     quadraticActiveInsulin(
                         d.units,
@@ -531,21 +584,29 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                     )
                 }
                 if (active > 0) {
+                    /* Same high-glucose taper as the doctor-confirmed
+                       branch: IOB subtraction fades from full at
+                       glucoseMax to none 70 mg/dL above it, so a
+                       needed correction is not silently cancelled. */
+                    val iobFactor = if (input.glucose > glucoseMax) {
+                        max(0.0, 1 - (input.glucose - glucoseMax) / 70)
+                    } else 1.0
+                    val activeForDose = active * iobFactor
                     /* test74 (C73-01): no one-step floor when the
                        still-active insulin already covers the whole
                        raw dose; that would stack insulin. */
                     val suggested = roundDoctor(
-                        input.rawDose - active,
+                        input.rawDose - activeForDose,
                         input.roundingStep,
                         input.glucoseForRounding,
                     ).coerceAtLeast(0.0)
                     if (suggested < input.normalFinalUnits) {
                         return make(
                             SnackOutcome.NORMAL, suggested,
-                            "انسولین قبلی هنوز حدود ${faNum(active)} واحد " +
-                                "اثر دارد و از حساب کم شد تا روی هم " +
-                                "نیفتد؛ این کم‌کردن قاعده خانواده است، " +
-                                "نه دستور پزشک.",
+                            overlapDetailFa(
+                                active, minutes, suggested,
+                                activeForDose,
+                            ),
                             active, minutes,
                         )
                     }
@@ -558,7 +619,8 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             " حساب خام کمتر از یک واحد شد و با قلم واحدی صفر می‌شود؛ حدود " +
                 "${faNum(input.foodUnits * 15)} گرم کربوهیدرات این " +
                 "میان‌وعده پوشش انسولین جدا نمی‌گیرد. اگر این خوراکی " +
-                "تکرار می‌شود از تیم درمان بپرس."
+                "تکرار می‌شود، در ویزیت بعدی از پزشک بپرس؛ الان " +
+                "انسولین جدا نزن و قند را دو ساعت بعد دوباره بگیر."
         } else ""
         return normal(
             (if (rule.enabled) {
@@ -587,15 +649,17 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
         }
         return make(
             SnackOutcome.ASK, 0.0,
-            "آخرین انسولین در دفتر نیست؛ اول همان سؤال پایین را جواب بده " +
-                "یا از $askName بپرس.",
+            "آخرین انسولین سریع در دفتر نیست؛ در سؤال پایین ساعت و " +
+                "مقدار آخرین تزریق را انتخاب کن، یا بگو تزریق تازه‌ای " +
+                "نبوده است. بعد برنامه خودش حساب می‌کند.",
         )
     }
     val minutes = (input.entryMs - effectiveLastRapid.atMs) / 60000.0
     if (minutes < 0) {
         return make(
             SnackOutcome.ASK, 0.0,
-            "ساعت این ثبت با تزریق قبلی نمی‌خواند؛ از $askName بپرس.",
+            "ساعت این ثبت با تزریق قبلی نمی‌خواند؛ ساعت غذا و تزریق " +
+                "را درست کن، بعد دوباره حساب کن.",
         )
     }
     val durationMinutes =
@@ -609,13 +673,6 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
             rule.insulinDurationHours,
         )
     } * iobTrust
-    if (minutes < rule.minMinutesSinceRapid) {
-        return make(
-            SnackOutcome.ASK, 0.0,
-            "از تزریق قبلی تازه گذشته است؛ برای انسولین جدا از $askName بپرس.",
-            active, minutes,
-        )
-    }
     if (minutes >= durationMinutes || active <= 0) {
         if (!glucoseHigh && input.glucose <= exemptionCap &&
             input.foodUnits <= maxFoodUnits && input.nextMealWithin2h &&
@@ -657,14 +714,10 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
        insulin covers it, a separate step would stack insulin. */
     if (suggested <= 0) {
         return guardNoSeparate(
-            "حساب فرمول ${faNum(input.normalFinalUnits)} واحد بود، ولی " +
-                "از انسولین قبلی هنوز حدود ${faNum(activeForDose, 1)} " +
-                "واحد اثر مانده و طبق قاعده خانواده (نه دستور پزشک) " +
-                "انسولین جدا لازم نیست." +
+            overlapDetailFa(active, minutes, 0.0, activeForDose) +
                 (if (input.glucose > input.correctionThreshold) {
                     " قند ${faNum(input.glucose)} هنوز بالای مرز " +
-                        "${faNum(input.correctionThreshold)} است؛ قند را " +
-                        "دوباره بگیر."
+                        "${faNum(input.correctionThreshold)} است."
                 } else ""),
             active, minutes,
         )
@@ -700,11 +753,9 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                 iobTrust < 0.9 ->
                     "از نتیجه‌های قبلی معلوم شده اثر انسولین قبلی کمتر " +
                         "از مدل ثابت است؛ با همان تجربه حساب شد."
-                else ->
-                    "از انسولین قبلی هنوز اثر مانده و طبق قاعده خانواده " +
-                        "(نه دستور پزشک) از حساب میان‌وعده کم شد؛ " +
-                        "فرمول ${faNum(input.normalFinalUnits)} واحد بود و " +
-                        "بقیه‌اش این عدد است."
+                else -> overlapDetailFa(
+                    active, minutes, suggested, activeForDose,
+                )
             },
             active, minutes,
         )

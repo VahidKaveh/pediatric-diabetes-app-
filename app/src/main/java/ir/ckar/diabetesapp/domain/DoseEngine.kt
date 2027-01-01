@@ -273,8 +273,11 @@ fun doseCalculationDetailFa(
         "فرمول: غذا ${faNum(result.foodInsulin, 2)} واحد" +
         (if (result.correction > 0) {
             " + اصلاحی ${faNum(result.correction, 2)} واحد برای " +
-                "قند ${faNum(glucose)}"
-        } else "") +
+                "قند ${faNum(glucose)}؛ اصلاحی داخل همین عدد است و " +
+                "جدا تزریق نمی‌شود"
+        } else {
+            "؛ اصلاحی داخل این عدد نیست، چون قند اصلاحی نمی‌خواهد"
+        }) +
         "؛ جمع خام ${faNum(result.raw, 2)} واحد و بعد از گرد کردن " +
         "${faNum(roundedFormula)} واحد$fatFa. " +
         roundingExplanationFa(result.raw, roundingStep, glucose) +
@@ -379,7 +382,7 @@ fun calculateDose(
             normalFinalUnits = 0.0, foodInsulin = 0.0, correction = 0.0,
             fatProteinExtraUnits = 0.0, raw = 0.0, roundedUp = false,
             exactThreshold = false,
-            reasonFa = "وعده یا ضریب غذا معلوم نیست. از تیم درمان بپرس.",
+            reasonFa = "وعده یا ضریب غذا در تنظیمات معلوم نیست؛ الان انسولین نزن. ضریب دستور پزشک را در تنظیمات درست کن، بعد همین غذا را دوباره حساب کن.",
             activeInsulin = null, minutesSinceRapid = null,
             duplicateWarning = false, ketoneAlert = false,
             warningsFa = listOf(
@@ -413,8 +416,8 @@ fun calculateDose(
             raw = foodInsulin, roundedUp = false,
             exactThreshold = glucose == s.threshold,
             reasonFa = "مقدار خام اصلاحی یکجاشده معلوم نیست؛ با ضریب " +
-                "این خوراکی دوباره ساخته نمی‌شود. قند تازه بگیر یا " +
-                "از تیم درمان بپرس.",
+                "این خوراکی دوباره ساخته نمی‌شود. اصلاحی یکجاشده را " +
+                "لغو کن، قند تازه بگیر و غذا را دوباره حساب کن.",
             activeInsulin = null, minutesSinceRapid = null,
             duplicateWarning = false, ketoneAlert = false,
             warningsFa = emptyList(), iobTrust = 1.0,
@@ -466,7 +469,7 @@ fun calculateDose(
             raw = foodInsulin + correction, roundedUp = false,
             exactThreshold = glucose == s.threshold,
             reasonFa = "انسولین اضافه چربی/پروتئین در تنظیمات با گام " +
-                "قلم نمی‌خواند؛ مدیر آن را درست کند. الان خودکار نزن.",
+                "قلم نمی‌خواند؛ الان انسولین اضافه چربی/پروتئین را نزن. مقدار اضافه را در تنظیمات با گام قلم درست کن، بعد غذا را دوباره حساب کن.",
             activeInsulin = null, minutesSinceRapid = null,
             duplicateWarning = false, ketoneAlert = false,
             warningsFa = listOf(
@@ -518,7 +521,7 @@ fun calculateDose(
     }
     if (ctx.hasUnknownCarbs) {
         warningsFa += "خوراکی نامشخص در حساب نیامده و صفر حساب نشده است؛ " +
-            "عکس برچسب را نگه دار و از تیم درمان بپرس."
+            "مقدار کربوهیدرات روی برچسب را وارد کن یا خوراکی مشخص انتخاب کن؛ حدس نزن."
     }
     if (ctx.highFatProtein || ctx.fatProteinHigh) {
         warningsFa += "این غذا چربی/پروتئین زیادی دارد؛ قند ممکن است " +
@@ -679,7 +682,7 @@ fun calculateDose(
             reasonFa = "این اصلاحی دیگر معتبر نیست؛ یا روی گوشی " +
                 "دیگری ثبت شده یا بعد از کارت اصلاحی یک انسولین " +
                 "سریع دیگر زده شده است. قند تازه بگیر و از مدیر " +
-                "یا تیم درمان بپرس؛ خودکار نزن.",
+                "خودکار نزن؛ قند تازه بگیر و غذا را با همان قند دوباره حساب کن.",
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = true, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
@@ -695,8 +698,7 @@ fun calculateDose(
             fatProteinExtraUnits = fatExtraStep, raw = raw,
             roundedUp = roundedUp, exactThreshold = exactThreshold,
             reasonFa = "یک انسولین سریع واردشده و بازبینی‌نشده در " +
-                "دفتر هست؛ اول مدیر آن را بررسی کند، بعد دوز تازه " +
-                "حساب می‌شود تا پشت سر هم نشود.",
+                "دفتر هست؛ اول در دفتر مشخص کن واقعاً زده شده یا اشتباه ثبت شده، بعد دوز تازه حساب می‌شود تا پشت سر هم نشود.",
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = true, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
@@ -722,7 +724,7 @@ fun calculateDose(
                     "اول همان را روشن کن؛ الان خودکار انسولین نزن."
             } else {
                 "اصلاحی این قند قبلاً تزریق شده است؛ دوباره اصلاحی " +
-                    "حساب نمی‌شود. اگر قند بالا ماند از تیم درمان بپرس."
+                    "حساب نمی‌شود. قند را دو ساعت بعد دوباره بگیر؛ اگر کتون یا علامت خطر بود با تیم درمان تماس بگیر."
             },
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = true, ketoneAlert = ketoneAlert,
@@ -759,8 +761,7 @@ fun calculateDose(
             raw = raw, roundedUp = roundedUp,
             exactThreshold = exactThreshold,
             reasonFa = "کربوهیدرات یک خوراکی این وعده معلوم نیست و صفر " +
-                "حساب نمی‌شود؛ برچسبش را ببین یا از تیم درمان بپرس، " +
-                "بعد دوز را حساب کن.",
+                "حساب نمی‌شود؛ کربوهیدرات روی برچسب را وارد کن یا خوراکی مشخص انتخاب کن، بعد دوز را حساب کن. حدس نزن.",
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = false, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
@@ -810,9 +811,10 @@ fun calculateDose(
         if (anyActiveRapid && !hasOverlapDeduction &&
             mergedDeduction == 0.0
         ) {
-            warningsFa += "هنوز از انسولین سریع قبلی اثر مانده است؛ دوز " +
-                "وعده طبق دستور پزشک است و اپ خودش کم نمی‌کند. اگر این " +
-                "وعده زودتر از معمول است، از تیم درمان بپرس."
+            warningsFa += "هنوز از انسولین سریع قبلی اثر مانده است؛ چون " +
+                "از تزریق قبلی دست‌کم دو ساعت گذشته، دوز این وعده طبق " +
+                "دستور پزشک حساب شد و دوباره از آن کم نشد. قند دو " +
+                "ساعت بعد وعده را بگیر تا اثر غذا و انسولین روشن شود."
         }
         val duplicateWarning = duplicateWarningFor(suggestedUnits)
         return DoseResult(

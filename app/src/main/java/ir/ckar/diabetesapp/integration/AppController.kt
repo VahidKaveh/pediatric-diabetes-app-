@@ -98,6 +98,7 @@ import ir.ckar.diabetesapp.domain.decidePostMealCorrection
 import ir.ckar.diabetesapp.domain.decideStandaloneCorrection
 import ir.ckar.diabetesapp.domain.todaySummary
 import ir.ckar.diabetesapp.domain.pendingDuplicateWarning
+import ir.ckar.diabetesapp.domain.payloadWarningsFa
 import ir.ckar.diabetesapp.domain.visiblePendingWarnings
 import ir.ckar.diabetesapp.domain.SYNC_FAILED_MOTHER_FA
 import ir.ckar.diabetesapp.domain.failedSyncReasonMotherFa
@@ -1061,8 +1062,8 @@ class AppController(
                 "پایه دیروز کم شده بود؛ مقدار همیشگی ${faNum(from)} واحد بود. برای برگشتن به آن با دکتر صحبت کنید."
             } else null
         }
-        val pendingWarningsRaw = pending?.payload?.list("warningsFa")
-            ?.mapNotNull { it as? String } ?: emptyList()
+        val pendingWarningsRaw =
+            payloadWarningsFa(pending?.payload?.get("warningsFa"))
         /* test38: a pending two-hour correction does not warn
            duplicate against its own meal dose. */
         val pendingDuplicate = pending?.let { pe ->
@@ -1679,7 +1680,7 @@ class AppController(
                     savedFa = st.alarmTimes.savedFa,
                 ),
                 basalDetailFa = if (settings.dose.basalUnits <= 0.0)
-                    "دستور پزشک برای انسولین پایه هنوز در تنظیمات مدیر وارد نشده است. اول مدیر آن را وارد کند."
+                    "دستور پزشک برای انسولین پایه هنوز در تنظیمات وارد نشده است. مقدار و ساعت دستور پزشک را در تنظیمات وارد کن؛ تا آن وقت برنامه دوز پایه نمی‌دهد."
                 else basalDetailText(nowMs),
                 basalSet = settings.dose.basalUnits > 0.0,
                 basalScheduledTime = settings.dose.basalTime,
@@ -3345,8 +3346,9 @@ class AppController(
                 PostMealCorrectionOutcome.INJECT
             ) {
                 setGlucoseAdvice(
-                    "اصلاحی مستقل خودکار داده نمی‌شود؛ با غذا حساب " +
-                        "کن یا از تیم درمان بپرس.",
+                    "الان اصلاحی جدا نزن؛ اگر غذا می‌خورد، خوراکی را " +
+                        "انتخاب کن تا اصلاحی داخل انسولین غذا حساب شود. " +
+                        "اگر نمی‌خورد، قبل از وعده بعد قند را دوباره بگیر.",
                     summaryFa = "اصلاحی مستقل خودکار داده نمی‌شود.",
                 )
                 update { it.copy(destination = Destination.HOME) }
@@ -3732,10 +3734,9 @@ class AppController(
                         entries.map { e -> e.toLogEntry() }) == null
             } ?: return false
         } else pendingEntry() ?: return false
-        val warnings = pending.payload.list("warningsFa")
-            ?.mapNotNull { it as? String } ?: emptyList()
-        val acked = pending.payload.list("warningsAcknowledged")
-            ?.mapNotNull { it as? String } ?: emptyList()
+        val warnings = payloadWarningsFa(pending.payload["warningsFa"])
+        val acked =
+            payloadWarningsFa(pending.payload["warningsAcknowledged"])
         if (warnings.isNotEmpty() && !acked.containsAll(warnings)) {
             return false
         }
@@ -4355,6 +4356,16 @@ class AppController(
                 payload["mergedCorrectionRawUnits"] =
                     mergedCorrectionRawUnits
             }
+            val overlapDeductionUnits =
+                (result.normalFinalUnits - result.suggestedUnits)
+                    .coerceAtLeast(0.0)
+            if (overlapDeductionUnits > 0.0 &&
+                result.activeInsulin != null) {
+                payload["duplicateReason"] =
+                    "برنامه هم‌پوشانی انسولین را خودش حساب کرد: " +
+                        "انسولین فعال تقریبی ${faNum(result.activeInsulin, 1)} واحد، " +
+                        "${faNum(overlapDeductionUnits)} واحد از دوز غذا کم شد."
+            }
             if (result.suggestedUnits <= 0.0 && sel.isNotEmpty()) {
                 payload["note"] = "غذا ثبت شد؛ دوز صفر شد و انسولین لازم نبود. " +
                     result.reasonFa
@@ -4383,8 +4394,16 @@ class AppController(
                         "اگه هنوز زیر ۷۰ بود، دوباره آبمیوه بده. بعد " +
                         "از بالا اومدن قند، غذا رو دوباره حساب کن."
                 motherRole && result.suggestedUnits <= 0.0 &&
+                    result.outcome != DoseOutcome.ASK &&
+                    overlapDeductionUnits > 0.0 ->
+                    "الان انسولین نزن؛ انسولین قبلی هنوز اثر دارد و " +
+                        "برای این غذا کافی است. قند را دو ساعت بعد غذا " +
+                        "یا قبل از وعده بعد، هرکدام زودتر است، دوباره بگیر."
+                motherRole && result.suggestedUnits <= 0.0 &&
                     result.outcome != DoseOutcome.ASK ->
-                    "غذا حساب شد؛ الان انسولین جدا نمی‌خواهد."
+                    "غذا حساب شد؛ الان انسولین جدا نمی‌خواهد. قند را " +
+                        "دو ساعت بعد غذا یا قبل از وعده بعد، هرکدام " +
+                        "زودتر است، دوباره بگیر."
                 motherRole -> stripMotherJargon(result.reasonFa)
                 else -> stripMotherJargon(result.reasonFa) + " " +
                     doseCalculationDetailFa(
@@ -4463,11 +4482,14 @@ class AppController(
                 motherRole -> stripMotherJargon(result.reasonFa)
                 else -> stripMotherJargon(result.reasonFa)
             }
+            val effectiveDuplicateWarning =
+                result.duplicateWarning && result.suggestedUnits > 0.0 &&
+                    overlapDeductionUnits <= 0.0
             val decisionUi = when (result.outcome) {
                 DoseOutcome.NORMAL -> if (result.suggestedUnits > 0) {
                     DoseDecisionUi.Inject(
                         faNum(result.suggestedUnits), detailFa,
-                        uiWarnings, result.duplicateWarning,
+                        uiWarnings, effectiveDuplicateWarning,
                         summaryFa = cleanSummaryFa,
                         learningNoteFa = if (motherRole) null
                             else learningNoteFa,
@@ -4479,7 +4501,7 @@ class AppController(
                 } else {
                     DoseDecisionUi.NoInject(
                         detailFa, uiWarnings,
-                        result.duplicateWarning,
+                        effectiveDuplicateWarning,
                         summaryFa = cleanSummaryFa,
                         learningNoteFa = if (motherRole) null
                             else learningNoteFa,
@@ -4489,7 +4511,7 @@ class AppController(
                 DoseOutcome.NO_SEPARATE ->
                     DoseDecisionUi.NoInject(
                         detailFa, uiWarnings,
-                        result.duplicateWarning,
+                        effectiveDuplicateWarning,
                         summaryFa = cleanSummaryFa,
                         learningNoteFa = if (motherRole) null
                             else learningNoteFa,
@@ -4508,7 +4530,9 @@ class AppController(
                     settings.askContactName.ifBlank { "مدیر" },
                     summaryFa = cleanSummaryFa,
                     titleFa = when {
-                        result.safetyLevel != DoseSafetyLevel.HARD -> null
+                        result.safetyLevel != DoseSafetyLevel.HARD ->
+                            if (motherRole) "الان انسولین نزن"
+                            else "الان دوز خودکار نزن؛ قدم بعدی این است"
                         DoseSafetyReason.GLUCOSE in result.safetyReasons ->
                             if (motherRole) "قند خیلی بالاست — دوز برنامه رو نزن"
                             else "قند بحرانی — دوز خودکار مسدود است"
@@ -4728,18 +4752,17 @@ class AppController(
             }
             /* test47: unread warnings block every confirm path. */
             val rowWarnings = visiblePendingWarnings(
-                (existing?.payload?.get("warningsFa")
-                    as? List<*>)?.mapNotNull { it as? String }
-                    ?: decisionWarnings,
+                if (existing != null) {
+                    payloadWarningsFa(existing.payload["warningsFa"])
+                } else decisionWarnings,
                 duplicateWarning = existing?.let {
                     pendingDuplicateWarning(
                         it.toLogEntry(), logEntries(),
                         settings.dose.duplicateHours)
                 } ?: false,
             )
-            val rowAcked = (existing?.payload
-                ?.get("warningsAcknowledged") as? List<*>)
-                ?.mapNotNull { it as? String } ?: emptyList()
+            val rowAcked = payloadWarningsFa(
+                existing?.payload?.get("warningsAcknowledged"))
             if (rowWarnings.isNotEmpty() && !warningsAck &&
                 !rowAcked.containsAll(rowWarnings)
             ) {
@@ -4872,8 +4895,7 @@ class AppController(
                 }
                 val existingAck = payload["warningsAcknowledged"]
                 val shownWarnings = decisionWarnings.ifEmpty {
-                    (payload["warningsFa"] as? List<*>)
-                        ?.mapNotNull { it as? String } ?: emptyList()
+                    payloadWarningsFa(payload["warningsFa"])
                 }
                 payload["warningsAcknowledged"] = when {
                     warningsAck && shownWarnings.isNotEmpty() ->
@@ -5065,9 +5087,9 @@ class AppController(
                     /* test74 (S73-07): the note names the real
                        reason; unknown carbs only when unknown. */
                     "note" to (if (unknownFoodIds.isNotEmpty()) {
-                        "وعده با کربوهیدرات نامشخص، بدون دستور انسولین ثبت شد: $foodFa. دوز را مدیر/تیم درمان مشخص کند."
+                        "وعده با کربوهیدرات نامشخص، بدون دستور انسولین ثبت شد: $foodFa. مقدار کربوهیدرات روی برچسب را وارد کن یا خوراکی مشخص انتخاب کن؛ حدس نزن. قند را دو ساعت بعد دوباره بگیر."
                     } else {
-                        "خوراکی بدون دستور انسولین ثبت شد: $foodFa. مقدارها نیازمند بازبینی/پرسش از مدیر یا تیم درمان بود."
+                        "خوراکی بدون دستور انسولین ثبت شد: $foodFa. دلیل توقف در کارت نوشته شده؛ همان قدم بعدی را انجام بده و قند را دو ساعت بعد دوباره بگیر."
                     }) + if (savedFreshGlucose) {
                         " قند تازه همین حالا ثبت شد."
                     } else lastFa,
@@ -5082,9 +5104,9 @@ class AppController(
             update { it.copy(destination = Destination.HOME,
                 mealStep = MealStep.FOOD,
                 noticeFa = if (savedFreshGlucose) {
-                    "خوراکی بدون انسولین و قند تازه ثبت شد. دوز را از مدیر/تیم درمان بپرس."
+                    "خوراکی بدون انسولین و قند تازه ثبت شد. اگر کربوهیدراتش مشخص است، غذا را دوباره انتخاب کن تا برنامه دوز را حساب کند؛ اگر نامشخص است، مقدار روی برچسب را وارد کن."
                 } else {
-                    "خوراکی بدون انسولین ثبت شد؛ قند تازه ثبت نشد. دوز را از مدیر/تیم درمان بپرس."
+                    "خوراکی بدون انسولین ثبت شد؛ قند تازه ثبت نشد. اول قند تازه بگیر، بعد غذا را دوباره انتخاب کن تا برنامه دوز را حساب کند."
                 }) }
             refreshAll()
         }

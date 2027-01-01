@@ -94,16 +94,30 @@ fun decidePostMealCorrection(
 
     /* Food eaten after the meal starts a new cycle: the old
        meal's correction must not stack on it. */
-    val foodAfter = entries.any { e ->
+    val foodAfter = entries.filter { e ->
         e.safetyRecord && e.deletedAtMs == null && !e.isPostMealCorrection &&
             e.kind == EntryKind.MEAL && e.key != meal.key &&
             e.status in listOf("injected", "no_insulin", "not_injected") &&
             ((e.foodUnits ?: 0.0) > 0 || e.status == "injected") &&
             e.occurredAtMs > meal.occurredAtMs &&
             e.occurredAtMs <= nowMs
-    }
-    if (foodAfter) {
-        return PostMealCorrectionDecision(PostMealCorrectionOutcome.NONE)
+    }.maxByOrNull { it.occurredAtMs }
+    if (foodAfter != null) {
+        return PostMealCorrectionDecision(
+            outcome = PostMealCorrectionOutcome.BLOCKED,
+            meal = meal.meal,
+            mealEntryKey = meal.key,
+            mealAtMs = meal.occurredAtMs,
+            glucose = glucose,
+            reasonFa = "بعد از ${meal.meal!!.fa} خوراکی دیگری ساعت " +
+                "${tehranTimeFa(foodAfter.occurredAtMs)} ثبت شده؛ الان " +
+                "اصلاحی جدا نزن تا با انسولین و اثر همان خوراکی روی هم " +
+                "نیفتد. ساعت ${tehranTimeFa(foodAfter.occurredAtMs + 2 * 3600000L)} " +
+                "یا قبل از وعده بعد، هرکدام زودتر است، قند را دوباره بگیر " +
+                "تا با عدد تازه حساب شود. اگر کتون یا علامت خطر بود با " +
+                "تیم درمان تماس بگیر.",
+            shortFa = "الان اصلاحی جدا نزن؛ بعد از خوراکی تازه قند را دوباره بگیر.",
+        )
     }
     val mealCoeff = dose.coefficients[meal.meal] ?: Double.NaN
     /* test47: one shared coefficient; a separate correction
@@ -163,7 +177,7 @@ fun decidePostMealCorrection(
     ) {
         return base(
             PostMealCorrectionOutcome.BLOCKED,
-            reason = "ضریب اصلاحی در تنظیمات درست نیست؛ خودکار انسولین نزن و از مدیر یا تیم درمان بپرس.",
+            reason = "ضریب اصلاحی در تنظیمات درست نیست؛ الان انسولین نزن. ضریب دستور پزشک را در تنظیمات درست کن، بعد قند را دوباره وارد کن.",
         )
     }
 
@@ -223,7 +237,7 @@ fun decidePostMealCorrection(
             PostMealCorrectionOutcome.BLOCKED,
             reason = "برای همین ${meal.meal!!.fa} اصلاحی قبلاً ثبت شده" +
                 (units?.let { " (${faNum(it)} واحد ساعت ${tehranTimeFa(already.occurredAtMs)})" } ?: "") +
-                "؛ دوباره پشت سر هم نزن. اگر قند بالا ماند، طبق هشدار کتون یا تیم درمان عمل کن.",
+                "؛ الان اصلاحی دیگری نزن. ساعت ${tehranTimeFa(already.occurredAtMs + 2 * 3600000L)} یا قبل از وعده بعد، هرکدام زودتر است، قند را دوباره بگیر. اگر کتون یا علامت خطر بود با تیم درمان تماس بگیر.",
         )
     }
 
@@ -242,7 +256,7 @@ fun decidePostMealCorrection(
             PostMealCorrectionOutcome.BLOCKED,
             reason = "بعد از ${meal.meal!!.fa} یک انسولین سریع دیگر ثبت شده" +
                 (units?.let { " (${faNum(it)} واحد ساعت ${tehranTimeFa(otherRapid.rapidAtMs)})" } ?: "") +
-                "؛ اصلاحی خودکار نمی‌دهم تا پشت سر هم نشود. از مدیر یا تیم درمان بپرس.",
+                " و هنوز اثر دارد؛ الان اصلاحی جدا نزن تا انسولین‌ها روی هم نیفتند. ساعت ${tehranTimeFa(otherRapid.rapidAtMs + 2 * 3600000L)} یا قبل از وعده بعد، هرکدام زودتر است، قند را دوباره بگیر تا با عدد تازه حساب شود. اگر کتون یا علامت خطر بود با تیم درمان تماس بگیر.",
         )
     }
 
@@ -259,8 +273,8 @@ fun decidePostMealCorrection(
         return base(
             PostMealCorrectionOutcome.BLOCKED,
             reason = "یک انسولین سریع واردشده و بازبینی‌نشده در " +
-                "دفتر هست؛ اول مدیر آن را بررسی کند تا اصلاحی " +
-                "پشت سر هم نشود.",
+                "دفتر هست؛ اول در دفتر مشخص کن واقعاً زده شده یا اشتباه " +
+                "است، بعد قند را دوباره وارد کن تا اصلاحی پشت سر هم نشود.",
         )
     }
 
@@ -281,7 +295,7 @@ fun decidePostMealCorrection(
             short = if (DoseSafetyReason.GLUCOSE in safetyReasons) {
                 "قند خیلی بالاست؛ اصلاحی خودکار نزن، کتون را چک کن و فوری با تیم درمان تماس بگیر."
             } else {
-                "این دوز استاندارد نیست؛ اصلاحی خودکار نزن و از تیم درمان بپرس."
+                "این حساب استاندارد نیست؛ قند را دوباره بگیر و مقدار را چک کن. اگر همان بود و کتون یا علامت خطر داشتی با تیم درمان تماس بگیر."
             },
             formula = formulaUnits,
         )
@@ -369,8 +383,10 @@ fun decidePostMealCorrection(
             raw = raw,
             suggested = 0.0,
             reason = formulaFa + overlapFa + previousFa + roundingFa +
-                " با قلم واحدی صفر می‌شود؛ الان اصلاحی نزن.",
-            short = "الان اصلاحی نزن؛ حسابش صفر واحد شد.",
+                " با قلم واحدی صفر می‌شود؛ الان اصلاحی نزن. قند را " +
+                "قبل از وعده بعد دوباره بگیر؛ اگر خوراکی خورد، اصلاحی " +
+                "با انسولین همان غذا حساب می‌شود.",
+            short = "الان اصلاحی نزن؛ قبل از وعده بعد قند را دوباره بگیر.",
             formula = formulaUnits,
             active = activeInsulin,
             deduction = deductionUnits,

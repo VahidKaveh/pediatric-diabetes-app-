@@ -186,9 +186,11 @@ class Test47SmartTest {
         val lunch = meal("lunch", "2027-01-10T12:00", MealKey.LUNCH)
         val snack = meal("snack", "2027-01-10T14:05", MealKey.SNACK,
             foodUnits = 1.0)
-        assertEquals(PostMealCorrectionOutcome.NONE,
-            decidePostMealCorrection(250.0, t("2027-01-10T14:10"),
-                listOf(lunch, snack), dose).outcome)
+        val afterSnack = decidePostMealCorrection(
+            250.0, t("2027-01-10T14:10"), listOf(lunch, snack), dose)
+        assertEquals(PostMealCorrectionOutcome.BLOCKED, afterSnack.outcome)
+        assertEquals(0.0, afterSnack.suggestedUnits, 0.001)
+        assertTrue(afterSnack.reasonFa.contains("دوباره بگیر"))
         val noIns = meal("lunch2", "2027-01-10T12:00", MealKey.LUNCH,
             status = "no_insulin")
         /* test49 recheck: doctor's 2h correction still applies

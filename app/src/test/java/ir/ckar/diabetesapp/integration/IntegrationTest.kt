@@ -830,6 +830,61 @@ class IntegrationTest {
             assertEquals("pending", store.rows.first().status)
         }
 
+    @Test fun pendingStringWarningIsShownAndAckAllowsConfirm() =
+        runBlocking {
+            val store = FakeStore()
+            store.rows += StoredEntry(
+                localId = 1, clientMutationId = "pend-string-warning",
+                kind = "meal", status = "pending",
+                occurredAtIso = "2026-01-01T00:00:00Z",
+                occurredAtMs = clock - 20 * 60000L,
+                payload = mapOf(
+                    "meal" to "dinner", "glucose" to 115.0,
+                    "foodUnits" to 5.0, "finalUnits" to 6.0,
+                    // Another writer stored one warning as a string,
+                    // not a list. It must still reach the confirm UI.
+                    "warningsFa" to "هشدار نمونه",
+                ),
+            )
+            val c = controller(store = store)
+            c.start(); settle()
+            assertEquals(
+                listOf("هشدار نمونه"),
+                c.state.value.pendingWarningsFa)
+            c.setWarningsAck(true)
+            c.injected(); settle()
+            assertEquals("injected", store.rows.first().status)
+            assertEquals(
+                listOf("هشدار نمونه"),
+                store.rows.first().payload["warningsAcknowledged"])
+        }
+
+    @Test fun pendingWithoutWarningsFaDoesNotDemandInvisibleTick() =
+        runBlocking {
+            val store = FakeStore()
+            store.rows += StoredEntry(
+                localId = 1, clientMutationId = "pend-no-warnings-key",
+                kind = "meal", status = "pending",
+                occurredAtIso = "2026-01-01T00:00:00Z",
+                occurredAtMs = clock - 20 * 60000L,
+                payload = mapOf(
+                    "meal" to "dinner", "glucose" to 115.0,
+                    "foodUnits" to 5.0, "finalUnits" to 6.0,
+                    // Server-written pending rows may carry an ack
+                    // note but no warningsFa key at all. Confirm must
+                    // not fall back to stale decision warnings and
+                    // demand a tick the screen cannot render.
+                    "warningsAcknowledged" to listOf("بازبینی شد"),
+                    "duplicateReason" to "وعده اصلی جداگانه است",
+                ),
+            )
+            val c = controller(store = store)
+            c.start(); settle()
+            assertTrue(c.state.value.pendingWarningsFa.isEmpty())
+            c.injected(); settle()
+            assertEquals("injected", store.rows.first().status)
+        }
+
     @Test fun notificationConfirmRecordsWhenClean() = runBlocking {
         val store = FakeStore()
         store.rows += StoredEntry(

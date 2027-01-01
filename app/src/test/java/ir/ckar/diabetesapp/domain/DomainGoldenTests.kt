@@ -642,7 +642,7 @@ fun main() {
             260.0, t("2026-01-11T21:00"),
             listOf(dinnerForCorrection, snackRapidAfter), doctorDose,
         ).outcome,
-        PostMealCorrectionOutcome.NONE)
+        PostMealCorrectionOutcome.BLOCKED)
     val pendingRapid = meal(
         "pending-rapid", t("2026-01-11T20:55"), status = "pending",
         meal = MealKey.SNACK, glucose = 240.0, foodUnits = 1.0,

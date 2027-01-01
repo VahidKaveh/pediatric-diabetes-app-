@@ -121,8 +121,8 @@ fun computeMealGuidance(
     ) {
         return MealGuidance(
             titleFa = "قند پایین است",
-            messageFa = "یک خوراکی شیرین کنار دستت باشد.",
-            suggestionFa = "مثل آب‌میوه یا خرما، طبق دستور پزشک.",
+            messageFa = "اول افت را درمان کن؛ انسولین غذا را الان نزن.",
+            suggestionFa = "آب‌میوه معمولی بده و ۱۵ دقیقه بعد قند را دوباره بگیر.",
             isLowSafety = true,
             activeInsulinUnits = iob,
         )
@@ -132,8 +132,8 @@ fun computeMealGuidance(
     if (iob >= 1.0 && (lastGlucose == null || lastGlucose < 130.0)) {
         return MealGuidance(
             titleFa = "انسولین قبلی هنوز اثر دارد",
-            messageFa = "قند ممکن است پایین بیاید.",
-            suggestionFa = "اگر نشانه افت دیدی، قند را دوباره بگیر.",
+            messageFa = "برنامه اثر انسولین قبلی را در حساب غذا می‌آورد.",
+            suggestionFa = "غذا را انتخاب کن تا دوز نهایی روشن شود؛ اگر نشانه افت دیدی، اول قند را دوباره بگیر.",
             isLowSafety = true,
             activeInsulinUnits = iob,
         )
@@ -168,7 +168,7 @@ fun computeMealGuidance(
             messageFa = if (lastGlucose != null && lastGlucoseTimeFa != null) {
                 "آخرین قند ${faNum(lastGlucose)} در ساعت $lastGlucoseTimeFa بود."
             } else "قند دو ساعت بعد غذا بالا بوده.",
-            suggestionFa = "خوراکی شیرین قند را بالاتر نگه می‌دارد.",
+            suggestionFa = "اگر غذا می‌خورد، اصلاحی داخل انسولین همان غذا حساب می‌شود؛ جدا نزن.",
             isLowSafety = false,
             activeInsulinUnits = iob,
         )
@@ -176,9 +176,9 @@ fun computeMealGuidance(
 
     if (prevHighCarb && lastGlucose != null && lastGlucose > 130.0) {
         return MealGuidance(
-            titleFa = "خوراکی سبک‌تر",
-            messageFa = "وعده قبلی زیاد بود.",
-            suggestionFa = "یک خوراکی سبک انتخاب کن.",
+            titleFa = "وعده قبلی زیاد بود",
+            messageFa = "غذا ممنوع نیست؛ مقدارش را دقیق وارد کن.",
+            suggestionFa = "برنامه دوز را با قند و انسولین فعال حساب می‌کند.",
             isLowSafety = false,
             activeInsulinUnits = iob,
         )
@@ -191,8 +191,8 @@ fun computeMealGuidance(
     if (diffToBed in -60..60 && meal == MealKey.SNACK && abs(diffToBed) <= 60) {
         return MealGuidance(
             titleFa = "نزدیک خواب است",
-            messageFa = "خوراکی سبک‌تر برای شب بهتر است.",
-            suggestionFa = "یک خوراکی سبک انتخاب کن.",
+            messageFa = "اگر گرسنه است، خوراکی را دقیق وارد کن.",
+            suggestionFa = "بعد از غذا قند قبل خواب و چک شب را انجام بده.",
             isLowSafety = false,
             activeInsulinUnits = iob,
         )

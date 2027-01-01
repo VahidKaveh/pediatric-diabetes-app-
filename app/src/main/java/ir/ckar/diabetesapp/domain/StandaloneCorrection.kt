@@ -67,8 +67,7 @@ fun decideStandaloneCorrection(
     ) {
         return base(
             PostMealCorrectionOutcome.BLOCKED,
-            "ضریب اصلاحی با ضریب مشترک غذا نمی‌خواند؛ مدیر دستور " +
-                "پزشک را دوباره ذخیره کند. خودکار نزن.",
+            "ضریب اصلاحی با ضریب مشترک غذا نمی‌خواند؛ الان خودکار نزن. دستور پزشک را در تنظیمات دوباره ذخیره کن، بعد قند را دوباره وارد کن.",
         )
     }
     if (labelFa.contains("ناشتا") ||
@@ -85,7 +84,7 @@ fun decideStandaloneCorrection(
     if (labelFa == "۳ بامداد" || labelFa == "چک شب") {
         return base(
             PostMealCorrectionOutcome.BLOCKED,
-            "قند ${faNum(glucose)} در چک شب بالاست؛ اصلاحی خودکار جدا داده نمی‌شود. طبق برنامه چک شب و هشدار کتون عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
+            "قند ${faNum(glucose)} در چک شب بالاست؛ اصلاحی خودکار جدا داده نمی‌شود. کتون و علامت‌ها را چک کن و طبق برنامه چک شب دوباره قند بگیر. اگر کتون یا علامت خطر بود فوری با تیم درمان تماس بگیر.",
         )
     }
     /* test47: the «قبل خواب» label never bypasses the night gate,
@@ -100,7 +99,7 @@ fun decideStandaloneCorrection(
         isNightCorrectionBlockedMs(wallMs)) {
         return base(
             PostMealCorrectionOutcome.BLOCKED,
-            "قند ${faNum(glucose)} نیمه‌شب بالاست؛ اصلاحی خودکار نزن. طبق برنامه چک شب عمل کن و اگر علامت دارد یا بالا ماند از تیم درمان بپرس.",
+            "قند ${faNum(glucose)} نیمه‌شب بالاست؛ اصلاحی خودکار نزن. کتون و علامت‌ها را چک کن و طبق برنامه چک شب دوباره قند بگیر. اگر کتون یا علامت خطر بود فوری با تیم درمان تماس بگیر.",
             short = "قند نیمه‌شب بالاست؛ اصلاحی خودکار نزن.",
         )
     }
@@ -115,7 +114,7 @@ fun decideStandaloneCorrection(
         dose.correctionDivisor <= 0 || dose.roundingStep <= 0
     ) return base(
         PostMealCorrectionOutcome.BLOCKED,
-        "ضریب اصلاحی در تنظیمات درست نیست؛ خودکار نزن و از مدیر/تیم درمان بپرس.",
+        "ضریب اصلاحی در تنظیمات درست نیست؛ الان خودکار نزن. ضریب دستور پزشک را در تنظیمات درست کن، بعد قند را دوباره وارد کن.",
     )
     val illRecent = illnessNow || entries.any { e ->
         e.safetyRecord && e.deletedAtMs == null &&
@@ -150,7 +149,7 @@ fun decideStandaloneCorrection(
     if (rapidAfterManual != null) return base(
         PostMealCorrectionOutcome.BLOCKED,
         "بعد از ساعتی که نوشتی یک انسولین سریع ثبت شده؛ الان اصلاحی " +
-            "خودکار نزن. اول همون رو روشن کن یا از تیم درمان بپرس.",
+            "خودکار نزن. قند تازه بگیر تا برنامه با آخرین تزریق دوباره حساب کند.",
         prevUnits = rapidAfterManual.actualUnits
             ?: rapidAfterManual.finalUnits,
         prevAt = rapidAfterManual.rapidAtMs,
@@ -199,7 +198,7 @@ fun decideStandaloneCorrection(
     val activeFa = if (remainingActive != null) {
         " از انسولین سریع قبلی حدود ${faNum(remainingActive, 1)} واحد هنوز اثر دارد؛ این اثر از این اصلاحی کم نشد و اصلاحی جدا حساب شد."
     } else " انسولین سریع فعالی از قبل نیست."
-    val scopeFa = " این اصلاحی مستقل در متن دستور پزشکِ ثبت‌شده (همراه وعده و دو ساعت بعد وعده) نیست و نیاز به تصمیم خانواده/تیم درمان دارد."
+    val scopeFa = " این اصلاحی مستقل در متن دستور پزشکِ ثبت‌شده (همراه وعده و دو ساعت بعد وعده) نیست، پس برنامه آن را خودکار دستور نمی‌دهد و تصمیم خانواده/پزشک لازم است."
     val formula = "قند ${faNum(glucose)} بالای ${faNum(dose.threshold)} است. " +
         "حساب اصلاحی: (${faNum(glucose)}−${faNum(dose.threshold)})÷" +
         "${faNum(dose.correctionDivisor)}×${faNum(coefficient, 1)} = " +
@@ -214,9 +213,11 @@ fun decideStandaloneCorrection(
         PostMealCorrectionOutcome.BLOCKED,
         formula + activeFa + scopeFa +
             " اگر می‌خواهد بخورد، خوراکی را انتخاب کن تا اصلاحی با " +
-            "انسولین همان غذا حساب شود؛ اصلاحی تنها را خودکار نزن.",
+            "انسولین همان غذا حساب شود. اگر نمی‌خورد، الان اصلاحی تنها " +
+            "نزن و قند را قبل از وعده بعد دوباره بگیر؛ اگر کتون یا " +
+            "علامت خطر بود با تیم درمان تماس بگیر.",
         raw, 0.0, prevUnits, prevAt,
-        short = "اصلاحی مستقل خودکار داده نمی‌شود؛ با غذا حساب کن یا از تیم درمان بپرس.",
+        short = "الان اصلاحی جدا نزن؛ با غذا حساب می‌شود یا قبل از وعده بعد دوباره قند بگیر.",
         active = remainingActive, formula = suggested,
     )
 }

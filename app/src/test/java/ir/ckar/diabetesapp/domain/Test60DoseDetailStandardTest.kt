@@ -7,11 +7,10 @@ import org.junit.Test
 
 /**
  * 2026-12-31 21:11 screenshot: 8 g carbohydrate, glucose 180,
- * coefficient 2, raw 0.73. The card correctly stopped at ASK
- * because dinner rapid was only about 52 minutes earlier, but the
- * detail printed the ASK actionable zero as the rounding result:
- * «جمع خام ۰٫۷۳ و بعد از گرد کردن ۰ واحد». Rounding is 1; zero is
- * only the non-actionable gate value.
+ * coefficient 2, raw 0.73, dinner rapid about 52 minutes earlier.
+ * test76: calculable overlap no longer dead-ends at ASK. This small
+ * snack (raw below 2) keeps the normal formula dose of 1, and the
+ * detail must print rounding as 1, never as an actionable zero.
  */
 class Test60DoseDetailStandardTest {
     private fun t(w: String) = tehranWallToMs(w)!!
@@ -20,7 +19,7 @@ class Test60DoseDetailStandardTest {
         coefficients = MealKey.entries.associateWith { 2.0 },
     )
 
-    @Test fun exactScreenshotAskKeepsFormulaRoundingAtOne() {
+    @Test fun exactScreenshotRecentOverlapKeepsFormulaRoundingAtOne() {
         val result = calculateDose(
             glucose = 180.0,
             foodUnits = 1.0 / 15.0,
@@ -35,10 +34,11 @@ class Test60DoseDetailStandardTest {
                 ),
             ),
         )
-        assertEquals(DoseOutcome.ASK, result.outcome)
+        assertEquals(DoseOutcome.NORMAL, result.outcome)
         assertEquals(0.7333, result.raw, 0.001)
         assertEquals(1.0, result.normalFinalUnits, 0.001)
-        assertEquals(0.0, result.suggestedUnits, 0.001)
+        assertEquals(1.0, result.suggestedUnits, 0.001)
+        assertFalse(result.reasonFa.contains("از مدیر بپرس"))
         val detail = doseCalculationDetailFa(
             result, carbsG = 8.0, foodUnits = 1.0 / 15.0,
             glucose = 180.0, roundingStep = 1.0,
@@ -46,7 +46,8 @@ class Test60DoseDetailStandardTest {
         assertTrue(detail.contains("جمع خام ۰٫۷۳ واحد"))
         assertTrue(detail.contains("بعد از گرد کردن ۱ واحد"))
         assertFalse(detail.contains("بعد از گرد کردن ۰ واحد"))
-        assertTrue(detail.contains("صفرِ اقدام است، نه نتیجه گرد کردن"))
+        assertFalse(detail.contains("صفرِ اقدام"))
+        assertTrue(detail.contains("اصلاحی داخل همین عدد است"))
     }
 
     @Test fun sameFormulaWithoutRecentRapidIsActionableOne() {
