@@ -30,9 +30,10 @@ fun BasalScreen(
     onBack: () -> Unit,
     basalSet: Boolean = true,
     scheduledTime: String = "11:00",
-    onRecordWithTime: ((done: Boolean, manualTimeHhMm: String?) -> Unit)? = null,
+    onRecordWithTime: ((Boolean, String?, String) -> Unit)? = null,
 ) {
     var manualTime by rememberSaveable(scheduledTime) { mutableStateOf<String?>(null) }
+    var explanation by rememberSaveable { mutableStateOf("") }
     Page(
         bottomBar = {
             if (basalSet) {
@@ -45,14 +46,14 @@ fun BasalScreen(
                         iconRes = R.drawable.ic_check_circle,
                         modifier = Modifier.weight(1.4f),
                     ) {
-                        if (onRecordWithTime != null) onRecordWithTime(true, manualTime)
+                        if (onRecordWithTime != null) onRecordWithTime(true, manualTime, explanation)
                         else onRecord(true)
                     }
                     SecondaryButton(
                         "نزدم / جا افتاد", enabled = !saving,
                         modifier = Modifier.weight(1f),
                     ) {
-                        if (onRecordWithTime != null) onRecordWithTime(false, manualTime)
+                        if (onRecordWithTime != null) onRecordWithTime(false, manualTime, explanation)
                         else onRecord(false)
                     }
                 }
@@ -65,6 +66,11 @@ fun BasalScreen(
             InfoCard(detailFa, Tone.ACCENT, titleFa = "دستور پزشک", alwaysExpanded = true)
         }
         if (basalSet) {
+            androidx.compose.material3.OutlinedTextField(
+                value = explanation, onValueChange = { explanation = it },
+                label = { androidx.compose.material3.Text("توضیح (اختیاری)") },
+                modifier = Modifier.fillMaxWidth(),
+            )
             EntryTimeSelector(
                 defaultLabelFa = "ساعت برنامه (${faDigits(scheduledTime)})",
                 manualTimeHhMm = manualTime,

@@ -206,6 +206,23 @@ class MutationQueue(
         store.all().filter { it.state == MutationState.FAILED }
             .sortedBy { it.seq }
 
+    /** test70 B54-08: counts for THIS connection only; writes
+        bound to another family/server stay stored and visible
+        in the inbox but never keep this sync "incomplete". */
+    fun countsFor(connectionId: String?): Pair<Int, Int> {
+        fun mine(m: QueuedMutation): Boolean {
+            val bound = m.connectionId
+                ?: m.args[CONNECTION_ARG] as? String
+            return bound == null || bound == connectionId
+        }
+        val all = store.all()
+        return all.count {
+            it.state == MutationState.PENDING && mine(it)
+        } to all.count {
+            it.state == MutationState.FAILED && mine(it)
+        }
+    }
+
     fun all(): List<QueuedMutation> = store.all().sortedBy { it.seq }
 
     /** test48: bind every unbound queued write to [connectionId]
@@ -451,6 +468,16 @@ class MutationQueue(
             if (item.state == MutationState.FAILED && !dependentFreed &&
                 (!includeFailed ||
                     (onlyFailedId != null && item.clientMutationId != onlyFailedId))
+            ) continue
+            /* test70: bulk retry (manual sync) must not resend a
+               duplicate-window refusal that still needs the
+               manager's written reason in the inbox. */
+            if (item.state == MutationState.FAILED &&
+                onlyFailedId == null &&
+                item.failedReasonFa?.contains("بازه هشدار") == true &&
+                (((item.args["payload"] as? Map<*, *>)
+                    ?.get("duplicateReason") as? String)
+                    ?.trim()?.length ?: 0) < 2
             ) continue
 
             val dependentKey = item.args["entryClientMutationId"] as? String

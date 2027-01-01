@@ -281,7 +281,17 @@ class SyncClient(
             ?: return ActionOutcome.Unreadable(SyncMessages.UNREADABLE_FA)
         val body = Json.stringify(mapOf("action" to action, "args" to args))
         val res = try {
-            postWithAlternate(url, EndpointRules.actionsUrl(alternateEndpoint().orEmpty()), jsonHeaders(token), body)
+            /* test65: actions are reads or idempotent mutations
+               (clientMutationId), so ANY transport failure — including
+               a wedged primary route that dies mid-TLS-handshake
+               (2027-01-01 field defect: 8445 accept loop stuck,
+               alternate never tried) — retries once on the alternate. */
+            postWithAlternate(
+                url,
+                EndpointRules.actionsUrl(alternateEndpoint().orEmpty()),
+                jsonHeaders(token), body,
+                retryAnyTransport = true,
+            )
         } catch (e: IOException) {
             return ActionOutcome.NetworkError(SyncMessages.networkFa(unwrap(e)))
         }
@@ -305,20 +315,25 @@ class SyncClient(
     }
 
     /**
-     * One retry on the manager-configured alternate endpoint, only when
-     * the failure proves the request never arrived (connect/DNS).
-     * Timeouts and mid-stream failures propagate: the request may
-     * already have reached the server (one-time pairing code).
+     * One retry on the manager-configured alternate endpoint.
+     * Pairing ([retryAnyTransport] false): only when the failure proves
+     * the request never arrived (connect/DNS) — timeouts and mid-stream
+     * failures propagate, the one-time code may already be consumed.
+     * Actions ([retryAnyTransport] true): any transport failure retries
+     * once; reads are safe and writes carry clientMutationId, so the
+     * server deduplicates a request that did arrive.
      */
     private fun postWithAlternate(
         url: String,
         alternateUrl: String?,
         headers: Map<String, String>,
         body: String,
+        retryAnyTransport: Boolean = false,
     ): RawResponse {
         try {
             return http.post(url, headers, body)
-        } catch (e: NeverArrivedException) {
+        } catch (e: IOException) {
+            if (!retryAnyTransport && e !is NeverArrivedException) throw e
             if (alternateUrl.isNullOrBlank() || alternateUrl == url) throw e
             return http.post(alternateUrl, headers, body)
         }

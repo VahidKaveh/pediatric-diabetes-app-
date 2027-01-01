@@ -100,8 +100,8 @@ fun AppearanceScreen(
         }
 
         InfoCard(
-            "رنگ هشدارها عوض نمی‌شود؛ قرمز همیشه یعنی خطر و سبز یعنی خوب است.",
-            Tone.PLAIN, alwaysExpanded = true,
+            "رنگ کارت‌ها با تم عوض نمی‌شود: قرمز یعنی حیاتی یا هشدار، آبی یعنی اطلاع‌رسانی، بنفش یعنی نکته و سبز یعنی خوب یا انجام‌شده.",
+            Tone.ACCENT, alwaysExpanded = true,
         )
     }
 }
@@ -120,7 +120,14 @@ private fun ChoiceRow(
             .selectable(selected = selected, role = Role.RadioButton) {
                 onClick()
             }
-            .semantics { contentDescription = labelFa },
+            /* U54-04: one merged node per choice — label, hint and
+               selected state are announced together, never as
+               separate duplicate stops for the screen reader. */
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (hintFa != null) {
+                    "$labelFa، $hintFa"
+                } else labelFa
+            },
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (selected) {

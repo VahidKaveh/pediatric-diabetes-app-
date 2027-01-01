@@ -13,7 +13,10 @@ enum class Destination {
     MANAGER_PIN, MANAGER_MENU, DOCTOR_ORDER, ALARMS_PERMISSIONS,
     EMERGENCY_EDIT, ALARM_TIMES, FAMILY_MESSAGES,
     PAIRING, ANALYSIS, BACKUP, BASAL, EDUCATION, WIDGET_GUIDE,
-    MOTHER_GUIDE, MANAGER_GUIDE, APPEARANCE
+    MOTHER_GUIDE, MANAGER_GUIDE, APPEARANCE,
+    /* test57: explanation page for an applied/applying
+       deterministic doctor-rule change (notification target). */
+    TITRATION
 }
 
 enum class MealKind(val labelFa: String) {
@@ -55,6 +58,8 @@ data class ExtraTaskUi(
     val target: Destination,
 )
 
+data class AlarmPermissionUi(val kind: String, val warningFa: String, val actionFa: String)
+
 data class HomeUiState(
     val dateFa: String = "",
     val nextStep: NextStepUi = NextStepUi.Loading,
@@ -66,11 +71,19 @@ data class HomeUiState(
     /** Non-null only when an insulin confirmation is still pending. */
     val pendingConfirmFa: String? = null,
     val updateAvailableFa: String? = null,
+    /* test66: in-app update download progress 0..100 + size text. */
+    val updateDownloadPercent: Int? = null,
+    val updateDownloadFa: String? = null,
     val hypoInProgress: Boolean = false,
     val alarmWarningFa: String? = null,
+    val alarmActionFa: String? = null,
+    val alarmActionKind: String? = null,
+    val alarmPermissions: List<AlarmPermissionUi> = emptyList(),
     val dailyTipFa: String? = null,
     val glucoseAdviceFa: String? = null,
     val glucoseAdviceSummaryFa: String? = null,
+    /* test61: structured severity for card color (red critical). */
+    val glucoseAdviceCritical: Boolean = false,
     /* Ketone test asked: show «نوار ندارم» so it is never a dead end. */
     val ketonePrompt: Boolean = false,
     val titrationFa: String? = null,
@@ -80,6 +93,13 @@ data class HomeUiState(
     val basalReturnFa: String? = null,
     /** Persistent sync state (J1): never a one-shot snackbar. */
     val syncWarningFa: String? = null,
+    /* test65: small home sync button (no PIN). Enabled only when
+       not synced; disabled when synced/syncing/not paired. */
+    val syncButtonEnabled: Boolean = false,
+    val syncButtonLabelFa: String = "همگام‌سازی",
+    /** Simple sync-error message + sanitized copyable details. */
+    val syncErrorFa: String? = null,
+    val syncErrorDetailsFa: String? = null,
     /** Plain warning when two phones created concurrent conflicting records. */
     val syncConflictFa: String? = null,
     val injectionWarningFa: String? = null,
@@ -106,6 +126,12 @@ data class FamilyMessageUi(
     val receiptFa: String,
     val seen: Boolean,
     val senderLabelFa: String = "مدیر",
+    val senderRoleWire: String? = null,
+    val replyToId: String? = null,
+    val replyToBodyFa: String? = null,
+    val isOwn: Boolean = false,
+    val canReply: Boolean = false,
+    val statusFa: String = "",
 )
 
 data class FamilyMessagesUiState(
@@ -117,6 +143,11 @@ data class FamilyMessagesUiState(
     val savedFa: String? = null,
     val notificationsGranted: Boolean = true,
     val roleExplicit: Boolean = true,
+    val activeTargetWires: Set<String> = setOf("mother", "father", "child", "all"),
+    val presenceKnown: Boolean = false,
+    val replyToId: String? = null,
+    val replyToBodyFa: String? = null,
+    val replyToSenderLabelFa: String? = null,
 )
 
 data class GlucoseUiState(
@@ -225,6 +256,8 @@ sealed interface DoseDecisionUi {
         /* test51: structured form of the same suggestion so the
            «با دکتر مطرح شد» / «فعلاً نبینم» buttons can act on it. */
         val learningSuggestion: LearningSuggestionUi? = null,
+        /* test61: high-but-plausible input needs explicit recheck. */
+        val requiresInputRecheck: Boolean = false,
     ) : DoseDecisionUi
     data class NoInject(
         val reasonFa: String,
@@ -234,8 +267,14 @@ sealed interface DoseDecisionUi {
         val learningNoteFa: String? = null,
         val learningSuggestion: LearningSuggestionUi? = null,
     ) : DoseDecisionUi
-    data class Ask(val reasonFa: String, val askWhoFa: String, val summaryFa: String? = null) : DoseDecisionUi
-    data class RecheckGlucose(val reasonFa: String, val summaryFa: String? = null) : DoseDecisionUi
+    data class Ask(
+        val reasonFa: String, val askWhoFa: String,
+        val summaryFa: String? = null,
+        /* test61: hard plausibility block gets its own red title. */
+        val titleFa: String? = null,
+        val critical: Boolean = false,
+    ) : DoseDecisionUi
+    data class RecheckGlucose(val reasonFa: String, val summaryFa: String? = null, val titleFa: String? = null) : DoseDecisionUi
 }
 
 data class HypoUiState(
@@ -277,6 +316,29 @@ data class ManagerUiState(
 )
 
 data class TitrationProposalUi(val key: String, val reasonFa: String, val titleFa: String = "قانون پلکانی پزشک")
+
+/** test57: one explained change on the titration page — which
+ *  insulin, from X to Y, since when, why, exact readings/dates,
+ *  and the doctor's rule. All text is domain-finished. */
+data class TitrationChangeItemUi(
+    val key: String,
+    val titleFa: String,
+    val insulinFa: String,
+    val fromToFa: String,
+    val statusFa: String,
+    val sinceFa: String,
+    val reasonFa: String,
+    val evidenceLinesFa: List<String> = emptyList(),
+    val ruleFa: String = "",
+)
+
+data class TitrationChangeUiState(
+    val items: List<TitrationChangeItemUi> = emptyList(),
+    val emptyFa: String =
+        "الان تغییری در کار نیست. هر وقت مقدار انسولین طبق " +
+            "دستور پزشک عوض شود، برنامه خبر می‌دهد و دلیلش " +
+            "همین‌جا می‌آید.",
+)
 
 data class DoctorOrderUiState(
     val coefficientFa: String = "",
@@ -400,6 +462,17 @@ data class AlarmTimesUiState(
     val basalEnabled: Boolean = true,
     val twoHourAfterMealEnabled: Boolean = true,
     val hypoRetestEnabled: Boolean = true,
+    /* test65: one switch per alarm/notification type. */
+    val lateFatProteinEnabled: Boolean = true,
+    val sickRecheckEnabled: Boolean = true,
+    val ketoneRecheckEnabled: Boolean = true,
+    val highRecheckEnabled: Boolean = true,
+    val staleGlucoseEnabled: Boolean = true,
+    val confirmInsulinEnabled: Boolean = true,
+    val familyMessageNotifEnabled: Boolean = true,
+    val appUpdateNotifEnabled: Boolean = true,
+    val titrationNotifEnabled: Boolean = true,
+    val adviceNotifEnabled: Boolean = true,
     val sound: Boolean = true,
     val vibrate: Boolean = true,
     val bypassSilentDnd: Boolean = true,
@@ -408,9 +481,10 @@ data class AlarmTimesUiState(
     val pinnedRoutineEvents: Set<String> = emptySet(),
     val routineDayTypeFa: String = "",
     val routineSlots: List<RoutineSlotUi> = emptyList(),
-    /** test41: without a manager session the critical reminders
-     * (night check, basal, two-hour, hypo retest) cannot be turned
-     * off on this screen; the controller and server enforce it too. */
+    /** test65: without a manager session only the critical
+     * reminders (night check, basal, hypo retest, ketone recheck)
+     * cannot be turned off on this screen; every other type is
+     * PIN-free. The controller enforces the same rule. */
     val managerUnlocked: Boolean = false,
     val errorFa: String? = null,
     val savedFa: String? = null,
@@ -440,6 +514,10 @@ fun sanitizeNumberInput(raw: String, decimal: Boolean): String? {
             norm != ".") norm else null
     }
     if (Regex("^\\d+$").matches(norm)) return norm
+    /* U54-05: a trailing dot is a transient typing state, kept
+       as-is («70.»). Collapsing it to «70» made the next typed
+       0 land as 700; with the dot kept, «70.0» sanitizes to 70. */
+    if (Regex("^\\d+\\.$").matches(norm)) return norm
     val d = norm.toDoubleOrNull() ?: return null
     if (!d.isFinite() || d < 0 || d != kotlin.math.floor(d)) return null
     if (!Regex("^\\d+(\\.0+)?$").matches(norm)) return null

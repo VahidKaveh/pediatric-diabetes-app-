@@ -82,6 +82,10 @@ fun StoredEntry.toLogEntry(): LogEntry {
             ?: p.str("previousRapidAt")?.let { parseIsoMs(it) },
         basalUnits = p.num("basalUnits") ?: p.num("units")
             ?.takeIf { kind == "basal" },
+        basalReducedForLowGlucose =
+            p.bool("reducedForLowGlucose") == true,
+        basalLowGlucose = p.num("lowGlucose")
+            ?.takeIf { kind == "basal" },
         snackContext = SnackContext(
             activity = ctx?.bool("activity") == true,
             illness = ctx?.bool("illness") == true,
@@ -115,6 +119,7 @@ fun StoredEntry.toLogEntry(): LogEntry {
         readings = readings,
         finalGlucose = p.num("finalGlucose"),
         note = p.str("note") ?: p.str("text") ?: "",
+        userNoteFa = p.str("userNoteFa") ?: "",
     )
 }
 

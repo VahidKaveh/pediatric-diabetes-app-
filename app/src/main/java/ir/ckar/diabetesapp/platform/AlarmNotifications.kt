@@ -52,7 +52,7 @@ object AlarmNotifications {
     fun post(context: Context, alarm: ScheduledAlarm, errorFa: String? = null) {
         /* test28: a follow-up past its horizon is stale; never
            (re)post it as if current. */
-        if (alarm.kind != "test" && errorFa == null &&
+        if (alarm.kind != "test" &&
             System.currentTimeMillis() > alarm.dueAtMs +
             alarmFollowUpHorizonMinutes(alarm.kind) * 60_000L
         ) {

@@ -52,6 +52,7 @@ object AlarmScheduler {
     private val lock = Any()
     private const val PREFS = "platform_alarms"
     private const val KEY = "registry_json"
+    private const val TOMBSTONE_KEY = "cancelled_json"
     const val EXTRA_ID = "alarm_id"
     const val EXTRA_KIND = "alarm_kind"
     const val EXTRA_TITLE = "alarm_title"
@@ -91,6 +92,9 @@ object AlarmScheduler {
         val am = context.getSystemService(AlarmManager::class.java)
             ?: return false
         save(context, load(context).filter { it.id != alarm.id } + alarm)
+        saveTombstones(
+            context, loadTombstones(context).filter { it != alarm.id },
+        )
         val pending = pendingIntent(context, alarm)
         val exact = canScheduleExact(context)
         return try {
@@ -153,6 +157,14 @@ object AlarmScheduler {
             ?: ScheduledAlarm(id, "", 0, "", "", "HOME")
         if (am != null) am.cancel(pendingIntent(context, existing))
         save(context, load(context).filter { it.id != id })
+        /* Tombstone: a broadcast already queued when this cancel
+           landed (e.g. completion synced from another phone)
+           must not resurrect from intent extras. Scheduling the
+           same occurrence again clears its tombstone. */
+        saveTombstones(
+            context,
+            (loadTombstones(context) + id).takeLast(64),
+        )
         dismissNotification(context, id)
             }
     }
@@ -252,6 +264,44 @@ object AlarmScheduler {
 
     fun byId(context: Context, id: String): ScheduledAlarm? =
         synchronized(lock) { load(context).firstOrNull { it.id == id } }
+
+    /** True when this occurrence was explicitly cancelled (its
+       registry entry is gone because it completed, not lost). */
+    fun wasCancelled(context: Context, id: String): Boolean =
+        synchronized(lock) { id in loadTombstones(context) }
+
+    private fun loadTombstones(context: Context): List<String> =
+        runCatching {
+            val raw = context.getSharedPreferences(
+                PREFS, Context.MODE_PRIVATE,
+            ).getString(TOMBSTONE_KEY, null) ?: return emptyList()
+            val arr = JSONArray(raw)
+            List(arr.length()) { arr.optString(it) }
+                .filter { it.isNotEmpty() }
+        }.getOrDefault(emptyList())
+
+    private fun saveTombstones(context: Context, ids: List<String>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(TOMBSTONE_KEY, JSONArray(ids).toString())
+            .commit()
+    }
+
+    /** Post an action-reply repost only if the occurrence is
+       still current: a sync cancel between the receiver's read
+       and this post wins, atomically under the registry lock. */
+    fun postIfCurrent(
+        context: Context, expected: ScheduledAlarm,
+        errorFa: String? = null,
+    ): Boolean = synchronized(lock) {
+        val current = load(context).firstOrNull { it.id == expected.id }
+            ?: return@synchronized false
+        if (current.attempt != expected.attempt ||
+            current.dueAtMs != expected.dueAtMs
+        ) return@synchronized false
+        AlarmNotifications.post(context, current, errorFa)
+        true
+    }
 
     /** test48: atomically claim one firing and post it. If a sync
      *  cancelled (or superseded) the occurrence after the receiver

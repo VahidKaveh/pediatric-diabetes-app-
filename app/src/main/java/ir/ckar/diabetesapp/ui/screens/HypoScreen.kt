@@ -67,10 +67,10 @@ fun HypoScreen(
                 )
             }
             HypoUiState.Step.TREAT_AND_WAIT -> {
-                state.treatmentFa?.let { InfoCard(it, Tone.WARN, titleFa = "همین حالا بده", alwaysExpanded = true) }
+                state.treatmentFa?.let { InfoCard(it, Tone.DANGER, titleFa = "همین حالا بده", alwaysExpanded = true) }
                 state.retestInMinutesFa?.let {
                     /* test48: no unconditional delivery promise. */
-                    InfoCard("حدود $it دیگر دوباره تست بگیر. یادآوری برنامه هم تنظیم شده، ولی فقط به آن تکیه نکن؛ کنارش بمان و ساعت را خودت هم نگاه کن.", Tone.PLAIN, alwaysExpanded = true)
+                    InfoCard("حدود $it دیگر دوباره تست بگیر. یادآوری برنامه هم تنظیم شده، ولی فقط به آن تکیه نکن؛ کنارش بمان و ساعت را خودت هم نگاه کن.", Tone.WARN, alwaysExpanded = true)
                 }
             }
             HypoUiState.Step.RECOVERED -> Unit

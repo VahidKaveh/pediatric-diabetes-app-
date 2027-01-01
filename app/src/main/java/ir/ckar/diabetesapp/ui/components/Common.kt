@@ -74,7 +74,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ir.ckar.diabetesapp.R
-import ir.ckar.diabetesapp.ui.cardBodyFa
+import ir.ckar.diabetesapp.ui.cardBodyDisplayFa
 import ir.ckar.diabetesapp.ui.cardSummaryFa
 import ir.ckar.diabetesapp.ui.isLongCardText
 import ir.ckar.diabetesapp.ui.normalizeDigits
@@ -199,7 +199,57 @@ fun Entrance(index: Int = 0, content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/* test61 semantic card colors, fixed meaning in every theme/accent:
+ * DANGER deep red = critical, act now / do not inject;
+ * WARN red = warning, check/acknowledge before acting;
+ * ACCENT blue-teal = information (update, doctor consultation);
+ * PLAIN violet = note/tip;
+ * GOOD green = safe/completed.
+ * Meaning is never color alone: icon + explicit title carry it too. */
 enum class Tone { PLAIN, ACCENT, GOOD, WARN, DANGER }
+
+data class TonePalette(
+    val container: Color, val content: Color,
+    val border: Color, val iconContainer: Color,
+)
+
+fun tonePalette(tone: Tone, dark: Boolean): TonePalette = when (tone) {
+    Tone.DANGER -> if (dark) TonePalette(
+        Color(0xFF5C1410), Color(0xFFFFDAD4),
+        Color(0xFFFF8A7A), Color(0xFF7A1F18),
+    ) else TonePalette(
+        Color(0xFFF9DEDC), Color(0xFF410E0B),
+        Color(0xFFB3261E), Color(0xFFF2B8B5),
+    )
+    Tone.WARN -> if (dark) TonePalette(
+        Color(0xFF4A1712), Color(0xFFFFD9D2),
+        Color(0xFFE5735F), Color(0xFF66231B),
+    ) else TonePalette(
+        Color(0xFFFDECEA), Color(0xFF5F1410),
+        Color(0xFFC62828), Color(0xFFF8CFCB),
+    )
+    Tone.ACCENT -> if (dark) TonePalette(
+        Color(0xFF0E3A45), Color(0xFFCDEFF7),
+        Color(0xFF5FC6D8), Color(0xFF175263),
+    ) else TonePalette(
+        Color(0xFFDDF2F7), Color(0xFF073B47),
+        Color(0xFF147A8A), Color(0xFFBFE6EF),
+    )
+    Tone.PLAIN -> if (dark) TonePalette(
+        Color(0xFF33254D), Color(0xFFE9DEFF),
+        Color(0xFFB79CED), Color(0xFF463366),
+    ) else TonePalette(
+        Color(0xFFEEE7FA), Color(0xFF35205E),
+        Color(0xFF7E57C2), Color(0xFFDCCFF5),
+    )
+    Tone.GOOD -> if (dark) TonePalette(
+        Color(0xFF123D27), Color(0xFFC9F2D8),
+        Color(0xFF63C98A), Color(0xFF1D5738),
+    ) else TonePalette(
+        Color(0xFFDDF2E3), Color(0xFF0B3D22),
+        Color(0xFF1B7A4D), Color(0xFFBFE6CC),
+    )
+}
 
 private fun toneIcon(tone: Tone): Int = when (tone) {
     Tone.DANGER, Tone.WARN -> R.drawable.ic_warning
@@ -224,13 +274,14 @@ fun InfoCard(
     summaryFa: String? = null,
     alwaysExpanded: Boolean = false,
 ) {
-    val colors = when (tone) {
-        Tone.PLAIN -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        Tone.ACCENT -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        Tone.GOOD -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-        Tone.WARN -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        Tone.DANGER -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    val dark = MaterialTheme.colorScheme.background.let {
+        (0.299 * it.red + 0.587 * it.green + 0.114 * it.blue) < 0.5
     }
+    val palette = tonePalette(tone, dark)
+    val colors = CardDefaults.cardColors(
+        containerColor = palette.container,
+        contentColor = palette.content,
+    )
     val expandable = !alwaysExpanded && isLongCardText(textFa)
     var expanded by rememberSaveable(titleFa, textFa) { mutableStateOf(false) }
     val summary = remember(textFa, summaryFa) { cardSummaryFa(textFa, summaryFa) }
@@ -240,7 +291,10 @@ fun InfoCard(
         modifier = Modifier.fillMaxWidth().animateContentSize(),
         colors = colors,
         shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        border = BorderStroke(
+            if (tone == Tone.DANGER || tone == Tone.WARN) 2.dp else 1.dp,
+            palette.border,
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -262,12 +316,13 @@ fun InfoCard(
             ) {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)),
+                        .background(palette.iconContainer),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painterResource(toneIcon(tone)),
                         contentDescription = null,
+                        tint = palette.content,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -303,13 +358,15 @@ fun InfoCard(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            /* test48: alwaysExpanded shows the FULL text even
-               without a title (hypo instruction was summary-only). */
-            AnimatedVisibility(visible = alwaysExpanded || expanded || (titleFa != null && !expandable), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            /* test67: one body rule (cardBodyDisplayFa) — the
+               summary is never repeated and never silently eaten. */
+            val bodyFa = cardBodyDisplayFa(
+                textFa, titleFa, summary, expandable, expanded,
+                alwaysExpanded,
+            )
+            AnimatedVisibility(visible = bodyFa.isNotBlank() && (alwaysExpanded || expanded || (titleFa != null && !expandable)), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Text(
-                    // Full-width readable body; never repeats the
-                    // summary already shown in the heading above.
-                    cardBodyFa(textFa, summary),
+                    bodyFa,
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
@@ -353,7 +410,11 @@ fun BigButton(
             Icon(painterResource(iconRes), contentDescription = null, Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(labelFa, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        Text(
+            labelFa, style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center, maxLines = 2,
+            softWrap = true,
+        )
     }
 }
 
@@ -386,7 +447,11 @@ fun SecondaryButton(
             Icon(painterResource(iconRes), contentDescription = null, Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(labelFa, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        Text(
+            labelFa, style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center, maxLines = 2,
+            softWrap = true,
+        )
     }
 }
 

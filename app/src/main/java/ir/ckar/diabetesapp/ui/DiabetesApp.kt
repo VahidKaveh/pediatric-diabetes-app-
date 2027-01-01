@@ -82,6 +82,7 @@ import ir.ckar.diabetesapp.ui.screens.MealGlucoseScreen
 import ir.ckar.diabetesapp.ui.screens.MoreScreen
 import ir.ckar.diabetesapp.ui.screens.PairingScreen
 import ir.ckar.diabetesapp.ui.screens.ReportScreen
+import ir.ckar.diabetesapp.ui.screens.TitrationChangeScreen
 
 enum class MealStep { FOOD, GLUCOSE_NEED, RESULT }
 
@@ -103,9 +104,11 @@ data class AppUiState(
     val logEditTitleFa: String = "",
     val logEditCurrentFa: String = "",
     val logEditErrorFa: String? = null,
+    val logEditExplanationFa: String = "",
     val report: ReportUiState = ReportUiState(),
     val manager: ManagerUiState = ManagerUiState(),
     val doctorOrder: DoctorOrderUiState = DoctorOrderUiState(),
+    val titrationChange: TitrationChangeUiState = TitrationChangeUiState(),
     val permissions: PermissionsUiState = PermissionsUiState(),
     val pairing: PairingUiState = PairingUiState(),
     val analysis: AnalysisUiState = AnalysisUiState(),
@@ -117,6 +120,8 @@ data class AppUiState(
     val backupSettingsAvailable: Boolean = false,
     val pendingWarningsFa: List<String> = emptyList(),
     val pendingDuplicateWarning: Boolean = false,
+    val pendingProposedUnits: Double? = null,
+    val pendingStoredDuplicateReason: String = "",
     val basalDetailFa: String = "",
     val basalSet: Boolean = false,
     val basalScheduledTime: String = "11:00",
@@ -136,7 +141,7 @@ class AppCallbacks(
     val back: () -> Unit = {},
     val startMeal: (MealKind?) -> Unit = {},
     val selectMealKind: (MealKind) -> Unit = {},
-    val saveGlucose: (String, List<String>, String?) -> Unit = { _, _, _ -> },
+    val saveGlucose: (String, List<String>, String?, String) -> Unit = { _, _, _, _ -> },
     val searchFood: (String) -> Unit = {},
     val selectCategory: (String?) -> Unit = {},
     val showMoreFoods: () -> Unit = {},
@@ -144,10 +149,10 @@ class AppCallbacks(
     val addCustomFood: (String, String, String, String, Boolean, Boolean) -> Unit =
         { _, _, _, _, _, _ -> },
     val mealContinue: () -> Unit = {},
-    val submitMealGlucose: (String) -> Unit = {},
-    val continueWithoutGlucose: () -> Unit = {},
+    val submitMealGlucose: (String, String) -> Unit = { _, _ -> },
+    val continueWithoutGlucose: (String) -> Unit = {},
     val wantFreshGlucose: () -> Unit = {},
-    val saveLogEdit: (String, String) -> Unit = { _, _ -> },
+    val saveLogEdit: (String, String, String) -> Unit = { _, _, _ -> },
     val injected: (String, String) -> Unit = { _, _ -> },
     val notInjected: () -> Unit = {},
     val deferPendingInsulin: () -> Unit = {},
@@ -210,10 +215,11 @@ class AppCallbacks(
     val saveAlarmTimes: (AlarmTimesUiState) -> Unit = {},
     val setGlucoseManualTime: (String?) -> Unit = {},
     val setMealManualTime: (String?) -> Unit = {},
-    val recordBasalWithTime: (Boolean, String?) -> Unit = { _, _ -> },
+    val recordBasalWithTime: (Boolean, String?, String) -> Unit = { _, _, _ -> },
     val setFamilyDeviceRole: (String) -> Unit = {},
-    val sendFamilyMessage: (String, String) -> Unit = { _, _ -> },
+    val sendFamilyMessage: (String, String, String?) -> Unit = { _, _, _ -> },
     val ackFamilyMessage: (String) -> Unit = {},
+    val replyFamilyMessage: (String) -> Unit = {},
     val suggestionFeedback: (String, Boolean) -> Unit = { _, _ -> },
     val pickFrequentFood: (String) -> Unit = {},
 )
@@ -406,7 +412,19 @@ private fun DestinationContent(
             onKetoneNoStrip = callbacks.ketoneNoStrip,
             onOpenLesson = callbacks.openLesson,
             onAckFamilyMessage = callbacks.ackFamilyMessage,
+            onReplyFamilyMessage = callbacks.replyFamilyMessage,
             onInstallUpdate = callbacks.installAppUpdate,
+            onSyncNow = callbacks.syncNow,
+            onEnableAlarms = { kind ->
+                when (kind) {
+                    "notifications" -> callbacks.requestNotifications()
+                    "exact" -> callbacks.openExactAlarmSettings()
+                    "fullscreen" -> callbacks.openFullScreenSettings()
+                    "battery" -> callbacks.openBatterySettings()
+                    "dnd" -> callbacks.openDndSettings()
+                    else -> callbacks.navigate(Destination.ALARMS_PERMISSIONS)
+                }
+            },
         )
         Destination.GLUCOSE -> GlucoseScreen(
             state.glucose, callbacks.saveGlucose, callbacks.back,
@@ -476,6 +494,8 @@ private fun DestinationContent(
             nowTimeHhMm = state.meal.nowTimeHhMm,
             onManualTimeChanged = callbacks.setMealManualTime,
             onDefer = callbacks.deferPendingInsulin,
+            proposedUnits = state.pendingProposedUnits,
+            storedDuplicateReason = state.pendingStoredDuplicateReason,
         )
         Destination.HYPO -> HypoScreen(
             state.hypo, callbacks.hypoGlucose, callbacks.hypoTreatmentGiven,
@@ -490,6 +510,7 @@ private fun DestinationContent(
         )
         Destination.LOG_EDIT -> LogEditScreen(
             state.logEditTitleFa, state.logEditCurrentFa, state.logEditErrorFa,
+            state.logEditExplanationFa,
             state.busy, callbacks.saveLogEdit, callbacks.back,
         )
         Destination.REPORT -> ReportScreen(
@@ -554,6 +575,9 @@ private fun DestinationContent(
             state.basalDetailFa, state.busy, callbacks.recordBasal, callbacks.back, state.basalSet,
             scheduledTime = state.basalScheduledTime,
             onRecordWithTime = callbacks.recordBasalWithTime,
+        )
+        Destination.TITRATION -> TitrationChangeScreen(
+            state.titrationChange, callbacks.back,
         )
     }
 }

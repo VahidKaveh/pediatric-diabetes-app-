@@ -27,10 +27,18 @@ object PlatformHooks {
 class ReminderCheckWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         NotificationChannels.ensure(applicationContext)
-        AlarmScheduler.rescheduleAll(applicationContext)
+        /* test55: sync FIRST, then reconcile. Re-arming the
+           persisted registry before the pull (the old order)
+           fired occurrences another phone had already completed
+           on the server; the receiver pre-fire pull saved the
+           ordinary ones, but the registry itself must never be
+           treated as truth ahead of the log. rescheduleAll is
+           only the fallback when sync/refresh cannot run at all
+           (fresh process, controller failure), so a necessary
+           alarm is still never lost. */
         // Fresh process after boot: hooks may be unregistered, so
         // build the real controller/repository directly.
-        runCatching {
+        val synced = runCatching {
             val syncHook = PlatformHooks.syncNow
             if (syncHook != null) {
                 syncHook()
@@ -42,8 +50,8 @@ class ReminderCheckWorker(context: Context, params: WorkerParameters) : Worker(c
                     ),
                 ).syncBlocking()
             }
-        }
-        runCatching {
+        }.isSuccess
+        val refreshed = runCatching {
             val hook = PlatformHooks.refreshAlarms
             if (hook != null) hook() else {
                 ir.ckar.diabetesapp.integration.AppFactory.controller(
@@ -53,6 +61,9 @@ class ReminderCheckWorker(context: Context, params: WorkerParameters) : Worker(c
                     ),
                 ).refreshAlarmsBlocking()
             }
+        }.isSuccess
+        if (!synced && !refreshed) {
+            AlarmScheduler.rescheduleAll(applicationContext)
         }
         return Result.success()
     }
@@ -114,6 +125,12 @@ object PlatformWorkers {
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(SYNC, ExistingWorkPolicy.KEEP, request)
+        /* test55: APPEND, not KEEP. A sync requested while one is
+           already running may carry news that run started too
+           early to see (a dose just logged on the server); KEEP
+           dropped it and the stale card/notification survived
+           until the 15-minute periodic check. */
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            SYNC, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 }

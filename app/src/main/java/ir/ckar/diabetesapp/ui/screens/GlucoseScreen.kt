@@ -40,7 +40,7 @@ import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 @Composable
 fun GlucoseScreen(
     state: GlucoseUiState,
-    onSave: (glucoseText: String, symptomsFa: List<String>, ketoneText: String?) -> Unit,
+    onSave: (String, List<String>, String?, String) -> Unit,
     onBack: () -> Unit,
     onOpenLesson: (String) -> Unit = {},
     onManualTimeChanged: (String?) -> Unit = {},
@@ -49,6 +49,7 @@ fun GlucoseScreen(
     var ketone by remember { mutableStateOf<String?>(null) }
     var noStrip by remember { mutableStateOf(false) }
     var selectedSymptoms by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var explanation by remember { mutableStateOf("") }
 
     Page(
         bottomBar = {
@@ -70,6 +71,7 @@ fun GlucoseScreen(
                                 .filter { it in state.symptomOptionsFa }
                         } else emptyList(),
                         if (state.showKetone) ketone else null,
+                        explanation,
                     )
                 }
                 SecondaryButton(
@@ -89,6 +91,11 @@ fun GlucoseScreen(
             // Widget/alarm entry lands here: keyboard ready,
             // one tap from the home screen to typing the value.
             autoFocus = true,
+        )
+        androidx.compose.material3.OutlinedTextField(
+            value = explanation, onValueChange = { explanation = it },
+            label = { Text("توضیح (اختیاری)") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         )
         EntryTimeSelector(
             defaultLabelFa = "الان",
@@ -159,7 +166,7 @@ private fun GlucosePreview() {
     DiabetesTheme {
         GlucoseScreen(
             state = GlucoseUiState(contextLabelFa = "قبل خواب — قند را اندازه‌گیری کن."),
-            onSave = { _, _, _ -> }, onBack = {},
+            onSave = { _, _, _, _ -> }, onBack = {},
         )
     }
 }

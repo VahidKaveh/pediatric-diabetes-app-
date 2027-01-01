@@ -37,9 +37,35 @@ fun cardBodyFa(textFa: String, summaryFa: String): String {
     val summary = summaryFa.trim().removeSuffix("…").trim()
     if (summary.isEmpty()) return text
     if (text.startsWith(summary)) {
-        val rest = text.removePrefix(summary)
+        // test67: summary == whole text means the heading already
+        // shows everything; repeating it as the body was the
+        // duplicate-text screenshot bug.
+        return text.removePrefix(summary)
             .trimStart(' ', '؛', '.', ':', '\n')
-        if (rest.isNotEmpty()) return rest
     }
     return text
+}
+
+/**
+ * test67: the one body-text rule for InfoCard. The summary line is
+ * only rendered separately on a collapsed titled card, so:
+ * - titled + alwaysExpanded/short: body is the FULL text once
+ *   (stripping the summary prefix hid the reason sentence);
+ * - titled + expanded accordion: body is the remainder after the
+ *   summary the user already saw while collapsed;
+ * - untitled: heading IS the summary, body is only the remainder
+ *   (empty when the summary is the whole text — never a repeat).
+ */
+fun cardBodyDisplayFa(
+    textFa: String,
+    titleFa: String?,
+    summaryFa: String,
+    expandable: Boolean,
+    expanded: Boolean,
+    alwaysExpanded: Boolean,
+): String {
+    val text = textFa.trim()
+    if (titleFa == null) return cardBodyFa(text, summaryFa)
+    if (alwaysExpanded || !expandable) return text
+    return if (expanded) cardBodyFa(text, summaryFa) else ""
 }

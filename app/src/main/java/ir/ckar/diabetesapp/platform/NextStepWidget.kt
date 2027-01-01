@@ -44,6 +44,10 @@ class NextStepWidget : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
+        synchronized(LOCK) { onDeletedLocked(context, ids) }
+    }
+
+    private fun onDeletedLocked(context: Context, ids: IntArray) {
         val editor = prefs(context).edit()
         ids.forEach { id ->
             editor.remove("show_glucose_$id").remove("shortcut_$id")
@@ -55,12 +59,40 @@ class NextStepWidget : AppWidgetProvider() {
             ComponentName(context, NextStepWidget::class.java)
         ).filter { it !in ids }
         if (remaining.none { configOf(context, it).showLastGlucose }) {
-            prefs(context).edit().remove("glucose").apply()
+            prefs(context).edit()
+                .remove("glucose").putBoolean("glucose_loaded", false)
+                .apply()
         }
+    }
+
+    /** Restored widgets get new IDs: carry each personalization
+     *  over instead of losing it or applying it to the wrong one. */
+    override fun onRestored(
+        context: Context,
+        oldIds: IntArray,
+        newIds: IntArray,
+    ) {
+        synchronized(LOCK) {
+            val editor = prefs(context).edit()
+            oldIds.zip(newIds.toList()).forEach { (old, new) ->
+                val cfg = configOf(context, old)
+                editor.putBoolean("show_glucose_$new", cfg.showLastGlucose)
+                    .putString("shortcut_$new", cfg.shortcut.name)
+                    .remove("show_glucose_$old")
+                    .remove("shortcut_$old")
+            }
+            editor.apply()
+        }
+        PlatformWorkers.enqueueRefreshNow(context)
     }
 
     companion object {
         const val EXTRA_MEAL = "meal_kind"
+
+        /** One lock for update/saveConfig/render/onDeleted so a slow
+         *  render can never repaint an older snapshot over a newer
+         *  one, and snapshotOf never mixes old and new keys. */
+        private val LOCK = Any()
         private const val PREFS = "platform_widget"
 
         private fun prefs(context: Context) =
@@ -68,6 +100,10 @@ class NextStepWidget : AppWidgetProvider() {
 
         /** Called by the data layer whenever the snapshot changes. */
         fun update(context: Context, snapshot: WidgetSnapshot) {
+            synchronized(LOCK) { updateLocked(context, snapshot) }
+        }
+
+        private fun updateLocked(context: Context, snapshot: WidgetSnapshot) {
             val manager0 = AppWidgetManager.getInstance(context)
             val anyShow = manager0.getAppWidgetIds(
                 ComponentName(context, NextStepWidget::class.java)
@@ -86,12 +122,14 @@ class NextStepWidget : AppWidgetProvider() {
                 .putString("basal", snapshot.nextBasalFa)
                 .putString("sync", snapshot.syncFa)
                 .putString("updated", snapshot.updatedFa)
+                .putLong("produced_at", System.currentTimeMillis())
+                .putBoolean("glucose_loaded", anyShow)
                 .apply()
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(
                 ComponentName(context, NextStepWidget::class.java)
             )
-            ids.forEach { render(context, manager, it) }
+            ids.forEach { renderLocked(context, manager, it) }
         }
 
         fun configOf(context: Context, widgetId: Int): WidgetConfig {
@@ -108,14 +146,28 @@ class NextStepWidget : AppWidgetProvider() {
         }
 
         fun saveConfig(context: Context, widgetId: Int, config: WidgetConfig) {
+            synchronized(LOCK) { saveConfigLocked(context, widgetId, config) }
+        }
+
+        private fun saveConfigLocked(
+            context: Context,
+            widgetId: Int,
+            config: WidgetConfig,
+        ) {
             prefs(context).edit()
                 .putBoolean("show_glucose_$widgetId", config.showLastGlucose)
                 .putString("shortcut_$widgetId", config.shortcut.name)
                 .apply()
+            if (config.showLastGlucose &&
+                prefs(context).getString("glucose", null) == null
+            ) {
+                // Until the fresh snapshot lands the line says
+                // «در حال به‌روزرسانی», not «هنوز ثبت نشده».
+                prefs(context).edit()
+                    .putBoolean("glucose_loaded", false).apply()
+            }
             val manager = AppWidgetManager.getInstance(context)
-            render(context, manager, widgetId)
-            // Fresh snapshot now (e.g. glucose just turned on must not
-            // say "not recorded" until the next app refresh).
+            renderLocked(context, manager, widgetId)
             PlatformWorkers.enqueueRefreshNow(context)
         }
 
@@ -142,7 +194,9 @@ class NextStepWidget : AppWidgetProvider() {
             destination: String,
             meal: String? = null,
         ): Intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(AlarmScheduler.EXTRA_DESTINATION, destination)
             if (meal != null) putExtra(EXTRA_MEAL, meal)
             // Distinct data URI per destination so PendingIntents
@@ -164,7 +218,25 @@ class NextStepWidget : AppWidgetProvider() {
         )
 
         fun render(context: Context, manager: AppWidgetManager, widgetId: Int) {
+            synchronized(LOCK) { renderLocked(context, manager, widgetId) }
+        }
+
+        private fun renderLocked(
+            context: Context,
+            manager: AppWidgetManager,
+            widgetId: Int,
+        ) {
             val snapshot = snapshotOf(context)
+            val producedAt = prefs(context).getLong("produced_at", 0L)
+            val startOfToday = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val stale = widgetIsStale(
+                producedAt, System.currentTimeMillis(), startOfToday,
+            )
             val config = configOf(context, widgetId)
             val options = manager.getAppWidgetOptions(widgetId)
             val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320) ?: 320
@@ -175,17 +247,22 @@ class NextStepWidget : AppWidgetProvider() {
                 if (large) R.layout.widget_next_step
                 else R.layout.widget_next_step_small,
             )
-            views.setTextViewText(R.id.widget_title, snapshot.nextStepTitleFa)
-            views.setTextViewText(R.id.widget_detail, snapshot.nextStepDetailFa)
+            val title = if (stale) "قدم فعلی را در برنامه ببین"
+                else snapshot.nextStepTitleFa
+            val detail = if (stale)
+                "اطلاعات ویجت قدیمی شده؛ برنامه را باز کن تا تازه شود."
+                else snapshot.nextStepDetailFa
+            views.setTextViewText(R.id.widget_title, title)
+            views.setTextViewText(R.id.widget_detail, detail)
             views.setInt(
                 R.id.widget_next, "setBackgroundResource",
-                if (snapshot.urgent) R.drawable.widget_warn_bg
+                if (!stale && snapshot.urgent) R.drawable.widget_warn_bg
                 else R.drawable.widget_next_bg,
             )
             views.setContentDescription(
                 R.id.widget_next,
-                "قدم بعدی: ${snapshot.nextStepTitleFa}. " +
-                    snapshot.nextStepDetailFa,
+                (if (!stale && snapshot.urgent) "فوری: " else "") +
+                    "قدم بعدی: $title. $detail",
             )
             views.setContentDescription(
                 R.id.widget_btn_glucose, "ثبت قند")
@@ -195,7 +272,8 @@ class NextStepWidget : AppWidgetProvider() {
                 R.id.widget_next,
                 pending(
                     context, widgetId, 0,
-                    snapshot.nextStepDestination, snapshot.nextStepMeal,
+                    if (stale) "HOME" else snapshot.nextStepDestination,
+                    if (stale) null else snapshot.nextStepMeal,
                 ),
             )
             views.setOnClickPendingIntent(
@@ -204,7 +282,7 @@ class NextStepWidget : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(
                 R.id.widget_btn_meal,
-                pending(context, widgetId, 2, "MEAL", "SNACK"),
+                pending(context, widgetId, 2, "MEAL"),
             )
             // Icon tints: primary button icon on accent, others muted.
             views.setInt(
@@ -220,13 +298,24 @@ class NextStepWidget : AppWidgetProvider() {
                     R.id.widget_date,
                     snapshot.dateFa.ifBlank { "دفتر قند و انسولین" },
                 )
-                views.setTextViewText(R.id.widget_sync, snapshot.syncFa)
                 views.setTextViewText(
-                    R.id.widget_glucose,
-                    widgetGlucoseLineFa(snapshot, config),
+                    R.id.widget_sync,
+                    if (snapshot.updatedFa.isBlank()) snapshot.syncFa
+                    else "${snapshot.syncFa} • به‌روزرسانی: ${snapshot.updatedFa}",
                 )
                 views.setTextViewText(
-                    R.id.widget_basal, "پایه بعدی: ${snapshot.nextBasalFa}",
+                    R.id.widget_glucose,
+                    widgetGlucoseLineFa(
+                        snapshot, config,
+                        glucoseLoaded = prefs(context)
+                            .getBoolean("glucose_loaded", true),
+                        stale = stale,
+                    ),
+                )
+                views.setTextViewText(
+                    R.id.widget_basal,
+                    if (stale) "پایه بعدی: در برنامه ببین"
+                    else "پایه بعدی: ${snapshot.nextBasalFa}",
                 )
                 views.setTextViewText(
                     R.id.widget_btn_shortcut_label, config.shortcut.labelFa,
@@ -242,11 +331,11 @@ class NextStepWidget : AppWidgetProvider() {
                     R.id.widget_btn_shortcut,
                     pending(context, widgetId, 3, config.shortcut.destination),
                 )
-                views.setOnClickPendingIntent(
-                    R.id.widget_root,
-                    pending(context, widgetId, 4, "HOME"),
-                )
             }
+            views.setOnClickPendingIntent(
+                R.id.widget_root,
+                pending(context, widgetId, 4, "HOME"),
+            )
             manager.updateAppWidget(widgetId, views)
         }
     }

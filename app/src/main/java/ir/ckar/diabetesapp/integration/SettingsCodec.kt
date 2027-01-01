@@ -5,6 +5,8 @@ import ir.ckar.diabetesapp.domain.AlarmSlot
 import ir.ckar.diabetesapp.domain.DoctorDefaults
 import ir.ckar.diabetesapp.domain.DoctorTitrationSettings
 import ir.ckar.diabetesapp.domain.DoseSettings
+import ir.ckar.diabetesapp.domain.TitrationApplied
+import ir.ckar.diabetesapp.domain.TitrationKind
 import ir.ckar.diabetesapp.domain.FatProteinSettings
 import ir.ckar.diabetesapp.domain.LearningSettings
 import ir.ckar.diabetesapp.domain.ManagerSettings
@@ -70,14 +72,14 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
         enabled = titM?.bool("enabled") ?: true,
         targetLow = titM?.num("targetLow") ?: DoctorDefaults.TARGET_LOW,
         targetHigh = titM?.num("targetHigh") ?: DoctorDefaults.TARGET_HIGH,
-        coefficientSteps = titM?.list("coefficientSteps")
-            ?.mapNotNull { (it as? Number)?.toDouble() }
-            ?.takeIf { it.isNotEmpty() }
-            ?: DoctorTitrationSettings().coefficientSteps,
+        /* test68: doctor sheet ladder is fixed; an older stored
+           shorter list must not hide the down steps. */
+        coefficientSteps = DoctorTitrationSettings().coefficientSteps,
         basalStepUnits = titM?.num("basalStepUnits") ?: 1.0,
         appliedKeys = titM?.list("appliedKeys")
             ?.mapNotNull { it as? String } ?: emptyList(),
         orderVersion = titM?.str("orderVersion") ?: "2026-12-27",
+        lastApplied = titrationAppliedFromMap(titM?.obj("lastApplied")),
     )
     // One-time clinician-order migration: stored 1.2 with no titration
     // marker is the superseded order; use 1.5 locally immediately.
@@ -221,6 +223,27 @@ fun settingsFromMap(m: Map<String, Any?>?): ManagerSettings {
                     ?: true,
             hypoRetestEnabled = alarmsM?.bool("hypoRetestEnabled")
                 ?: alarmsM?.obj("hypoRetest")?.bool("enabled") ?: true,
+            /* test65 per-type switches; absent = ON (upgrade-safe). */
+            lateFatProteinEnabled =
+                alarmsM?.bool("lateFatProteinEnabled") ?: true,
+            sickRecheckEnabled =
+                alarmsM?.bool("sickRecheckEnabled") ?: true,
+            ketoneRecheckEnabled =
+                alarmsM?.bool("ketoneRecheckEnabled") ?: true,
+            highRecheckEnabled =
+                alarmsM?.bool("highRecheckEnabled") ?: true,
+            staleGlucoseEnabled =
+                alarmsM?.bool("staleGlucoseEnabled") ?: true,
+            confirmInsulinEnabled =
+                alarmsM?.bool("confirmInsulinEnabled") ?: true,
+            familyMessageNotifEnabled =
+                alarmsM?.bool("familyMessageNotifEnabled") ?: true,
+            appUpdateNotifEnabled =
+                alarmsM?.bool("appUpdateNotifEnabled") ?: true,
+            titrationNotifEnabled =
+                alarmsM?.bool("titrationNotifEnabled") ?: true,
+            adviceNotifEnabled =
+                alarmsM?.bool("adviceNotifEnabled") ?: true,
         ),
         doctorTitration = titration,
         learning = LearningSettings(
@@ -395,6 +418,17 @@ fun settingsToMap(
         "basalEnabled" to s.alarms.basalEnabled,
         "twoHourAfterMealEnabled" to s.alarms.twoHourAfterMealEnabled,
         "hypoRetestEnabled" to s.alarms.hypoRetestEnabled,
+        "lateFatProteinEnabled" to s.alarms.lateFatProteinEnabled,
+        "sickRecheckEnabled" to s.alarms.sickRecheckEnabled,
+        "ketoneRecheckEnabled" to s.alarms.ketoneRecheckEnabled,
+        "highRecheckEnabled" to s.alarms.highRecheckEnabled,
+        "staleGlucoseEnabled" to s.alarms.staleGlucoseEnabled,
+        "confirmInsulinEnabled" to s.alarms.confirmInsulinEnabled,
+        "familyMessageNotifEnabled" to
+            s.alarms.familyMessageNotifEnabled,
+        "appUpdateNotifEnabled" to s.alarms.appUpdateNotifEnabled,
+        "titrationNotifEnabled" to s.alarms.titrationNotifEnabled,
+        "adviceNotifEnabled" to s.alarms.adviceNotifEnabled,
     )
     out["learning"] = LinkedHashMap(previous?.obj("learning") ?: emptyMap()).apply {
         // Preserve server-owned aiEnabled/aiConsentAt/aiPending/aiAnalysis/
@@ -423,6 +457,11 @@ fun settingsToMap(
         "basalStepUnits" to s.doctorTitration.basalStepUnits,
         "appliedKeys" to s.doctorTitration.appliedKeys,
         "orderVersion" to s.doctorTitration.orderVersion,
+        /* test57: server-owned record of the last applied change;
+           a manager save from a stale typed copy must not wipe it. */
+        "lastApplied" to (s.doctorTitration.lastApplied
+            ?.let(::titrationAppliedToMap)
+            ?: previous?.obj("doctorTitration")?.get("lastApplied")),
         "rapidTiming" to "afterMeal",
         "correctionFormula" to "(glucose-150)/100*coefficient",
         "postMealCorrection" to
@@ -507,6 +546,50 @@ fun settingsToMap(
     out["learning"] = learnOut
     return out
 }
+
+/* test57: doctorTitration.lastApplied wire shape
+ * {key, kind, from, to, atMs, reasonFa}. Reading tolerates the
+ * kind spellings a server might use (BASAL_UP / basal_up /
+ * basalUp) and from/to aliases; a garbled record reads as null
+ * rather than inventing a change. */
+fun titrationKindFromWire(raw: String?): TitrationKind? =
+    when (raw?.trim()?.lowercase()?.replace("-", "_")) {
+        "basal_up", "basalup" -> TitrationKind.BASAL_UP
+        "basal_down", "basaldown" -> TitrationKind.BASAL_DOWN
+        "coefficient_up", "coefficientup", "coeff_up" ->
+            TitrationKind.COEFFICIENT_UP
+        "coefficient_down", "coefficientdown", "coeff_down" ->
+            TitrationKind.COEFFICIENT_DOWN
+        else -> null
+    }
+
+fun titrationAppliedFromMap(m: Map<String, Any?>?): TitrationApplied? {
+    if (m == null) return null
+    val key = m.str("key")?.takeIf { it.isNotBlank() } ?: return null
+    val kind = titrationKindFromWire(m.str("kind")) ?: return null
+    val from = m.num("from") ?: m.num("fromValue") ?: return null
+    val to = m.num("to") ?: m.num("toValue") ?: return null
+    if (!from.isFinite() || !to.isFinite()) return null
+    val atMs = m.num("atMs")?.toLong()
+        ?: m.str("at")?.let {
+            runCatching { java.time.Instant.parse(it).toEpochMilli() }
+                .getOrNull()
+        } ?: 0L
+    return TitrationApplied(
+        key = key, kind = kind, fromValue = from, toValue = to,
+        atMs = atMs, reasonFa = m.str("reasonFa") ?: "",
+    )
+}
+
+fun titrationAppliedToMap(a: TitrationApplied): Map<String, Any?> =
+    mapOf(
+        "key" to a.key,
+        "kind" to a.kind.name,
+        "from" to a.fromValue,
+        "to" to a.toValue,
+        "atMs" to a.atMs,
+        "reasonFa" to a.reasonFa,
+    )
 
 /* Manager PIN: PBKDF2 hash only, stored via SecretStore (Keystore).
  * The PIN itself is never persisted and never queued. */

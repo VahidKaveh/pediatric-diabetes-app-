@@ -50,14 +50,42 @@ data class WidgetConfig(
     val shortcut: WidgetShortcut = WidgetShortcut.BASAL,
 )
 
-/** What the glucose line shows for a given config — privacy gate. */
-fun widgetGlucoseLineFa(snapshot: WidgetSnapshot, config: WidgetConfig): String =
+/** What the glucose line shows for a given config — privacy gate.
+ *  [glucoseLoaded] is false between the parent turning the line on
+ *  and the first fresh snapshot landing: say «در حال به‌روزرسانی»,
+ *  never the false «هنوز ثبت نشده». */
+fun widgetGlucoseLineFa(
+    snapshot: WidgetSnapshot,
+    config: WidgetConfig,
+    glucoseLoaded: Boolean = true,
+    stale: Boolean = false,
+): String =
     when {
         !config.showLastGlucose -> "آخرین قند: پنهان است"
+        stale -> "آخرین قند: در برنامه ببین"
+        !glucoseLoaded -> "آخرین قند: در حال به‌روزرسانی"
         snapshot.lastGlucoseFa == null -> "آخرین قند: هنوز ثبت نشده"
         else -> "آخرین قند: ${snapshot.lastGlucoseFa}"
     }
 
-/** Large layout at 4x2-ish sizes, compact layout below that. */
+/** Large layout only when there is height for it too: a wide but
+ *  short (4x1) widget must get the compact layout, not a clipped
+ *  large one. */
 fun widgetUseLargeLayout(minWidthDp: Int, minHeightDp: Int): Boolean =
-    minWidthDp >= 250 || (minWidthDp >= 180 && minHeightDp >= 170)
+    minWidthDp >= 180 && (minHeightDp >= 170 ||
+        (minWidthDp >= 250 && minHeightDp >= 110))
+
+/** A snapshot older than this, or from before today, must not keep
+ *  presenting its next step / basal line as current: the widget
+ *  switches to «open the app» instead of risking a repeated or
+ *  missed dose from stale text. */
+const val WIDGET_STALE_AFTER_MS: Long = 6L * 60 * 60 * 1000
+
+fun widgetIsStale(
+    producedAtMs: Long,
+    nowMs: Long,
+    startOfTodayMs: Long,
+): Boolean =
+    producedAtMs <= 0L ||
+        producedAtMs < startOfTodayMs ||
+        nowMs - producedAtMs > WIDGET_STALE_AFTER_MS

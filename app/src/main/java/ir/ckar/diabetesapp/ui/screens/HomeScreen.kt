@@ -10,12 +10,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +37,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -47,6 +56,8 @@ import ir.ckar.diabetesapp.ui.components.InfoCard
 import ir.ckar.diabetesapp.ui.components.Page
 import ir.ckar.diabetesapp.ui.components.SecondaryButton
 import ir.ckar.diabetesapp.ui.components.Tone
+import ir.ckar.diabetesapp.ui.components.tonePalette
+import androidx.compose.foundation.BorderStroke
 import ir.ckar.diabetesapp.ui.theme.DiabetesTheme
 
 /**
@@ -70,7 +81,10 @@ fun HomeScreen(
     onKetoneNoStrip: () -> Unit = {},
     onOpenLesson: (String) -> Unit = {},
     onAckFamilyMessage: (String) -> Unit = {},
+    onReplyFamilyMessage: (String) -> Unit = {},
     onInstallUpdate: () -> Unit = {},
+    onEnableAlarms: (String) -> Unit = {},
+    onSyncNow: () -> Unit = {},
 ) {
     Page(
         bottomBar = if (!showMainAction) null else {
@@ -101,20 +115,75 @@ fun HomeScreen(
             }
         },
     ) {
-        if (state.dateFa.isNotBlank()) {
+        /* test65: date + small sync button on top. Sync needs no
+           manager PIN; the button is enabled only when not synced
+           and disabled once synced (domain syncButtonState). */
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 state.dateFa,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
             )
+            OutlinedButton(
+                onClick = onSyncNow,
+                enabled = state.syncButtonEnabled,
+                modifier = Modifier.heightIn(min = 48.dp)
+                    .testTag("home_sync_button"),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_sync),
+                    contentDescription = null,
+                )
+                Text(" ${state.syncButtonLabelFa}")
+            }
         }
-
-        state.updateAvailableFa?.let { updateFa ->
-            InfoCard(updateFa, Tone.ACCENT,
-                titleFa = "به‌روزرسانی برنامه", alwaysExpanded = true)
-            BigButton("گرفتن و نصب نسخه تازه",
-                iconRes = R.drawable.ic_check_circle) {
-                onInstallUpdate()
+        state.syncErrorFa?.let { errorFa ->
+            val clipboard = LocalClipboardManager.current
+            var copied by rememberSaveable(errorFa) {
+                mutableStateOf(false)
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("home_sync_error_card"),
+                colors = CardDefaults.cardColors(
+                    containerColor = tonePalette(
+                        Tone.WARN, isDarkHome()).container,
+                    contentColor = tonePalette(
+                        Tone.WARN, isDarkHome()).content,
+                ),
+                border = BorderStroke(
+                    2.dp, tonePalette(Tone.WARN, isDarkHome()).border),
+            ) {
+                Column(
+                    Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "همگام‌سازی نشد",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        errorFa,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    state.syncErrorDetailsFa?.let { details ->
+                        SecondaryButton(
+                            if (copied) "کپی شد" else "کپی جزئیات خطا",
+                            iconRes = R.drawable.ic_share,
+                            modifier = Modifier.fillMaxWidth()
+                                .testTag("copy_sync_error_button"),
+                        ) {
+                            clipboard.setText(
+                                AnnotatedString(details))
+                            copied = true
+                        }
+                    }
+                }
             }
         }
 
@@ -125,7 +194,8 @@ fun HomeScreen(
                 Tone.DANGER, titleFa = "ادامه افت قند", alwaysExpanded = true,
             )
             state.pendingConfirmFa != null -> InfoCard(
-                state.pendingConfirmFa, Tone.WARN, titleFa = "هنوز تزریق نشده",
+                state.pendingConfirmFa, Tone.WARN,
+                titleFa = "معلوم نیست تزریق شده یا نه",
                 alwaysExpanded = true,
             )
             else -> NextStepCard(state.nextStep)
@@ -138,11 +208,47 @@ fun HomeScreen(
         state.safetyTasks.forEach { task ->
             SafetyTaskCard(task, onNavigate)
         }
+        /* test62: every missing alarm/notification permission is
+           shown on Home with its own enable button right under
+           its warning — never one-at-a-time, never below the fold
+           behind other cards. */
+        state.alarmPermissions.forEach { perm ->
+            InfoCard(perm.warningFa, Tone.WARN, titleFa = "آلارم‌ها", alwaysExpanded = true)
+            BigButton(
+                perm.actionFa,
+                iconRes = R.drawable.ic_alarm,
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("home_enable_alarm_${perm.kind}"),
+            ) { onEnableAlarms(perm.kind) }
+        }
         /* test51: routine due items fold into one «کار دیگر» bar;
            tapping opens them. Nothing safety-related is in here. */
         if (state.foldedTasks.isNotEmpty()) {
             FoldedTasksCard(state.foldedTasks, onNavigate)
         }
+
+        /* U54-01: the update card sits BELOW the safety/main
+           action cards — an available update must never push a
+           due safety check off the first screen. */
+        state.updateAvailableFa?.let { updateFa ->
+            InfoCard(updateFa, Tone.ACCENT,
+                titleFa = "به‌روزرسانی برنامه", alwaysExpanded = true)
+            state.updateDownloadFa?.let { progressFa ->
+                Text(progressFa,
+                    style = MaterialTheme.typography.bodyLarge)
+                LinearProgressIndicator(
+                    progress = {
+                        (state.updateDownloadPercent ?: 0) / 100f
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            BigButton("گرفتن و نصب نسخه تازه",
+                iconRes = R.drawable.ic_check_circle) {
+                onInstallUpdate()
+            }
+        }
+
 
         AnimatedVisibility(
             visible = state.familyMessage != null,
@@ -153,28 +259,49 @@ fun HomeScreen(
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("home_family_msg_card"),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    containerColor = tonePalette(
+                        Tone.ACCENT, isDarkHome()).container,
+                    contentColor = tonePalette(
+                        Tone.ACCENT, isDarkHome()).content,
                 ),
+                border = BorderStroke(
+                    1.dp, tonePalette(Tone.ACCENT, isDarkHome()).border),
             ) {
                 Column(
                     Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "پیام از ${msg.senderLabelFa} • ${msg.timeFa}",
+                        "پیام از ${msg.senderLabelFa} • ساعت ${msg.timeFa} تهران",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                     Text(
                         msg.bodyFa,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
-                    SecondaryButton(
-                        "دیدم",
-                        iconRes = R.drawable.ic_check_circle,
-                        modifier = Modifier.fillMaxWidth().testTag("family_msg_ack_button"),
-                    ) { onAckFamilyMessage(msg.id) }
+                    msg.replyToBodyFa?.let {
+                        Text(
+                            "در پاسخ به: «$it»",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SecondaryButton(
+                            "دیدم",
+                            iconRes = R.drawable.ic_check_circle,
+                            modifier = Modifier.weight(1f).testTag("family_msg_ack_button"),
+                        ) { onAckFamilyMessage(msg.id) }
+                        if (msg.canReply) {
+                            SecondaryButton(
+                                "پاسخ بده",
+                                modifier = Modifier.weight(1f)
+                                    .testTag("family_msg_reply_button"),
+                            ) { onReplyFamilyMessage(msg.id) }
+                        }
+                    }
                 }
             }
         }
@@ -188,8 +315,13 @@ fun HomeScreen(
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("home_sync_conflict_card"),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    containerColor = tonePalette(
+                        Tone.WARN, isDarkHome()).container,
+                    contentColor = tonePalette(
+                        Tone.WARN, isDarkHome()).content,
                 ),
+                border = BorderStroke(
+                    2.dp, tonePalette(Tone.WARN, isDarkHome()).border),
             ) {
                 Column(
                     Modifier.padding(14.dp),
@@ -198,12 +330,10 @@ fun HomeScreen(
                     Text(
                         "تعارض ثبت‌ها",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                     Text(
                         it,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                     SecondaryButton(
                         "بررسی دفتر",
@@ -218,17 +348,25 @@ fun HomeScreen(
                 alwaysExpanded = true)
         }
         state.titrationFa?.let {
-            InfoCard(it, Tone.WARN, titleFa = state.titrationTitleFa,
+            InfoCard(
+                it,
+                if (state.titrationNeedsManager) Tone.WARN
+                else Tone.ACCENT,
+                titleFa = state.titrationTitleFa,
                 summaryFa = state.titrationSummaryFa,
                 alwaysExpanded = true)
+            /* test57: deterministic doctor rules apply by
+               themselves; the card's action is the full
+               explanation (evidence + dates), not a manager
+               confirmation. */
+            SecondaryButton("توضیح تغییر و قندها", iconRes = R.drawable.ic_info) {
+                onNavigate(Destination.TITRATION)
+            }
             if (state.titrationNeedsManager) {
                 SecondaryButton("بررسی و تأیید مدیر", iconRes = R.drawable.ic_settings) {
                     onNavigate(Destination.DOCTOR_ORDER)
                 }
             }
-        }
-        state.alarmWarningFa?.let {
-            InfoCard(it, Tone.WARN, titleFa = "آلارم‌ها", alwaysExpanded = true)
         }
         if (!state.hypoInProgress && state.pendingConfirmFa == null &&
             state.basalReturnFa == null && state.glucoseAdviceFa == null
@@ -246,7 +384,13 @@ fun HomeScreen(
             }
         }
         state.glucoseAdviceFa?.let {
-            InfoCard(it, Tone.WARN, titleFa = "توجه قند",
+            InfoCard(
+                it,
+                if (state.glucoseAdviceCritical) Tone.DANGER
+                else Tone.WARN,
+                titleFa = if (state.glucoseAdviceCritical) {
+                    "قند خیلی بالاست — همین حالا"
+                } else "توجه قند",
                 summaryFa = state.glucoseAdviceSummaryFa,
                 alwaysExpanded = true)
             if (state.ketonePrompt) {
@@ -436,14 +580,16 @@ private fun ShortNextStepCard(
     var whyShown by rememberSaveable(titleFa, summaryFa, whyFa) {
         mutableStateOf(false)
     }
-    val colors = when (tone) {
-        Tone.GOOD -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-        else -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    }
+    val palette = tonePalette(tone, isDarkHome())
+    val colors = CardDefaults.cardColors(
+        containerColor = palette.container,
+        contentColor = palette.content,
+    )
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = colors,
         shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(1.dp, palette.border),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
     ) {
         Column(
@@ -451,7 +597,7 @@ private fun ShortNextStepCard(
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            palette.border.copy(alpha = 0.16f),
                             Color.Transparent,
                         )
                     )
@@ -488,7 +634,7 @@ private fun ShortNextStepCard(
                     )
                 }
             }
-            if (!detailFa.isNullOrBlank()) {
+            if (!detailFa.isNullOrBlank() && cardBodyFa(detailFa, summaryFa).isNotBlank()) {
                 AnimatedVisibility(visible = expanded, enter = fadeIn() + expandVertically()) {
                     Text(
                         cardBodyFa(detailFa, summaryFa),
@@ -514,6 +660,19 @@ private fun ShortNextStepCard(
     }
 }
 
+
+/* U54-07: one icon per task kind, derived from the task itself so
+   ExtraTaskUi needs no new field: basal, night/bedtime glucose,
+   two-hour check and generic rechecks read differently at a glance. */
+private fun taskIconRes(task: ExtraTaskUi): Int = when {
+    task.target == Destination.BASAL -> R.drawable.ic_basal
+    task.titleFa.contains("شب") || task.titleFa.contains("خواب") ->
+        R.drawable.ic_alarm
+    task.titleFa.contains("دو ساعت") -> R.drawable.ic_clock
+    task.target == Destination.GLUCOSE -> R.drawable.ic_droplet
+    else -> R.drawable.ic_check_circle
+}
+
 /* test51: a safety due item (hypo/ketone recheck, night check)
  * beyond the main action. Full card, own button, never folded. */
 @Composable
@@ -524,16 +683,29 @@ private fun SafetyTaskCard(
     Card(
         modifier = Modifier.fillMaxWidth().testTag("home_safety_task_card"),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
+            containerColor = tonePalette(
+                Tone.DANGER, isDarkHome()).container,
+            contentColor = tonePalette(
+                Tone.DANGER, isDarkHome()).content,
         ),
         shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(
+            2.dp, tonePalette(Tone.DANGER, isDarkHome()).border),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
     ) {
         Column(
             Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(task.titleFa, style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painterResource(taskIconRes(task)),
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(task.titleFa, style = MaterialTheme.typography.titleLarge)
+            }
             if (task.whyFa.isNotBlank()) {
                 Text(
                     task.whyFa,
@@ -542,7 +714,7 @@ private fun SafetyTaskCard(
             }
             SecondaryButton(
                 task.actionLabelFa,
-                iconRes = R.drawable.ic_clock,
+                iconRes = taskIconRes(task),
                 modifier = Modifier.fillMaxWidth(),
             ) { onNavigate(task.target) }
         }
@@ -563,9 +735,14 @@ private fun FoldedTasksCard(
     Card(
         modifier = Modifier.fillMaxWidth().testTag("home_folded_tasks_card"),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            containerColor = tonePalette(
+                Tone.ACCENT, isDarkHome()).container,
+            contentColor = tonePalette(
+                Tone.ACCENT, isDarkHome()).content,
         ),
         shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(
+            1.dp, tonePalette(Tone.ACCENT, isDarkHome()).border),
     ) {
         Column(
             Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
@@ -612,7 +789,7 @@ private fun FoldedTasksCard(
                         }
                         SecondaryButton(
                             task.actionLabelFa,
-                            iconRes = R.drawable.ic_clock,
+                            iconRes = taskIconRes(task),
                             modifier = Modifier.fillMaxWidth(),
                         ) { onNavigate(task.target) }
                     }
@@ -639,3 +816,10 @@ private fun HomePreview() {
         )
     }
 }
+
+
+@Composable
+private fun isDarkHome(): Boolean =
+    MaterialTheme.colorScheme.background.let {
+        (0.299 * it.red + 0.587 * it.green + 0.114 * it.blue) < 0.5
+    }

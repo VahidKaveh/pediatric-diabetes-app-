@@ -118,6 +118,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             setFamilyDeviceRole = c::setFamilyDeviceRole,
             sendFamilyMessage = c::sendFamilyMessage,
             ackFamilyMessage = c::ackFamilyMessage,
+            replyFamilyMessage = c::replyFamilyMessage,
         )
     }
 }

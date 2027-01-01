@@ -23,6 +23,15 @@ class AlarmReceiver : BroadcastReceiver() {
         NotificationChannels.ensure(context)
         val id = intent.getStringExtra(AlarmScheduler.EXTRA_ID) ?: return
         val registered = AlarmScheduler.byId(context, id)
+        /* Cancelled occurrence (completed on another phone and
+           synced): a queued broadcast must not resurrect it from
+           extras. Only a truly lost registry falls back. */
+        if (registered == null &&
+            AlarmScheduler.wasCancelled(context, id)
+        ) {
+            AlarmScheduler.dismissNotification(context, id)
+            return
+        }
         val alarm = registered ?: ScheduledAlarm(
             id = id,
             kind = intent.getStringExtra(AlarmScheduler.EXTRA_KIND)
@@ -54,19 +63,20 @@ class AlarmReceiver : BroadcastReceiver() {
             attempt = intent.getIntExtra(
                 AlarmScheduler.EXTRA_ATTEMPT, 0),
         )
-        /* test48: a SAFETY alarm (hypo/ketone recheck, insulin
-           confirmation, any urgent occurrence) fires IMMEDIATELY
-           from the local registry — never behind a sync. Sync and
-           reconciliation run after firing and dismiss it if
-           another phone already completed the check. Ordinary
-           alarms keep the bounded pre-fire pull (test35) with a
-           hard total budget, so a check logged on another phone
-           still cancels them before they ring. */
+        /* test48: an IMMEDIATE alarm (hypo/ketone recheck) fires
+           at once from the local registry — never behind a sync.
+           Sync and reconciliation run after firing and dismiss it
+           if another phone already completed the check.
+           test55: insulin confirmation is NOT immediate: it takes
+           the bounded pre-fire pull below (test35) so a dose
+           already logged injected on the server / another phone
+           cancels the card+notification BEFORE it rings on this
+           phone; timeout/offline still fires it (fail-safe). */
         if (alarm.kind == "test") {
             fire(context, alarm, id)
             return
         }
-        if (isSafetyAlarm(alarm.kind, alarm.urgent, alarm.actionKinds)) {
+        if (isImmediateAlarm(alarm.kind, alarm.urgent, alarm.actionKinds)) {
             fire(context, alarm, id, registered = registered != null)
             val pending = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
@@ -268,7 +278,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                         /* test49: re-read; a cancelled ketone alarm
                            must not be reposted from the stale copy. */
                         AlarmScheduler.byId(context, id)?.let {
-                            AlarmNotifications.post(
+                            AlarmScheduler.postIfCurrent(
                                 context, it,
                                 errorFa = "قند ثبت شد؛ کتون را هم " +
                                     "تست کن و در برنامه ثبت کن.",
@@ -279,7 +289,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     }
                 } else {
                     AlarmScheduler.byId(context, id)?.let { alarm ->
-                        AlarmNotifications.post(
+                        AlarmScheduler.postIfCurrent(
                             context, alarm,
                             errorFa = "عدد قند درست نبود؛ " +
                                 "بین ۲۰ تا ۸۰۰ بنویس یا برنامه را باز کن.",
@@ -317,7 +327,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     // shortcut: keep پیگیری alive and say plainly
                     // that the app must be opened.
                     AlarmScheduler.byId(context, id)?.let { alarm ->
-                        AlarmNotifications.post(
+                        AlarmScheduler.postIfCurrent(
                             context, alarm,
                             errorFa = "این تأیید را از اعلان نمی‌شود " +
                                 "ثبت کرد؛ برنامه را باز کن و آنجا " +

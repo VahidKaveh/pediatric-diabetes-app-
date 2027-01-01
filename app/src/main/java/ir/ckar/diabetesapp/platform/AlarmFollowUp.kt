@@ -159,13 +159,25 @@ fun reconcileAlarms(
 
 /**
  * test26/C11: safety alarms fire IMMEDIATELY, never behind a network
- * sync. Hypo recheck, ketone recheck and insulin confirmation are
- * time-critical; a slow/offline sync (15 s + 15 s timeouts, beyond
- * the ~10 s BroadcastReceiver budget) must not delay or swallow
- * them. Sync/reconcile runs after firing and dismisses the alert
- * if another phone already completed the check.
+ * sync. Hypo recheck and ketone recheck are time-critical; a
+ * slow/offline sync (15 s + 15 s timeouts, beyond the ~10 s
+ * BroadcastReceiver budget) must not delay or swallow them.
+ * Sync/reconcile runs after firing and dismisses the alert if
+ * another phone already completed the check.
+ *
+ * test55: insulin confirmation is safety-class for پیگیری, but
+ * NOT immediate-fire. It is a 15-minute-after reminder asking
+ * about a dose that may already be logged injected on the server
+ * / another phone: firing before
+ * the pull rang «انسولین را زدی؟» on every phone first and only
+ * dismissed it after sync. A confirm-only occurrence therefore
+ * takes the bounded pre-fire pull (<=3 s, fail-safe: timeout or
+ * offline still fires); hypo/ketone merged into the same
+ * occurrence keep it immediate.
  */
 val SAFETY_ALARM_KINDS = setOf("hypoRetest", "ketoneRecheck", "confirmInsulin")
+
+val IMMEDIATE_ALARM_KINDS = setOf("hypoRetest", "ketoneRecheck")
 
 fun isSafetyAlarm(
     kind: String,
@@ -175,6 +187,17 @@ fun isSafetyAlarm(
     kind in SAFETY_ALARM_KINDS ||
         actionKinds.any { it in SAFETY_ALARM_KINDS } ||
         (urgent && kind != "test")
+
+/** Fire now, sync after. Confirm-insulin alone is excluded. */
+fun isImmediateAlarm(
+    kind: String,
+    urgent: Boolean = false,
+    actionKinds: List<String> = emptyList(),
+): Boolean =
+    kind in IMMEDIATE_ALARM_KINDS ||
+        actionKinds.any { it in IMMEDIATE_ALARM_KINDS } ||
+        (urgent && kind != "test" && kind != "confirmInsulin" &&
+            actionKinds.none { it == "confirmInsulin" })
 
 /** Non-urgent reminders may pre-check the server, briefly. */
 const val NON_URGENT_PRE_FIRE_SYNC_TIMEOUT_MS = 3_000L
@@ -207,6 +230,12 @@ fun isStaleAlarmNotification(
     postTimeMs: Long = 0L, nowMs: Long = 0L,
 ): Boolean {
     if (tag == "test-alarm") return false
+    /* test55: family/update notifications have their own
+       lifecycle (read receipt / installed version); the alarm
+       sweep must never cancel them. */
+    if (id == 1003 || id == 1004 ||
+        tag?.startsWith("family-") == true || tag == "app-update"
+    ) return false
     // test34: one-shot advice (id 1002, tag advice-*) lives on an
     // alarm channel but is not an alarm occurrence; the sweep used
     // to cancel it on the first refresh. It expires by age only.
@@ -217,8 +246,13 @@ fun isStaleAlarmNotification(
     if (id == notificationId && tag != null && tag in wantedIds) {
         return false
     }
+    /* test55: the confirm channel was missing here — a legacy
+       hash-id «انسولین را زدی؟» notification (no occurrence tag)
+       was never swept and sat in the shade after the dose was
+       logged on the server. */
     val alarmChannel = channelId?.startsWith("alarms") == true ||
         channelId?.startsWith("hypo") == true ||
+        channelId?.startsWith("confirm") == true ||
         channelId?.contains("alarm") == true
     return alarmChannel || id == notificationId
 }

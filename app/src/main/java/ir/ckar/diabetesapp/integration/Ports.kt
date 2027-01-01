@@ -178,6 +178,14 @@ interface PlatformPort {
     fun updateWidget(snapshot: WidgetSnapshot)
     fun enqueueSyncWork()
     fun notifySync(titleFa: String, bodyFa: String)
+    /** test57: one-time notice that a deterministic doctor rule
+     *  changed basal/coefficient (or today's basal is reduced).
+     *  Tapping it must open the titration explanation page
+     *  (Destination.TITRATION), never ANALYSIS. [changeKey] is the
+     *  applied/daily key so each change keeps its own notice. */
+    fun notifyTitrationChange(
+        changeKey: String, titleFa: String, bodyFa: String,
+    ) = notifySync(titleFa, bodyFa)
     /** High-importance follow-up advice (correction dose due,
      *  still-low hypo, ketone step) after a value entered from
      *  the notification/watch, where no screen is being watched. */
@@ -212,6 +220,7 @@ interface PlatformPort {
      *  itself always needs the user's confirmation there. */
     suspend fun downloadAndInstallUpdate(
         url: String, sha256: String, expectedVersionCode: Long,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): String? = "به‌روزرسانی روی این گوشی در دسترس نیست."
 }
 

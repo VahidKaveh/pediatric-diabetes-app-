@@ -46,7 +46,7 @@ fun LogScreen(
     Page {
         ScreenTitle("دفتر ثبت")
         if (entries.isEmpty()) {
-            InfoCard("دفتر هنوز خالی است؛ چیزی گم نشده.", Tone.PLAIN)
+            InfoCard("دفتر هنوز خالی است؛ چیزی گم نشده.", Tone.ACCENT)
         }
         entries.forEach { entry ->
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -98,12 +98,14 @@ fun LogEditScreen(
     entryTitleFa: String,
     currentValueFa: String,
     errorFa: String?,
+    explanationFa: String = "",
     saving: Boolean,
-    onSave: (newValueText: String, reasonFa: String) -> Unit,
+    onSave: (String, String, String) -> Unit,
     onBack: () -> Unit,
 ) {
     var value by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
+    var explanation by remember(explanationFa) { mutableStateOf(explanationFa) }
     Page(
         bottomBar = {
             Row(
@@ -115,7 +117,7 @@ fun LogEditScreen(
                     enabled = value.isNotBlank() && reason.isNotBlank() && !saving,
                     iconRes = R.drawable.ic_check_circle,
                     modifier = Modifier.weight(1.6f),
-                ) { onSave(value, reason) }
+                ) { onSave(value, reason, explanation) }
                 SecondaryButton(
                     "برگرد", iconRes = R.drawable.ic_back,
                     modifier = Modifier.weight(1f),
@@ -124,11 +126,16 @@ fun LogEditScreen(
         },
     ) {
         ScreenTitle("اصلاح ثبت", entryTitleFa)
-        InfoCard("مقدار قبلی در تاریخچه می‌ماند و پاک نمی‌شود. مقدار فعلی: $currentValueFa", Tone.PLAIN)
+        InfoCard("مقدار قبلی در تاریخچه می‌ماند و پاک نمی‌شود. مقدار فعلی: $currentValueFa", Tone.ACCENT)
         ir.ckar.diabetesapp.ui.components.BigNumberField(value, { value = it }, "مقدار درست", decimal = true, errorFa = errorFa)
         androidx.compose.material3.OutlinedTextField(
             value = reason, onValueChange = { reason = it },
             label = { Text("دلیل اصلاح (لازم است)") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+        )
+        androidx.compose.material3.OutlinedTextField(
+            value = explanation, onValueChange = { explanation = it },
+            label = { Text("توضیح (اختیاری)") },
             modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
         )
     }
@@ -187,27 +194,27 @@ fun ReportScreen(
                 }
         }
         if (state.emptyFa != null) {
-            InfoCard(state.emptyFa, Tone.PLAIN)
+            InfoCard(state.emptyFa, Tone.ACCENT)
         } else {
             // test34: three compact sections, not dozens of cards.
             if (state.doctorLinesFa.isNotEmpty()) {
                 InfoCard(
                     state.doctorLinesFa.joinToString("\n"),
-                    Tone.PLAIN, titleFa = "جدول پزشک",
+                    Tone.ACCENT, titleFa = "جدول پزشک",
                     alwaysExpanded = true,
                 )
             }
             if (state.foodLinesFa.isNotEmpty()) {
                 InfoCard(
                     state.foodLinesFa.joinToString("\n"),
-                    Tone.PLAIN, titleFa = "گزارش غذا",
+                    Tone.ACCENT, titleFa = "گزارش غذا",
                     alwaysExpanded = true,
                 )
             }
             if (state.statsLinesFa.isNotEmpty()) {
                 InfoCard(
                     state.statsLinesFa.joinToString("\n"),
-                    Tone.PLAIN, titleFa = "خلاصه",
+                    Tone.ACCENT, titleFa = "خلاصه",
                     alwaysExpanded = true,
                 )
             }
@@ -215,7 +222,7 @@ fun ReportScreen(
                 state.foodLinesFa.isEmpty() &&
                 state.statsLinesFa.isEmpty()) {
                 state.summaryLinesFa.forEach { line ->
-                    InfoCard(line, Tone.PLAIN)
+                    InfoCard(line, Tone.ACCENT)
                 }
             }
         }
