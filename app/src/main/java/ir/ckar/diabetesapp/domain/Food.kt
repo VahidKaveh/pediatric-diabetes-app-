@@ -315,6 +315,63 @@ data class SelectedUnits(
     val carbsG: Double,
 )
 
+/* test67: unusual-amount recheck for EVERY food/snack, not one
+ * item. These are input-error warnings (acknowledge to continue),
+ * never a food restriction and never a doctor dose rule: a single
+ * item beyond 6 reference portions, 1 kg, 1.5 L or 150 g carb, or
+ * a whole selection beyond 2 kg / 3 L, is far outside a child's
+ * ordinary meal and usually a typing slip (12 glasses of milk). */
+const val UNUSUAL_ITEM_FACTOR = 6.0
+const val UNUSUAL_ITEM_GRAMS = 1000.0
+const val UNUSUAL_ITEM_MILLILITERS = 1500.0
+const val UNUSUAL_ITEM_CARBS_G = 150.0
+const val UNUSUAL_TOTAL_GRAMS = 2000.0
+const val UNUSUAL_TOTAL_MILLILITERS = 3000.0
+
+fun unusualFoodAmountsFa(
+    items: List<SelectedFood>, mother: Boolean = false,
+): List<String> {
+    val out = mutableListOf<String>()
+    var totalGrams = 0.0
+    var totalMl = 0.0
+    for (it in items) {
+        if (!it.factor.isFinite() || it.factor <= 0) continue
+        val grams = (it.food.referenceGrams ?: 0.0) * it.factor
+        val ml = (it.food.referenceMilliliters ?: 0.0) * it.factor
+        val carbs = (it.food.carbsTypicalG.takeIf { c ->
+            c.isFinite() && c > 0
+        } ?: 0.0) * it.factor
+        totalGrams += grams
+        totalMl += ml
+        if (it.factor > UNUSUAL_ITEM_FACTOR ||
+            grams > UNUSUAL_ITEM_GRAMS ||
+            ml > UNUSUAL_ITEM_MILLILITERS ||
+            carbs > UNUSUAL_ITEM_CARBS_G
+        ) {
+            out += if (mother) {
+                "مقدار «${it.food.nameFa}» خیلی زیاده؛ مطمئنی درست وارد کردی؟ قبل از تزریق دوباره چک کن."
+            } else {
+                "مقدار «${it.food.nameFa}» غیرعادی است " +
+                    "(${faNum(it.factor, 1)} برابر مقدار مرجع" +
+                    (if (grams > 0) "، حدود ${faNum(grams)} گرم" else "") +
+                    (if (ml > 0) "، حدود ${faNum(ml)} میلی‌لیتر" else "") +
+                    ")؛ مطمئنی درست وارد کردی؟ قبل از تزریق مقدارش را دوباره چک کن و تیک بازبینی را بزن."
+            }
+        }
+    }
+    if (totalGrams > UNUSUAL_TOTAL_GRAMS ||
+        totalMl > UNUSUAL_TOTAL_MILLILITERS
+    ) {
+        out += if (mother) {
+            "جمع خوراکی‌ها خیلی زیاده؛ مطمئنی درست وارد کردی؟ قبل از تزریق دوباره چک کن."
+        } else {
+            "جمع مقدار خوراکی‌ها غیرعادی است؛ مطمئنی درست وارد کردی؟ " +
+                "قبل از تزریق همه مقدارها را دوباره چک کن و تیک بازبینی را بزن."
+        }
+    }
+    return out
+}
+
 /** Total effective units incl. the zero-food cumulative guard. */
 fun selectedEffectiveFoodUnits(items: List<SelectedFood>): SelectedUnits {
     var units = 0.0

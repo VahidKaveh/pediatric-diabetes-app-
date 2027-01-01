@@ -77,23 +77,33 @@ object LegacyKeys {
  */
 fun normalizeLegacyDump(raw: Map<String, String>): Map<String, String> {
     val out = LinkedHashMap(raw)
-    // A legacy token is trusted only beside its own endpoint key.
-    val endpointPrefixes = raw.keys.mapNotNull { legacyPrefix(it, "-api-endpoint") }
-        .toSet()
+    /* test48: endpoint/token move ONLY as a same-origin pair. A
+       neutral endpoint already present blocks a legacy token from
+       another origin; a legacy endpoint records its prefix so
+       only its own token may follow. */
+    var endpointPrefix: String? =
+        if (raw.containsKey(LegacyKeys.API_ENDPOINT)) "" else null
     for ((suffix, target) in LegacyKeys.LEGACY_SUFFIXES) {
         for ((key, value) in raw) {
             if (key == target) continue
             val prefix = legacyPrefix(key, suffix) ?: continue
-            if (suffix == "-api-token" && prefix !in endpointPrefixes) continue
+            if (suffix == "-api-token" && prefix != endpointPrefix) continue
             val current = out[target]
             when {
-                current == null -> out[target] = value
+                current == null -> {
+                    out[target] = value
+                    if (target == LegacyKeys.API_ENDPOINT) {
+                        endpointPrefix = prefix
+                    }
+                }
                 target == LegacyKeys.QUEUE -> mergeQueueJson(current, value)
                     ?.let { out[target] = it }
                 // else: neutral value wins, legacy copy ignored
             }
         }
     }
+    /* A token with no endpoint at all is not a pair: drop it. */
+    if (endpointPrefix == null) out.remove(LegacyKeys.API_TOKEN)
     return out
 }
 
@@ -104,8 +114,12 @@ private fun legacyPrefix(key: String, suffix: String): String? {
 }
 
 fun mergeQueueJson(current: String, legacy: String): String? {
-    val a = Json.parseOrNull(current).asList() ?: return null
-    val b = Json.parseOrNull(legacy).asList() ?: return null
+    /* test48: one corrupt queue must not strand the healthy one. */
+    val a = Json.parseOrNull(current).asList()
+    val b = Json.parseOrNull(legacy).asList()
+    if (a == null && b == null) return null
+    if (a == null) return Json.stringify(b)
+    if (b == null) return Json.stringify(a)
     val seen = HashSet<String>()
     val merged = ArrayList<Any?>()
     for (item in a + b) {
@@ -176,12 +190,22 @@ fun planLegacyMigration(
             notes.add("صف آفلاین قدیمی خوانا نبود و برای بررسی مدیر نگه داشته شد.")
         } else {
             var seq = 0L
+            val identicalCounts = mutableMapOf<String, Int>()
             for (item in items) {
                 val obj = item.asObject() ?: continue
                 val action = obj.str("action") ?: continue
                 var args = obj.obj("args") ?: continue
+                /* test48: id-less items get a STABLE content id so
+                   re-running migration after a crash dedupes
+                   instead of minting a fresh duplicate each time. */
                 val id = args.str("clientMutationId")?.takeIf { it.isNotBlank() }
-                    ?: idGen()
+                    ?: run {
+                        val hash = stableHashHex(
+                            Json.stringify(obj, canonical = true))
+                        val n = identicalCounts.getOrDefault(hash, 0)
+                        identicalCounts[hash] = n + 1
+                        if (n == 0) "legacy-$hash" else "legacy-$hash-$n"
+                    }
                 args = LinkedHashMap(args).apply { put("clientMutationId", id) }
                 var failed = obj.str("failed")
                 if (argsContainPin(args)) {
@@ -282,6 +306,11 @@ fun planLegacyMigration(
         notesFa = notes,
     )
 }
+
+fun stableHashHex(text: String): String =
+    java.security.MessageDigest.getInstance("SHA-256")
+        .digest(text.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }.take(32)
 
 fun parseIsoMs(iso: String): Long? = try {
     java.time.Instant.parse(iso).toEpochMilli()

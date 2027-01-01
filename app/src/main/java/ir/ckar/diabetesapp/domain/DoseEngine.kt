@@ -91,6 +91,104 @@ data class DoseContext(
 
 enum class DoseOutcome { HYPO, NO_SEPARATE, NORMAL, RECHECK, ASK }
 
+/* test61 dose-plausibility safeguard. Guidelines do not define one
+ * universal maximum meal bolus: total daily insulin is individualized
+ * (commonly about 0.4-1.0 U/kg/day, higher in puberty/illness), and
+ * pumps use a clinician-set max-bolus safeguard. These are therefore
+ * APP input-error gates, not a doctor dose rule: above the high line
+ * the caregiver must recheck the inputs; above the hard line the app
+ * issues no automatic injection instruction at all. 600 mg/dL is the
+ * ISPAD HHS biochemical threshold and needs urgent ketone/clinical
+ * assessment if real. 300 g carbohydrate in one meal is far above a
+ * typical adolescent's whole-day mean intake (~213 g/day). */
+const val DOSE_HIGH_GLUCOSE = 400.0
+const val DOSE_HARD_GLUCOSE = 600.0
+const val DOSE_HIGH_FOOD_UNITS = 10.0       // 150 g carbohydrate
+const val DOSE_HARD_FOOD_UNITS = 20.0       // 300 g carbohydrate
+const val DOSE_HIGH_UNITS = 20.0
+const val DOSE_HARD_UNITS = 35.0
+
+enum class DoseSafetyLevel { NONE, HIGH, HARD }
+enum class DoseSafetyReason { GLUCOSE, FOOD, DOSE }
+
+fun doseSafetyLevel(
+    glucose: Double, foodUnits: Double, formulaUnits: Double,
+): Pair<DoseSafetyLevel, List<DoseSafetyReason>> {
+    val hard = mutableListOf<DoseSafetyReason>()
+    val high = mutableListOf<DoseSafetyReason>()
+    when {
+        glucose.isFinite() && glucose >= DOSE_HARD_GLUCOSE ->
+            hard += DoseSafetyReason.GLUCOSE
+        glucose.isFinite() && glucose >= DOSE_HIGH_GLUCOSE ->
+            high += DoseSafetyReason.GLUCOSE
+    }
+    when {
+        foodUnits.isFinite() && foodUnits > DOSE_HARD_FOOD_UNITS ->
+            hard += DoseSafetyReason.FOOD
+        foodUnits.isFinite() && foodUnits > DOSE_HIGH_FOOD_UNITS ->
+            high += DoseSafetyReason.FOOD
+    }
+    when {
+        formulaUnits.isFinite() && formulaUnits > DOSE_HARD_UNITS ->
+            hard += DoseSafetyReason.DOSE
+        formulaUnits.isFinite() && formulaUnits > DOSE_HIGH_UNITS ->
+            high += DoseSafetyReason.DOSE
+    }
+    return when {
+        hard.isNotEmpty() -> DoseSafetyLevel.HARD to (hard + high).distinct()
+        high.isNotEmpty() -> DoseSafetyLevel.HIGH to high
+        else -> DoseSafetyLevel.NONE to emptyList()
+    }
+}
+
+/** Father/full wording for a hard block. Numbers stay visible. */
+fun doseHardBlockFa(
+    glucose: Double, foodUnits: Double, formulaUnits: Double,
+    reasons: List<DoseSafetyReason>,
+): String {
+    val causes = reasons.joinToString("؛ ") {
+        when (it) {
+            DoseSafetyReason.GLUCOSE ->
+                "قند ${faNum(glucose)} به مرز بحرانی ۶۰۰ رسیده یا از آن گذشته"
+            DoseSafetyReason.FOOD ->
+                "کربوهیدرات غذا ${faNum(foodUnits * 15, 1)} گرم است و از ۳۰۰ گرم بیشتر است"
+            DoseSafetyReason.DOSE ->
+                "دوز حساب‌شده ${faNum(formulaUnits, 1)} واحد است و از سقف ایمنی برنامه (۳۵ واحد) بیشتر است"
+        }
+    }
+    val urgent = if (DoseSafetyReason.GLUCOSE in reasons) {
+        " همین حالا قند را دوباره بگیر؛ اگر باز ۶۰۰ یا بالاتر بود یا دستگاه HI نشان داد، فوراً کتون را چک کن و با تیم درمان تماس بگیر. اگر استفراغ، نفس‌کشیدن سخت یا خواب‌آلودگی غیرعادی دارد، منتظر تست نمان و با اورژانس تماس بگیر."
+    } else ""
+    return "مطمئنی درست وارد کردی؟ این دوز استاندارد نیست و برنامه دوز خودکار نمی‌دهد؛ نزن. علت: $causes. مقدار غذا و قند را دوباره چک کن؛ اگر واقعاً همین است، برای دوز از پزشک یا تیم درمان بپرس.$urgent"
+}
+
+/** Mother wording: one simple action, no formula jargon. */
+fun doseHardBlockMotherFa(reasons: List<DoseSafetyReason>): String =
+    if (DoseSafetyReason.GLUCOSE in reasons) {
+        "قند خیلی بالاست؛ دوز برنامه رو نزن. همین حالا دوباره قند رو بگیر. اگه باز همین‌قدر بالاست، کتون رو چک کن و فوری با تیم درمان تماس بگیر. اگه استفراغ، نفس‌کشیدن سخت یا خواب‌آلودگی غیرعادی داره، منتظر نمون و با اورژانس تماس بگیر."
+    } else {
+        "برنامه دوز نمی‌ده؛ این حساب رو نزن. مقدار غذا و قند رو دوباره چک کن. اگه درست وارد کردی، برای دوز از تیم درمان بپرس."
+    }
+
+fun doseHighWarningFa(
+    glucose: Double, foodUnits: Double, formulaUnits: Double,
+    reasons: List<DoseSafetyReason>, mother: Boolean = false,
+): String {
+    if (mother) {
+        return "اول دوباره چک کن: قند یا مقدار غذا از معمول بالاتره. قبل از تزریق، قند و مقدار غذا رو دوباره چک کن. این دوز معمول نیست."
+    }
+    val causes = reasons.joinToString("؛ ") {
+        when (it) {
+            DoseSafetyReason.GLUCOSE -> "قند ${faNum(glucose)}"
+            DoseSafetyReason.FOOD ->
+                "کربوهیدرات ${faNum(foodUnits * 15, 1)} گرم"
+            DoseSafetyReason.DOSE ->
+                "دوز حساب‌شده ${faNum(formulaUnits, 1)} واحد"
+        }
+    }
+    return "مطمئنی درست وارد کردی؟ $causes از محدوده معمول برنامه بالاتر است و این دوز استانداردِ معمول نیست. قبل از تزریق، قند، مقدار غذا و واحدها را دوباره چک کن و تیک بازبینی را بزن."
+}
+
 data class DoseResult(
     val outcome: DoseOutcome,
     val suggestedUnits: Double,
@@ -110,7 +208,78 @@ data class DoseResult(
     val iobTrust: Double,
     val ketoneAlert: Boolean,
     val warningsFa: List<String>,
+    val safetyLevel: DoseSafetyLevel = DoseSafetyLevel.NONE,
+    val safetyReasons: List<DoseSafetyReason> = emptyList(),
 )
+
+/**
+ * One wording standard for every meal/snack dose card.
+ *
+ * The rounded FORMULA value and the ACTIONABLE value are different
+ * concepts: ASK/RECHECK deliberately carry suggestedUnits=0, and an
+ * active-insulin reduction can lower the final dose. The card must
+ * never call either of those values «بعد از گرد کردن»; rounding is
+ * always raw -> normalFinalUnits (minus any fat/protein step, which
+ * is added after rounding). This was the 2026-12-31 screenshot bug:
+ * raw 0.73 correctly rounded to 1, but the ASK gate's actionable 0
+ * was printed as the rounding result.
+ */
+fun doseCalculationDetailFa(
+    result: DoseResult,
+    carbsG: Double,
+    foodUnits: Double,
+    glucose: Double,
+    roundingStep: Double,
+    mergedCorrection: Boolean = false,
+): String {
+    val roundedFormula = (result.normalFinalUnits -
+        result.fatProteinExtraUnits).coerceAtLeast(0.0)
+    val fatFa = if (result.fatProteinExtraUnits > 0) {
+        "؛ اضافه چربی/پروتئین ${faNum(result.fatProteinExtraUnits)} " +
+            "واحد بعد از گرد کردن اضافه شد و فرمول کامل " +
+            "${faNum(result.normalFinalUnits)} واحد شد"
+    } else ""
+    val finalFa = when {
+        result.safetyLevel == DoseSafetyLevel.HARD ->
+            " این عدد فقط برای چک‌کردن ورودی‌هاست و دستور تزریق " +
+                "نیست؛ الان صفر واحد بزن تا قند و مقدار غذا دوباره " +
+                "روشن شود."
+        result.outcome == DoseOutcome.HYPO ->
+            " این عدد فقط حساب غذاست و دستور تزریق نیست؛ الان " +
+                "صفر واحد بزن، اول افت را درمان کن و بعد از قند " +
+                "تازه دوباره حساب کن."
+        result.outcome == DoseOutcome.ASK ||
+            result.outcome == DoseOutcome.RECHECK ->
+            " این صفرِ اقدام است، نه نتیجه گرد کردن؛ تا روشن‌شدن " +
+                "دلیل بالا خودکار تزریق نکن."
+        result.suggestedUnits != result.normalFinalUnits -> {
+            val activeFa = result.activeInsulin?.takeIf { it > 0 }?.let {
+                " چون انسولین قبلی هنوز حدود ${faNum(it, 1)} واحد " +
+                    "اثر فعال دارد،"
+            } ?: ""
+            "$activeFa دوز نهایی اقدام ${faNum(result.suggestedUnits)} " +
+                "واحد است؛ این کم‌کردن برای روی‌هم نیفتادن " +
+                "انسولین‌هاست، نه نتیجه گرد کردن و نه دستور " +
+                "جداگانه پزشک."
+        }
+        else -> ""
+    }
+    return "جمع کربوهیدرات ${faNum(carbsG, 1)} گرم" +
+        " (${faNum(foodUnits, 1)} واحد غذا). " +
+        "فرمول: غذا ${faNum(result.foodInsulin, 2)} واحد" +
+        (if (result.correction > 0) {
+            " + اصلاحی ${faNum(result.correction, 2)} واحد برای " +
+                "قند ${faNum(glucose)}"
+        } else "") +
+        "؛ جمع خام ${faNum(result.raw, 2)} واحد و بعد از گرد کردن " +
+        "${faNum(roundedFormula)} واحد$fatFa. " +
+        roundingExplanationFa(result.raw, roundingStep, glucose) +
+        finalFa +
+        (if (mergedCorrection) {
+            " اصلاحی کارت قبلی جدا تزریق نشد و همین‌جا با غذا " +
+                "یکجا حساب شد."
+        } else "")
+}
 
 /**
  * Single shared correction formula for all dose paths (with meal,
@@ -139,6 +308,48 @@ fun calculateDose(
     ctx: DoseContext,
 ): DoseResult {
     val coefficient = s.coefficients[meal] ?: Double.NaN
+    if (glucose.isFinite() && glucose >= DOSE_HARD_GLUCOSE) {
+        /* test67 (glucose 850 test): the block is correct, but the
+           card must show the REAL formula numbers for rechecking
+           the inputs — zeroed food/correction/raw hid why it
+           blocked and looked like a calculation bug. Suggested
+           stays 0: the numbers are evidence, not an instruction. */
+        val safeCoeff = coefficient.takeIf {
+            it.isFinite() && it > 0
+        } ?: 0.0
+        val safeFoodUnits = foodUnits.takeIf {
+            it.isFinite() && it >= 0
+        } ?: 0.0
+        val hardFoodInsulin = safeFoodUnits * safeCoeff
+        val hardCorrection = if (ctx.glucoseContextOnly) 0.0 else {
+            computeCorrectionRaw(
+                glucose, s.threshold, s.correctionDivisor, safeCoeff)
+        }
+        val hardRaw = hardFoodInsulin + hardCorrection
+        val hardNormal = if (s.roundingStep.isFinite() &&
+            s.roundingStep > 0
+        ) {
+            max(0.0, roundDoctor(
+                hardRaw, s.roundingStep, glucose, s.threshold))
+        } else 0.0
+        val (_, reasons) = doseSafetyLevel(
+            glucose, safeFoodUnits, maxOf(hardRaw, hardNormal))
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = hardNormal, learningSuggestion = null,
+            normalFinalUnits = hardNormal,
+            foodInsulin = hardFoodInsulin, correction = hardCorrection,
+            fatProteinExtraUnits = 0.0, raw = hardRaw,
+            roundedUp = hardNormal > hardRaw,
+            exactThreshold = false,
+            reasonFa = doseHardBlockFa(
+                glucose, safeFoodUnits, hardNormal, reasons),
+            activeInsulin = null, minutesSinceRapid = null,
+            duplicateWarning = false, ketoneAlert = true,
+            warningsFa = emptyList(), iobTrust = 1.0,
+            safetyLevel = DoseSafetyLevel.HARD, safetyReasons = reasons,
+        )
+    }
     /* Every number that can reach the suggested dose is validated: a
        corrupt setting becomes ASK, never a NaN/negative dose. */
     if (!coefficient.isFinite() || coefficient <= 0 ||
@@ -285,15 +496,21 @@ fun calculateDose(
     val ketoneAlert = glucose >= s.ketoneThreshold
     if (ketoneAlert) {
         /* test29: neutral — whether a correction is given is the
-           correction decision's sentence, never this warning's. */
-        warningsFa += "قند بالاست؛ ۲ ساعت دیگر قند را دوباره بگیر. " +
-            "اگر آن موقع هم بالا بود یا بیمار بود یا علامت داشت، کتون تست می‌شود."
+           correction decision's sentence, never this warning's.
+           test61: at/above the high-input line, ketone checking is
+           now, not deferred to the two-hour recheck. */
+        warningsFa += if (glucose >= DOSE_HIGH_GLUCOSE) {
+            "قند خیلی بالاست؛ همین حالا کتون را چک کن و اگر علامت دارد یا کتون مثبت است با تیم درمان تماس بگیر."
+        } else {
+            "قند بالاست؛ ۲ ساعت دیگر قند را دوباره بگیر. " +
+                "اگر آن موقع هم بالا بود یا بیمار بود یا علامت داشت، کتون تست می‌شود."
+        }
     }
-    if (glucose > 400) {
-        warningsFa += "قند خیلی بزرگ است. یک صفر اضافه ننوشتی؟"
-    }
-    if (foodUnits > 10) {
-        warningsFa += "جمع غذا خیلی زیاد است. مقدارها درست است؟"
+    val (safetyLevel, safetyReasons) = doseSafetyLevel(
+        glucose, foodUnits, maxOf(raw, normalFinalUnits))
+    if (safetyLevel == DoseSafetyLevel.HIGH) {
+        warningsFa += doseHighWarningFa(
+            glucose, foodUnits, normalFinalUnits, safetyReasons)
     }
     if (ctx.hasUnknownCarbs) {
         warningsFa += "خوراکی نامشخص در حساب نیامده و صفر حساب نشده است؛ " +
@@ -345,6 +562,24 @@ fun calculateDose(
         suggestedUnits > 0 && nearestPastRapidMinutes != null &&
             nearestPastRapidMinutes < s.duplicateHours * 60
 
+    if (safetyLevel == DoseSafetyLevel.HARD &&
+        glucose >= s.hypoThreshold
+    ) {
+        return DoseResult(
+            outcome = DoseOutcome.ASK, suggestedUnits = 0.0,
+            formulaUnits = normalFinalUnits, learningSuggestion = null,
+            normalFinalUnits = normalFinalUnits,
+            foodInsulin = foodInsulin, correction = correction,
+            fatProteinExtraUnits = fatExtraStep, raw = raw,
+            roundedUp = roundedUp, exactThreshold = exactThreshold,
+            reasonFa = doseHardBlockFa(
+                glucose, foodUnits, normalFinalUnits, safetyReasons),
+            activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
+            duplicateWarning = false, ketoneAlert = ketoneAlert,
+            warningsFa = emptyList(), iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
+        )
+    }
     if (glucose < s.hypoThreshold) {
         return DoseResult(
             outcome = DoseOutcome.HYPO, suggestedUnits = 0.0,
@@ -353,10 +588,17 @@ fun calculateDose(
             foodInsulin = foodInsulin, correction = correction,
             fatProteinExtraUnits = fatExtraStep, raw = raw,
             roundedUp = roundedUp, exactThreshold = exactThreshold,
-            reasonFa = "قند زیر حد افت است. اول حالت افت قند را روشن کن.",
+            reasonFa = "قند ${faNum(glucose)} زیر حد افت " +
+                "${faNum(s.hypoThreshold)} است؛ انسولین نزن. اول " +
+                "حدود ۱۵ گرم کربوهیدرات سریع بده (مثلاً ۱۲۰ " +
+                "میلی‌لیتر آبمیوه معمولی)، ۱۵ دقیقه بعد دوباره قند " +
+                "بگیر و اگر هنوز زیر ${faNum(s.hypoThreshold)} بود " +
+                "تکرار کن. بعد از برگشت قند، غذا و دوز را با قند " +
+                "تازه دوباره حساب کن.",
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = false, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
         )
     }
 
@@ -375,6 +617,7 @@ fun calculateDose(
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = false, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
         )
     }
 
@@ -436,6 +679,7 @@ fun calculateDose(
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = true, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
         )
     }
     if (ctx.unverifiedRecentRapid && normalFinalUnits > 0) {
@@ -452,6 +696,7 @@ fun calculateDose(
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = true, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
         )
     }
     /* test47: an unconfirmed insulin or an already-injected
@@ -478,6 +723,7 @@ fun calculateDose(
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = true, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
         )
     }
 
@@ -514,6 +760,7 @@ fun calculateDose(
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = false, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
         )
     }
     if (meal != MealKey.SNACK) {
@@ -616,6 +863,7 @@ fun calculateDose(
             duplicateWarning = duplicateWarning,
             ketoneAlert = ketoneAlert, warningsFa = warningsFa,
             iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
         )
     }
 
@@ -657,6 +905,7 @@ fun calculateDose(
             activeInsulin = null, minutesSinceRapid = minutesSinceRapid,
             duplicateWarning = false, ketoneAlert = ketoneAlert,
             warningsFa = warningsFa, iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
         )
     }
 
@@ -757,6 +1006,7 @@ fun calculateDose(
             duplicateWarning = duplicateWarning,
             ketoneAlert = ketoneAlert, warningsFa = warningsFa,
             iobTrust = 1.0,
+            safetyLevel = safetyLevel, safetyReasons = safetyReasons,
         )
     }
 
@@ -825,6 +1075,7 @@ fun calculateDose(
         minutesSinceRapid = advice.minutesSinceRapid,
         duplicateWarning = duplicateWarning, ketoneAlert = ketoneAlert,
         warningsFa = warningsFa, iobTrust = advice.iobTrust,
+        safetyLevel = safetyLevel, safetyReasons = safetyReasons,
     )
 }
 

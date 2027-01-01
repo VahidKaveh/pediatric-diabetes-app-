@@ -21,14 +21,12 @@ enum class FamilyDeviceRole(val wire: String, val labelFa: String) {
         fun inferFromDeviceName(name: String?): FamilyDeviceRole? {
             val n = name?.trim()?.lowercase() ?: return null
             return when {
-                /* test45: the family phones are paired under the
-                   parents' own names; without this the mother's
-                   phone had no role and targeted messages could
-                   silently miss her. */
-                n.contains("مادر") || n.contains("ندا") ||
-                    n.contains("mother") || n.contains("mom") -> MOTHER
-                n.contains("پدر") || n.contains("وهاب") ||
-                    n.contains("father") || n.contains("dad") -> FATHER
+                /* Role words only (مادر/پدر/mother/father) — real
+                   family names never live in source. A phone
+                   paired under a personal name gets its role from
+                   the explicit stored choice instead. */
+                n.contains("مادر") || n.contains("mother") -> MOTHER
+                n.contains("پدر") || n.contains("father") -> FATHER
                 n.contains("کودک") || n.contains("child") || n.contains("kid") -> CHILD
                 else -> null
             }
@@ -44,7 +42,19 @@ data class FamilyMessage(
     val readBy: Map<String, Long> = emptyMap(),
     val senderLabelFa: String = "مدیر",
     val senderDeviceId: String? = null,
+    val senderRole: FamilyDeviceRole? = null,
+    val replyToId: String? = null,
+    val serverAtMs: Long? = null,
+    val ackedByDevices: List<String> = emptyList(),
 ) {
+    /** Authoritative display instant: server stamp when known.
+       Epoch values are timezone-free; every UI rendering converts
+       this instant explicitly to Asia/Tehran. */
+    val displayAtMs: Long get() = serverAtMs ?: createdAtMs
+
+    fun isOwn(deviceId: String?): Boolean =
+        !deviceId.isNullOrBlank() && senderDeviceId == deviceId
+
     fun isForRole(role: FamilyDeviceRole): Boolean =
         targetRole == FamilyDeviceRole.ALL || targetRole == role
 
@@ -55,6 +65,7 @@ data class FamilyMessage(
      *  resurrect as unread. */
     fun isReadBy(role: FamilyDeviceRole, deviceId: String? = null): Boolean {
         if (deviceId.isNullOrBlank()) return role.wire in readBy
+        if (ackedByDevices.isNotEmpty()) return deviceId in ackedByDevices
         val own = "${role.wire}@$deviceId"
         if (own in readBy) return true
         val anyDeviceReceipt = readBy.keys.any {
@@ -69,18 +80,30 @@ data class FamilyMessage(
         readBy = readBy + (role.wire to atMs) +
             if (deviceId.isNullOrBlank()) emptyMap()
             else mapOf("${role.wire}@$deviceId" to atMs),
+        ackedByDevices = if (deviceId.isNullOrBlank()) ackedByDevices
+            else (ackedByDevices + deviceId).distinct(),
     )
 
-    fun receiptFa(): String = when (targetRole) {
+    fun receiptFa(nowMs: Long = System.currentTimeMillis()): String {
+        fun stamp(at: Long): String =
+            if (tehranDayKey(at) == tehranDayKey(nowMs)) {
+                "ساعت ${tehranTimeFa(at)} تهران"
+            } else {
+                "${formatJalaliFa(at, false)} ساعت ${tehranTimeFa(at)} تهران"
+            }
+        return when (targetRole) {
         FamilyDeviceRole.ALL -> {
             val seen = listOf(FamilyDeviceRole.MOTHER, FamilyDeviceRole.FATHER, FamilyDeviceRole.CHILD)
                 .filter { it.wire in readBy }
             if (seen.isEmpty()) "در انتظار دیدن"
-            else "دیده شده توسط: " + seen.joinToString("، ") { it.labelFa }
+            else "دیده شد: " + seen.joinToString("، ") {
+                "${it.labelFa} ${stamp(readBy.getValue(it.wire))}"
+            }
         }
         else -> {
             val at = readBy[targetRole.wire]
-            if (at != null) "دیده شد (${tehranTimeFa(at)})" else "در انتظار دیدن"
+            if (at != null) "دیده شد ${stamp(at)}" else "در انتظار دیدن"
+        }
         }
     }
 }
@@ -96,6 +119,10 @@ fun familyMessageToMap(msg: FamilyMessage): Map<String, Any?> = mapOf(
     "readBy" to msg.readBy,
     "senderLabelFa" to msg.senderLabelFa,
     "senderDeviceId" to msg.senderDeviceId,
+    "senderRole" to msg.senderRole?.wire,
+    "replyToId" to msg.replyToId,
+    "serverAtMs" to msg.serverAtMs,
+    "ackedByDevices" to msg.ackedByDevices,
 )
 
 /** Exact Long from Number or JsonNumber (the wire codec's number
@@ -140,6 +167,13 @@ fun familyMessageFromMap(m: Map<String, Any?>?): FamilyMessage? {
         readBy = readBy,
         senderLabelFa = sender,
         senderDeviceId = m["senderDeviceId"] as? String,
+        senderRole = FamilyDeviceRole.fromWire(m["senderRole"] as? String)
+            ?.takeIf { it != FamilyDeviceRole.ALL },
+        replyToId = (m["replyToId"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
+        serverAtMs = exactLongOrNull(m["serverAtMs"])?.takeIf { it > 0 },
+        ackedByDevices = (m["ackedByDevices"] as? List<*>)
+            ?.mapNotNull { (it as? String)?.takeIf { id -> id.isNotBlank() } }
+            ?.distinct().orEmpty(),
     )
 }
 
@@ -159,16 +193,28 @@ fun mergeFamilyMessages(
                 val cur = mergedRead[role]
                 mergedRead[role] = if (cur == null) ts else minOf(cur, ts)
             }
+            val serverAt = listOfNotNull(prev.serverAtMs, m.serverAtMs)
+                .maxOrNull()
             byId[m.id] = prev.copy(
                 readBy = mergedRead,
-                createdAtMs = maxOf(prev.createdAtMs, m.createdAtMs),
+                createdAtMs = serverAt ?: minOf(prev.createdAtMs, m.createdAtMs),
+                senderRole = prev.senderRole ?: m.senderRole,
+                replyToId = prev.replyToId ?: m.replyToId,
+                serverAtMs = serverAt,
+                senderDeviceId = listOf(m.senderDeviceId, prev.senderDeviceId)
+                    .firstOrNull { !it.isNullOrBlank() && it != "local-device" }
+                    ?: prev.senderDeviceId ?: m.senderDeviceId,
+                ackedByDevices = (prev.ackedByDevices + m.ackedByDevices)
+                    .distinct(),
+                senderLabelFa = if (prev.senderRole != null) prev.senderLabelFa
+                    else m.senderLabelFa,
             )
         }
     }
     /* test48: the 20 cap applies to READ history only. An unread
        message (mother offline since 08:00, 20 newer messages) is
        never evicted by newer traffic. */
-    val sorted = byId.values.sortedByDescending { it.createdAtMs }
+    val sorted = byId.values.sortedByDescending { it.displayAtMs }
     fun unread(m: FamilyMessage): Boolean = when (m.targetRole) {
         FamilyDeviceRole.ALL -> listOf(
             FamilyDeviceRole.MOTHER, FamilyDeviceRole.FATHER,
@@ -189,7 +235,7 @@ fun mergeFamilyMessages(
     val keptRead = sorted.filter { !unread(it) }
         .take(MAX_FAMILY_MESSAGES)
     return (keptUnread + keptRead)
-        .sortedByDescending { it.createdAtMs }
+        .sortedByDescending { it.displayAtMs }
 }
 
 /**
@@ -206,6 +252,9 @@ fun isFamilyMessageRecipient(
     roleExplicit: Boolean = true,
     deviceId: String? = null,
 ): Boolean {
+    /* test61: the sending phone never cards/notifies its own
+       message, even for ALL or when its stored role was wrong. */
+    if (msg.isOwn(deviceId)) return false
     /* test49: ALL reaches a phone with no chosen role too;
        targeted messages still wait for an explicit role. */
     if (!roleExplicit) {
@@ -215,22 +264,82 @@ fun isFamilyMessageRecipient(
             })
     }
     return when (msg.targetRole) {
-        /* ALL reaches every phone incl. sender (test36 family
-           test message must be visible on the sending phone). */
+        /* ALL reaches every other phone; sender sees it only in
+           the sent/receipt list, never as an incoming card. */
         FamilyDeviceRole.ALL -> !msg.isReadBy(deviceRole, deviceId)
         else -> msg.targetRole == deviceRole &&
             !msg.isReadBy(msg.targetRole, deviceId)
     }
 }
 
-/** First unread message targeted at [deviceRole], if any. */
+/** Oldest unread message targeted at [deviceRole], if any.
+ * A second message queues behind the first instead of replacing it. */
 fun nextUnreadMessageFor(
     messages: List<FamilyMessage>,
     deviceRole: FamilyDeviceRole,
     deviceId: String? = null,
     roleExplicit: Boolean = true,
 ): FamilyMessage? = messages
-    .sortedByDescending { it.createdAtMs }
+    .sortedBy { it.displayAtMs }
     .firstOrNull {
         isFamilyMessageRecipient(it, deviceRole, roleExplicit, deviceId)
     }
+
+/** Server-reported active (paired, role-bound, not revoked) phones. */
+data class FamilyPresence(
+    val counts: Map<FamilyDeviceRole, Int> = emptyMap(),
+    val known: Boolean = false,
+) {
+    fun count(role: FamilyDeviceRole): Int = counts[role] ?: 0
+    fun isActive(role: FamilyDeviceRole): Boolean = count(role) > 0
+
+    /** A target is selectable only when another active phone can
+     * receive it. Unknown presence (offline/old server) stays
+     * permissive locally; the server still validates on send. */
+    fun canSendTo(
+        target: FamilyDeviceRole,
+        ownRole: FamilyDeviceRole,
+        roleExplicit: Boolean,
+    ): Boolean {
+        if (!known) return true
+        if (target == FamilyDeviceRole.ALL) {
+            val total = listOf(
+                FamilyDeviceRole.MOTHER, FamilyDeviceRole.FATHER,
+                FamilyDeviceRole.CHILD,
+            ).sumOf { count(it) }
+            return total - (if (roleExplicit) 1 else 0) > 0
+        }
+        val others = count(target) -
+            if (roleExplicit && target == ownRole) 1 else 0
+        return others > 0
+    }
+}
+
+/* ---------- test63: chat paging, newest batch on top ----------
+ * Input is chronological (oldest first, as the controller sorts
+ * by displayAtMs). The screen shows the last [visibleCount]
+ * messages grouped in batches of [pageSize]: the newest batch
+ * first (top of the screen), then older batches below it.
+ * Inside each batch the order stays chronological (oldest to
+ * newest) so a conversation reads naturally. «نمایش بیشتر»
+ * grows visibleCount by one page; the batches already shown
+ * never reshuffle. */
+const val FAMILY_MESSAGE_PAGE_SIZE = 5
+
+fun <T> familyMessageVisibleBatches(
+    messagesChronological: List<T>,
+    visibleCount: Int,
+    pageSize: Int = FAMILY_MESSAGE_PAGE_SIZE,
+): List<List<T>> {
+    if (messagesChronological.isEmpty() || visibleCount <= 0 ||
+        pageSize <= 0) return emptyList()
+    val visible = messagesChronological.takeLast(visibleCount)
+    val batches = mutableListOf<List<T>>()
+    var end = visible.size
+    while (end > 0) {
+        val start = maxOf(0, end - pageSize)
+        batches += visible.subList(start, end).toList()
+        end = start
+    }
+    return batches
+}

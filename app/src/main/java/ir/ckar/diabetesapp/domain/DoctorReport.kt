@@ -91,7 +91,10 @@ private fun compactClinicalNotes(dayLogs: List<LogEntry>): List<String> {
     val internal = listOf(
         "محاسبه", "حساب:", "entry", "سرور", "ثبت شد", "تأیید کرد",
         "تایید کرد", "برنامه", "ضریب", "فرمول", "گرد شد", "اصلاحی =",
-        "اصلاحی=", "گفته نشد", "دقیق تزریق", "دفتر", "همگام", "وهاب", "ندا", "محمد",
+        "اصلاحی=", "گفته نشد", "دقیق تزریق", "دفتر", "همگام",
+        /* Generic role words only — no real family names in
+           source; a clause naming who acted is internal. */
+        "مادر", "پدر", "کودک",
     )
     val out = mutableListOf<String>()
     for (e in dayLogs) {
@@ -104,7 +107,8 @@ private fun compactClinicalNotes(dayLogs: List<LogEntry>): List<String> {
             if (internal.any { clause.contains(it) }) continue
             val isClinical = clinical.any { clause.contains(it) }
             if (!isClinical) continue
-            val clean = clause
+            val clean = displayDatesFa(clause,
+                tehranParts(e.occurredAtMs).year)
                 .replace(Regex("\\(entry[^)]*\\)"), "")
                 .replace(Regex("\\s+"), " ").trim()
                 .take(45)
@@ -284,11 +288,16 @@ fun doctorTableRows(
                 it.kind == EntryKind.MEAL && !it.isPostMealCorrection &&
                     it.meal != MealKey.SNACK && it.occurredAtMs > mealAt
             }.minOfOrNull { it.occurredAtMs } ?: Long.MAX_VALUE
+            /* S54-06: the after-meal cell is the two-hour check
+               only, 90..150 min after the meal (same window as
+               titration). Earlier/later readings — bedtime check
+               included — are not silently relabelled two-hour;
+               they fall through to «قندهای دیگر» in the notes. */
             return take(readings.filter { r ->
                 r.atMs > mealAt && r.atMs < nextMainAt &&
-                    (!r.label.trim().startsWith("قبل") || r.label.trim() == "قبل خواب") && (
-                    r.atMs - mealAt in 60 * 60_000L..300 * 60_000L ||
-                    (key == MealKey.DINNER && r.label.trim() == "قبل خواب"))
+                    (!r.label.trim().startsWith("قبل") ||
+                        r.label.trim() == "قبل خواب") &&
+                    r.atMs - mealAt in 90 * 60_000L..150 * 60_000L
             })
         }
         /* test48: each correction is attributed EXACTLY once —
@@ -390,8 +399,25 @@ fun doctorTableRows(
         }.let { if (it.isBlank()) "" else "انسولین دیگر: $it" }
         /* Structured insulin/reading notes are never silently
            cut; if the cap ever bites it is marked. */
-        val structuredNotes = listOf(extraInsulinFa, extraFa)
-            .filter { it.isNotBlank() }.distinct()
+        /* S54-15: a reduced basal must explain itself in the
+           report; a missed basal is a clinical fact, not an
+           empty row. */
+        val basalReducedFa = basalEntries
+            .filter { it.basalReducedForLowGlucose }
+            .joinToString("، ") { e ->
+                "پایه به‌خاطر قند پایین" +
+                    (e.basalLowGlucose?.let { " (${faNum(it)})" }
+                        ?: "") +
+                    " کمتر شد: ${faNumTrim(e.basalUnits!!)} واحد"
+            }
+        val basalMissedFa = if (basalEntries.isEmpty() &&
+            occurredDayLogs.any {
+                it.kind == EntryKind.BASAL && it.status == "missed"
+            }
+        ) "پایه زده نشد" else ""
+        val structuredNotes = listOf(
+            basalReducedFa, basalMissedFa, extraInsulinFa, extraFa,
+        ).filter { it.isNotBlank() }.distinct()
         val clinicalNotes = compactClinicalNotes(occurredDayLogs)
             .filter { it !in structuredNotes }
         val notesFull = (structuredNotes + clinicalNotes)
@@ -441,6 +467,23 @@ fun doctorTableRows(
             night3Values = readingValues(night3List),
             noteFa = notes,
         )
+    }.filter { r ->
+        /* S54-15: a day carrying only an internal/note row must
+           not print as a blank doctor-table row; when every day
+           is blank the empty-branch text is shown instead. */
+        r.basalMorning != null || r.rapidMorning != null ||
+            r.insulinNoonBefore != null ||
+            r.insulinNoonAfter != null ||
+            r.insulinNightBefore != null ||
+            r.insulinNightAfter != null ||
+            r.glucoseMorningBefore.isNotEmpty() ||
+            r.glucoseMorningAfter.isNotEmpty() ||
+            r.glucoseNoonBefore.isNotEmpty() ||
+            r.glucoseNoonAfter.isNotEmpty() ||
+            r.glucoseNightBefore.isNotEmpty() ||
+            r.glucoseNightAfter.isNotEmpty() ||
+            r.night3Readings.isNotEmpty() ||
+            r.noteFa.isNotBlank()
     }
 }
 

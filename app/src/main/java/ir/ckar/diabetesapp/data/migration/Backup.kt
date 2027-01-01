@@ -40,6 +40,7 @@ fun buildBackupJson(
     favorites: List<String>,
     usualMeals: List<Map<String, Any?>>,
     educationRead: List<String>,
+    educationProgress: Map<String, Any?> = emptyMap(),
 ): String = Json.stringify(
     linkedMapOf<String, Any?>(
         "app" to BACKUP_APP_ID,
@@ -53,6 +54,7 @@ fun buildBackupJson(
             mapOf("name" to it["name"], "items" to it["items"])
         },
         "educationRead" to educationRead,
+        "educationProgress" to educationProgress,
         "entries" to entries
             .filter { it["deletedAt"] == null }
             .map {
@@ -96,6 +98,7 @@ data class RestorePlan(
     val favoritesToAdd: List<String>,
     val usualMealsToImport: List<Map<String, Any?>>,
     val educationToAdd: List<String>,
+    val educationProgressToMerge: Map<String, Any?> = emptyMap(),
     /** Settings from file with doctor flags stripped; null if absent.
      *  Applied only on explicit manager opt-in via PIN + CAS. */
     val settingsCandidate: Map<String, Any?>?,
@@ -124,7 +127,7 @@ fun planRestore(
 ): RestorePlan {
     if (backupJson.length > 10_000_000) {
         return RestorePlan(emptyList(),0,0,0,emptyList(),emptyList(),
-            emptyList(),emptyList(),emptyList(),null,
+            emptyList(),emptyList(),emptyList(),emptyMap(),null,
             errorFa = "فایل پشتیبان خیلی بزرگ است و خوانده نشد.")
     }
     val root = Json.parseOrNull(backupJson).asObject()
@@ -132,7 +135,7 @@ fun planRestore(
     if (root == null || !isBackupAppId(root["app"]) || entriesRaw == null) {
         return RestorePlan(
             emptyList(), 0, 0, 0, emptyList(), emptyList(), emptyList(),
-            emptyList(), emptyList(), null,
+            emptyList(), emptyList(), emptyMap(), null,
             errorFa = "این فایل پشتیبان این برنامه نیست.",
         )
     }
@@ -243,6 +246,9 @@ fun planRestore(
         favoritesToAdd = favorites,
         usualMealsToImport = usualMeals,
         educationToAdd = education,
+        educationProgressToMerge = root.obj("educationProgress")
+            ?: root.obj("settings")?.obj("educationProgress")
+            ?: emptyMap(),
         settingsCandidate = root.obj("settings")?.let { stripDoctorFlags(it) },
     )
 }

@@ -218,6 +218,16 @@ class SyncRepository(
         }
     }
 
+    /** test70 B54-08: pending/failed for the current
+        connection only. */
+    suspend fun queueCounts(): Pair<Int, Int> =
+        connectionMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val (cfg, token) = snapshot()
+                queue.countsFor(connectionIdFor(cfg.endpoint, token))
+            }
+        }
+
     suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) =
         prefs.saveSyncStatus(atMs, errorFa)
 

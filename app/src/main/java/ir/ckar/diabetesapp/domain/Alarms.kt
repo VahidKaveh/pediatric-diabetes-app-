@@ -17,19 +17,19 @@ import kotlin.math.roundToInt
  * - Basal, bedtime, night and pre-meal slots follow settings.
  * All times are Tehran wall time. */
 
-/* test51 (2026-12-31 incident): a real fingerstick up to 30 min
- * before the two-hour due time completes that check — breakfast
- * 10:03, glucose 139 logged 11:44 (as a snack), yet the 12:03
- * «وقت تست قند دو ساعت بعد صبحانه» notification still fired
- * because the early-cover window was only 15 min. 90+ min after
+/* A real fingerstick up to 30 min before the two-hour due
+ * time completes that check — a reading logged with a snack
+ * shortly before the due time must not let the «وقت تست قند
+ * دو ساعت بعد» notification fire anyway (the early-cover
+ * window was once only 15 min). 90+ min after
  * the meal is the family's two-hour value for the correction
  * decision; a reading earlier than due-30 does NOT clear the
  * official check. One rule for alarm, notification and card. */
 const val TWO_HOUR_EARLY_COVER_MINUTES = 30
 
-/* 2026-12-31 incident: snack 11:44 (check due 13:44), pre-lunch
- * glucose 179 at 12:43, lunch eaten 13:04 — yet the snack check
- * card still fired at 13:44. A snack's two-hour check is an app
+/* When lunch starts before a snack's two-hour check falls
+ * due, the snack check card must not still fire. A snack's
+ * two-hour check is an app
  * reminder, not the doctor's official main-meal check: when the
  * next food cycle starts BEFORE the snack check falls due, that
  * check is superseded and the next step is the new meal's own
@@ -67,6 +67,20 @@ data class AlarmSettings(
     val basalEnabled: Boolean = true,
     val twoHourAfterMealEnabled: Boolean = true,
     val hypoRetestEnabled: Boolean = true,
+    /* test65: every alarm/notification type has its own switch,
+       all default ON so an upgrade changes nothing. Critical
+       switches (night slot, basal, hypoRetest, ketoneRecheck)
+       need the manager PIN to turn OFF; the rest are PIN-free. */
+    val lateFatProteinEnabled: Boolean = true,
+    val sickRecheckEnabled: Boolean = true,
+    val ketoneRecheckEnabled: Boolean = true,
+    val highRecheckEnabled: Boolean = true,
+    val staleGlucoseEnabled: Boolean = true,
+    val confirmInsulinEnabled: Boolean = true,
+    val familyMessageNotifEnabled: Boolean = true,
+    val appUpdateNotifEnabled: Boolean = true,
+    val titrationNotifEnabled: Boolean = true,
+    val adviceNotifEnabled: Boolean = true,
 )
 
 enum class CheckAlarmKind {
@@ -384,17 +398,31 @@ fun nightSnackTwoHourMerged(
     /* test49: if a pre-snack reading already satisfied tonight's
        night check, that wake-up will not happen again — folding
        the snack check into it loses both. Keep the snack check. */
+    /* Same completion predicate as the night slot itself: a
+       real measured reading (standalone, inside a meal row, or
+       nested) within an hour before the slot satisfies it, so
+       that wake-up will not happen again. */
     val nightAlreadyDone = entries.any { e ->
-        e.trusted && e.deletedAtMs == null &&
-            e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
-            e.glucose != null &&
-            e.occurredAtMs < snack.occurredAtMs &&
-            nightAfterSnackMs - e.occurredAtMs in
-                -180 * 60000L..60 * 60000L &&
-            (e.label == "۳ بامداد" || e.label == "چک شب" ||
-                kotlin.math.abs(
-                    tehranMinutesOfDay(e.occurredAtMs) - nightMinutes,
-                ) <= 60)
+        if (!e.trusted || e.deletedAtMs != null ||
+            e.unconfirmedDraft || e.status == "pending" ||
+            e.key == snack.key
+        ) false else {
+            val topMs = if (e.glucose != null &&
+                e.glucose.isFinite() &&
+                (e.kind == EntryKind.GLUCOSE ||
+                    e.kind == EntryKind.MEAL)
+            ) {
+                e.glucoseMeasuredAtMs
+                    ?: if (e.isContextOnly) null else e.occurredAtMs
+            } else null
+            (listOfNotNull(topMs) +
+                e.readings.filter { it.glucose.isFinite() }
+                    .map { it.atMs }).any { ms ->
+                ms < snack.occurredAtMs &&
+                    nightAfterSnackMs - ms in
+                    -180 * 60000L..60 * 60000L
+            }
+        }
     }
     if (nightAlreadyDone && dueMs > nightAfterSnackMs) return false
     /* Safety scan over the trusted log around the snack. */
@@ -418,8 +446,10 @@ fun nightSnackTwoHourMerged(
             ?: if (e.isContextOnly) null else e.occurredAtMs
         else null
         (listOfNotNull(topMs?.let { it to e.glucose!! }) +
-            e.readings.filter { it.glucose.isFinite() }
-                .map { it.atMs to it.glucose })
+            if (!e.unconfirmedDraft && e.status != "pending") {
+                e.readings.filter { it.glucose.isFinite() }
+                    .map { it.atMs to it.glucose }
+            } else emptyList())
             .filter { it.first <= nowMs + 5 * 60000 }
     }
     /* No real reading near the snack: never fold blind. */
@@ -440,6 +470,56 @@ fun nightSnackTwoHourMerged(
         latest.second >= ketoneThreshold
     ) return false
     return true
+}
+
+/**
+ * test55: a hypo session started on THIS phone is recovered when
+ * the log (this phone, another phone, or the server) carries a
+ * real reading at/above the hypo threshold at or after the
+ * retest due time, or a completed hypo entry covering the
+ * session. Without this, Mother treating and recovering the low
+ * left Father's phone showing «ادامه افت قند» forever even
+ * though its retest alarm had already cleared. A reading before
+ * the retest is due never closes the session early.
+ */
+fun hypoSessionRecovered(
+    entries: List<LogEntry>,
+    startedAtMs: Long,
+    retestDueMs: Long?,
+    hypoMinutes: Int,
+    hypoThreshold: Double,
+    nowMs: Long,
+): Boolean {
+    val dueMs = retestDueMs ?: (startedAtMs + hypoMinutes * 60000L)
+    return entries.any { e ->
+        if (!e.trusted || e.deletedAtMs != null ||
+            e.unconfirmedDraft || e.status == "pending"
+        ) false else {
+            val completedHypo = e.kind == EntryKind.HYPO &&
+                (e.finalGlucose ?: 0.0) >= hypoThreshold &&
+                e.occurredAtMs >= startedAtMs - 5 * 60000L &&
+                e.occurredAtMs <= nowMs + 5 * 60000L
+            val topMs = if ((e.kind == EntryKind.GLUCOSE ||
+                    e.kind == EntryKind.MEAL) &&
+                e.glucose != null && e.glucose.isFinite() &&
+                e.glucose >= hypoThreshold
+            ) {
+                e.glucoseMeasuredAtMs
+                    ?: if (e.isContextOnly) null else e.occurredAtMs
+            } else null
+            val readingDone = listOfNotNull(topMs)
+                .plus(e.readings.filter {
+                    it.glucose.isFinite() &&
+                        it.glucose >= hypoThreshold
+                }.map { it.atMs })
+                .any { ms ->
+                    ms >= dueMs - 5 * 60000L &&
+                        ms > startedAtMs &&
+                        ms <= nowMs + 5 * 60000L
+                }
+            completedHypo || readingDone
+        }
+    }
 }
 
 /** Follow-up check alarms derived from the log itself. */
@@ -592,7 +672,8 @@ fun checkAlarms(
     /* Extra late check after a high fat/protein meal. A two-hour
        reading does NOT clear it. */
     val fp = fatProtein
-    if (fp != null && fp.enabled && fp.lateCheckEnabled) {
+    if (alarms.lateFatProteinEnabled && fp != null && fp.enabled &&
+        fp.lateCheckEnabled) {
         for (e in entries) {
             if (e.kind != EntryKind.MEAL || e.isPostMealCorrection) continue
             if (e.status !in listOf("injected", "no_insulin",
@@ -676,7 +757,7 @@ fun checkAlarms(
        ketone» check, and a completed check starts the next cycle
        even when the completing row carries no sickDay flag. */
     val sickEntries = entries.filter { it.sickDay }
-    if (sickEntries.isNotEmpty()) {
+    if (alarms.sickRecheckEnabled && sickEntries.isNotEmpty()) {
         val latest = sickEntries.maxByOrNull { it.occurredAtMs }!!
         if (latest.occurredAtMs >= nowMs - 24 * 3600000) {
             val ketoneTimes = entries
@@ -729,7 +810,7 @@ fun checkAlarms(
         }
         .sortedBy { it.occurredAtMs }
     val lastKetone = ketoneEntries.lastOrNull()
-    if (lastKetone != null &&
+    if (alarms.ketoneRecheckEnabled && lastKetone != null &&
         lastKetone.ketoneResult in listOf("small", "moderate")
     ) {
         val dueMs = lastKetone.occurredAtMs +
@@ -751,7 +832,8 @@ fun checkAlarms(
        recheck: 317 at 03:00 + negative ketone 03:05 still needs
        the glucose recheck to confirm the fall. Only a later
        glucose reading completes it (then it is lastReading). */
-    if (lastReading != null && lastReading.glucose >= ketoneThreshold &&
+    if (alarms.highRecheckEnabled && lastReading != null &&
+        lastReading.glucose >= ketoneThreshold &&
         !lastReading.entry.sickDay
     ) {
         /* Anchor to the FIRST high reading of this episode: the
@@ -940,18 +1022,24 @@ fun mergeNearbyAlarms(alarms: List<TimedAlarm>): List<TimedAlarm> {
     val sorted = alarms.sortedBy { it.atMs }
     val out = mutableListOf<TimedAlarm>()
     for (alarm in sorted) {
-        val last = out.lastOrNull()
+        /* An urgent alarm in between (hypo retest 02:55) must not
+           break coalescing of the non-urgent checks around it
+           (two-hour 02:50 + night 03:00): merge into the latest
+           compatible non-urgent group, urgent stays separate. */
+        val lastIndex = if (alarm.urgent) -1 else
+            out.indexOfLast { !it.urgent }
+        val last = out.getOrNull(lastIndex)
         /* test48: basal insulin is not a glucose check. A two-hour
            check 10:40 must not absorb the 11:00 basal and announce
            it early under kind=twoHour; basal keeps its own
            identity and due time. */
-        if (last != null && !last.urgent && !alarm.urgent &&
+        if (last != null && !alarm.urgent &&
             last.kind != "basal" && alarm.kind != "basal" &&
             alarm.atMs - last.atMs <= ALARM_MERGE_WINDOW_MINUTES * 60000
         ) {
             val titles = last.titleFa.split(" + ").toMutableList()
             if (alarm.titleFa !in titles) titles += alarm.titleFa
-            out[out.lastIndex] = last.copy(
+            out[lastIndex] = last.copy(
                 id = if (alarm.id in last.id.split("+")) last.id
                 else "${last.id}+${alarm.id}",
                 titleFa = titles.joinToString(" + "),
@@ -1099,14 +1187,26 @@ fun upcomingAlarms(
                reading within an hour before the slot (or after it)
                satisfies the night check. */
             "night" -> trusted.any { e ->
-                val atMs = e.glucoseMeasuredAtMs
-                    ?: if (e.isContextOnly) null else e.occurredAtMs
-                atMs != null && e.glucose != null &&
-                    !e.unconfirmedDraft && e.status != "pending" &&
-                    (e.kind == EntryKind.GLUCOSE ||
-                        e.kind == EntryKind.MEAL) &&
-                    atMs <= nowMs + 5 * 60000 &&
-                    slot.atMs - atMs in -180 * 60000L..60 * 60000L
+                if (e.unconfirmedDraft || e.status == "pending") {
+                    false
+                } else {
+                    val topMs = if (e.glucose != null &&
+                        e.glucose.isFinite() &&
+                        (e.kind == EntryKind.GLUCOSE ||
+                            e.kind == EntryKind.MEAL)
+                    ) {
+                        e.glucoseMeasuredAtMs
+                            ?: if (e.isContextOnly) null
+                            else e.occurredAtMs
+                    } else null
+                    (listOfNotNull(topMs) +
+                        e.readings.filter { it.glucose.isFinite() }
+                            .map { it.atMs }).any { atMs ->
+                        atMs <= nowMs + 5 * 60000 &&
+                            slot.atMs - atMs in
+                            -180 * 60000L..60 * 60000L
+                    }
+                }
             }
             else -> false
         }
@@ -1117,8 +1217,11 @@ fun upcomingAlarms(
        moment its minute passed without the app open. The
        platform fires overdue occurrences immediately and keeps
        پیگیری until the domain stops wanting them. */
+    /* Medical merge boundaries (bedtime/night/fasting) come
+       from RAW settings: a learned routine bedtime must not
+       fold away an official two-hour check. */
     val checks = checkAlarms(
-        nowMs, effAlarms, twoHourMinutes, entries, hypoMinutes,
+        nowMs, alarms, twoHourMinutes, entries, hypoMinutes,
         hypoThreshold, fatProtein, hypoStartedAtMs, ketoneThreshold,
         ketonePersistenceMinutes, nightCheckEnabled, hypoRetestDueMs,
     ).map {
@@ -1131,11 +1234,13 @@ fun upcomingAlarms(
     }
     // Pending insulin confirmation: remind 15 min after the pending
     // meal was recorded, urgent (never merged away).
-    /* test45: a pending correction already merged into an
-       injected meal/snack (here, another phone, or the server)
-       is closed — no confirm alarm, and the stale-notification
-       sweep then cancels its posted notification everywhere. */
-    val confirm = entries.openPendingMeals()
+    /* test45/test55: a pending correction merged into an injected
+       meal/snack, or a plain pending meal/snack already logged
+       injected on another phone / the server, is closed — no
+       confirm alarm, and the stale-notification sweep then
+       cancels its posted notification everywhere. */
+    val confirm = if (!alarms.confirmInsulinEnabled) null
+    else entries.openPendingMeals()
         .maxByOrNull { it.occurredAtMs }?.let { e ->
         TimedAlarm(
             "confirm-${e.clientMutationId ?: e.id}",
@@ -1154,9 +1259,15 @@ fun upcomingAlarms(
     }
     /* Sol audit: a slot landing tomorrow uses tomorrow's learned
        time (its own day-type), not today's rolled forward. */
+    /* Learned times move routine slots only: a stale/hand-built
+       map must never move tomorrow's night check or basal. */
     val dailyAdjusted = if (learnedTimesTomorrow.isEmpty()) daily
     else daily.map { slot ->
-        val tomorrowTime = learnedTimesTomorrow[slot.id]
+        val tomorrowTime = if (slot.id in setOf(
+                "fasting", "beforeLunch", "beforeSnack",
+                "beforeDinner", "bedtime",
+            )
+        ) learnedTimesTomorrow[slot.id] else null
         if (tomorrowTime == null ||
             tehranDateKey(slot.atMs) == todayKey
         ) slot else {
@@ -1318,11 +1429,16 @@ fun dueAlarms(
                 id == "night" -> 60
                 else -> 180
             }
-            e.kind == EntryKind.GLUCOSE && !e.isContextOnly &&
+            e.kind == EntryKind.GLUCOSE &&
                 !e.unconfirmedDraft && e.status != "pending" &&
-                e.glucose != null && e.label.trim() in slotLabels &&
-                e.occurredAtMs >= slotAt(t) - windowMin * 60000 &&
-                e.occurredAtMs <= nowMs + 5 * 60000
+                e.glucose != null && e.glucose.isFinite() &&
+                e.label.trim() in slotLabels &&
+                (e.glucoseMeasuredAtMs
+                    ?: if (e.isContextOnly) null
+                    else e.occurredAtMs)?.let { ms ->
+                    ms >= slotAt(t) - windowMin * 60000 &&
+                        ms <= nowMs + 5 * 60000
+                } == true
         }
         val mealDone = when (id) {
             "fasting" -> MealKey.BREAKFAST
@@ -1397,7 +1513,8 @@ fun dueAlarms(
         .filter { it <= nowMs + 5 * 60000 }
         .maxOrNull() ?: 0L
     val staleBaseMs = if (lastReadingMs > 0) lastReadingMs else lastEntryMs
-    if (staleBaseMs > 0 && nowMin >= 9 * 60 + 30 && nowMin <= 22 * 60 + 30 &&
+    if (alarms.staleGlucoseEnabled && staleBaseMs > 0 &&
+        nowMin >= 9 * 60 + 30 && nowMin <= 22 * 60 + 30 &&
         nowMs - staleBaseMs > staleMs
     ) {
         push(
@@ -1409,7 +1526,7 @@ fun dueAlarms(
     }
 
     for (alarm in checkAlarms(
-        nowMs, effAlarms, twoHourMinutes, entries, hypoMinutes,
+        nowMs, alarms, twoHourMinutes, entries, hypoMinutes,
         hypoThreshold, fatProtein, hypoStartedAtMs, ketoneThreshold,
         ketonePersistenceMinutes, nightCheckEnabled, hypoRetestDueMs,
     )) {
