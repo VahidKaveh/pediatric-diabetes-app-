@@ -64,6 +64,11 @@ data class MealEpisode(
     val trustedIob: Boolean,
     val trustBefore: Double,
     val trustAfter: Double,
+    val coefficient: Double = 0.0,
+    /* False when the entry stored no coefficient: the value above
+       is then only a prediction fallback, never evidence that the
+       meal was dosed with the current coefficient. */
+    val coefficientRecorded: Boolean = false,
 ) {
     enum class Outcome { HIGH, OK, LOW, UNKNOWN }
 }
@@ -84,6 +89,10 @@ data class LearningSuggestion(
     val confidence: Confidence,
     val sampleCount: Int,
     val patternCount: Int,
+    /* Episode times behind patternCount (coefficient suggestions):
+       feedback reopens only on NEW episodes after it, never on
+       older episodes synced late or net window-count movement. */
+    val patternAtMs: List<Long> = emptyList(),
 )
 
 data class FoodPattern(
@@ -650,6 +659,8 @@ fun computeLearning(
             uncertainReasonFa = uncertainReasonFa, quality = quality,
             outcome = outcome, trustedIob = trustedIob,
             trustBefore = trustBefore, trustAfter = trust,
+            coefficient = coeff,
+            coefficientRecorded = e.coefficient != null,
         )
     }
 
@@ -742,9 +753,40 @@ fun computeLearning(
     for (meal in listOf(
         MealKey.BREAKFAST, MealKey.LUNCH, MealKey.DINNER,
     )) {
-        val eps = certainEpisodes
-            .filter { it.meal == meal && !it.illness && !it.activity }
+        val currentCoeff = opts.coefficients[meal] ?: 0.0
+        /* Only the CURRENT coefficient era: walk this meal's
+           episodes backwards and stop at the first one that was
+           not recorded with the current coefficient (a different
+           stored value, or none stored). Equal values from an
+           older era (1.2 -> 1.4 -> 1.2) never pool into the new
+           run, and a missing stored coefficient is never imputed
+           as current. Only meals actually injected count. */
+        val era = mutableListOf<MealEpisode>()
+        if (currentCoeff > 0) {
+            for (ep in episodes.asReversed()) {
+                if (ep.meal != meal) continue
+                if (!ep.coefficientRecorded ||
+                    kotlin.math.abs(ep.coefficient - currentCoeff) >= 0.001
+                ) break
+                era += ep
+            }
+            era.reverse()
+        }
+        val eps = era
+            .filter {
+                it.certain && !it.illness && !it.activity &&
+                    it.insulinGiven > 0
+            }
             .takeLast(8)
+        /* Literal threshold counts for the message: HIGH also
+           requires a rise/residual, so patternCount must count
+           endGlucose > 180 itself, not the HIGH outcome. */
+        val literalHighs = eps.filter {
+            (it.endGlucose ?: 0.0) > 180
+        }
+        val literalLows = eps.filter {
+            (it.endGlucose ?: Double.MAX_VALUE) < 90
+        }
         val highs = eps.filter { it.outcome == MealEpisode.Outcome.HIGH }
         val lows = eps.filter { it.outcome == MealEpisode.Outcome.LOW }
         if (highs.size >= 3 && highs.size >= eps.size * 0.4 &&
@@ -753,14 +795,17 @@ fun computeLearning(
         ) {
             suggestions += LearningSuggestion(
                 id = "coef-up-${meal.wire}",
-                textFa = "بعد از ${meal.fa} چند بار قند بالا رفته؛ " +
-                    "این را در ویزیت بعدی به دکتر نشان بده. " +
-                    "دوز را خودت عوض نکن.",
-                evidenceFa = "در ${faNum(eps.size)} ${meal.fa} اخیر، " +
-                    "${faNum(highs.size)} بار قند بعد از غذا بالای " +
-                    "۱۸۰ بوده.",
+                textFa = "قند بعد از ${meal.fa} با ضریب فعلی چند بار " +
+                    "بالای ۱۸۰ مانده؛ این را در ویزیت بعدی به دکتر " +
+                    "نشان بده. دوز را خودت عوض نکن.",
+                evidenceFa = "در ${faNum(eps.size)} ${meal.fa} " +
+                    "بررسی‌شده با ضریب فعلی، " +
+                    "${faNum(literalHighs.size)} بار قند بعد از غذا " +
+                    "بالای ۱۸۰ بوده.",
                 confidence = evidenceConfidence(highs.size, eps.size),
-                sampleCount = eps.size, patternCount = highs.size,
+                sampleCount = eps.size,
+                patternCount = literalHighs.size,
+                patternAtMs = literalHighs.map { it.atMs },
             )
         }
         if (lows.size >= 2 && lows.size >= eps.size * 0.3 &&
@@ -769,14 +814,17 @@ fun computeLearning(
         ) {
             suggestions += LearningSuggestion(
                 id = "coef-down-${meal.wire}",
-                textFa = "بعد از ${meal.fa} چند بار قند پایین آمده؛ " +
-                    "این را در ویزیت بعدی به دکتر نشان بده. " +
-                    "دوز را خودت عوض نکن.",
-                evidenceFa = "در ${faNum(eps.size)} ${meal.fa} اخیر، " +
-                    "${faNum(lows.size)} بار قند دو ساعت بعد پایین " +
-                    "(زیر ۹۰) بوده.",
+                textFa = "قند بعد از ${meal.fa} با ضریب فعلی چند بار " +
+                    "زیر ۹۰ آمده؛ این را در ویزیت بعدی به دکتر نشان " +
+                    "بده. دوز را خودت عوض نکن.",
+                evidenceFa = "در ${faNum(eps.size)} ${meal.fa} " +
+                    "بررسی‌شده با ضریب فعلی، " +
+                    "${faNum(literalLows.size)} بار قند بعد از غذا " +
+                    "زیر ۹۰ بوده.",
                 confidence = evidenceConfidence(lows.size, eps.size),
-                sampleCount = eps.size, patternCount = lows.size,
+                sampleCount = eps.size,
+                patternCount = literalLows.size,
+                patternAtMs = literalLows.map { it.atMs },
             )
         }
     }
@@ -784,6 +832,9 @@ fun computeLearning(
         .filter { !it.illness && !it.activity }.takeLast(8)
     val snackHighs = snackEps
         .filter { it.outcome == MealEpisode.Outcome.HIGH }
+    val snackLiteralHighs = snackEps.filter {
+        (it.endGlucose ?: 0.0) > 180
+    }
     if (snackHighs.size >= 2 && snackHighs.size >= snackEps.size * 0.4 &&
         meanResidual(snackEps) >= 15 &&
         sinceLast(snackEps, MealEpisode.Outcome.HIGH) < 2
@@ -793,13 +844,15 @@ fun computeLearning(
             textFa = "بعد از میان‌وعده چند بار قند بالا رفته؛ " +
                 "این را در ویزیت بعدی به دکتر نشان بده. " +
                 "دوز را خودت عوض نکن.",
-            evidenceFa = "در ${faNum(snackEps.size)} میان‌وعده اخیر، " +
-                "${faNum(snackHighs.size)} بار قند بعد از غذا بالای " +
-                "۱۸۰ بوده.",
+            evidenceFa = "در ${faNum(snackEps.size)} میان‌وعده " +
+                "بررسی‌شده، ${faNum(snackLiteralHighs.size)} بار " +
+                "قند بعد از غذا بالای ۱۸۰ بوده.",
             confidence = evidenceConfidence(
                 snackHighs.size, snackEps.size,
             ),
-            sampleCount = snackEps.size, patternCount = snackHighs.size,
+            sampleCount = snackEps.size,
+            patternCount = snackLiteralHighs.size,
+            patternAtMs = snackLiteralHighs.map { it.atMs },
         )
     }
     val foodMap = LinkedHashMap<String, MutableList<MealEpisode>>()
@@ -880,8 +933,9 @@ fun computeLearning(
     if (fasting.lowCount >= 2 || night.lowCount >= 1) {
         suggestions += LearningSuggestion(
             id = "basal-night-low",
-            textFa = "قند ناشتا یا شب پایین ثبت شده؛ درباره انسولین " +
-                "پایه و تست شب با دکتر صحبت کن. دوز را خودت عوض نکن.",
+            textFa = "قند ناشتا یا شب چند بار پایین ثبت شده؛ برنامه " +
+                "طبق دستور پزشک با ناشتای زیر ۸۰ پایه را یک واحد " +
+                "کم می‌کند، ولی تکرار افت را با دکتر در میان بگذار.",
             evidenceFa = "در ۱۴ روز اخیر ناشتای پایین " +
                 "${faNum(fasting.lowCount)} بار از ${faNum(fasting.count)} " +
                 "بار و تست شب پایین ${faNum(night.lowCount)} بار از " +
@@ -1161,10 +1215,8 @@ fun snackBiasUnits(
 ): Double {
     if (certainSnackEpisodes < 2) return 0.0
     val perUnit = correctionDivisor /
-        // S34-03: Known parity mismatch awaiting Phase 0 verification —
-        // Kotlin falls back to 1.0 here when snackCoefficient == 0.0,
-        // while server learning.ts uses 1.2. Do not enable applyToDose
-        // until shared fixtures confirm exact Kotlin <-> TS parity.
+        // test68: coefficient is validated > 0 in settings on app
+        // and server; the 1.0 fallback only guards a corrupt zero.
         (if (snackCoefficient != 0.0) snackCoefficient else 1.0)
     return min(1.0, max(-0.5, snackMealBias / perUnit))
 }
@@ -1178,17 +1230,24 @@ fun learningDoseInput(
     snackCoefficient: Double,
 ): LearningDoseInput? {
     if (!state.enabled) return null
-    /* Sol smartness audit: learning must NEVER change the dose.
-       Bias/trust are neutralised here so no toggle combination can
-       reach the dose engine; patterns stay suggestion-only for
-       discussion with the doctor. */
+    /* test68 server coordination: real bounded bias/trust reach the
+       snack engine, but SnackRule applies them to the actionable
+       dose ONLY when applyToDose AND doctorConfirmed are both on
+       (manager switches, PIN-gated, mirrored and re-validated by
+       the server). Otherwise they only shape the suggestion-only
+       comparison. The applied dose never exceeds the doctor
+       formula (SnackRule caps at normalFinalUnits). */
     return LearningDoseInput(
-        iobTrust = 1.0,
-        biasUnits = 0.0,
+        iobTrust = state.iobTrust,
+        biasUnits = snackBiasUnits(
+            state.certainSnackEpisodes,
+            state.mealBias[MealKey.SNACK] ?: 0.0,
+            correctionDivisor, snackCoefficient,
+        ),
         similarHigh = state.similarHigh?.let {
             SimilarHigh(it.startGlucose, it.endGlucose, it.carbsG)
         },
-        applyToDose = false,
-        doctorConfirmed = false,
+        applyToDose = settings.applyToDose,
+        doctorConfirmed = settings.doctorConfirmed,
     )
 }

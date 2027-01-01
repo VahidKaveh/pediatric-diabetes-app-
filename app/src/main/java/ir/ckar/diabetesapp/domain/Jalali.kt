@@ -132,9 +132,16 @@ fun gregorianToJalali(gy: Int, gm: Int, gd: Int): JalaliDate =
 /** Parse "1404-09-30" (Latin or Persian digits); null when invalid. */
 fun parseJalali(text: String?): JalaliDate? {
     if (text.isNullOrBlank()) return null
+    // test70 B54-12: Arabic-Indic digits too (shared grammar
+    // with the server birthdate validation).
     val latin = text.map { c ->
         val i = FA_DIGITS.indexOf(c)
-        if (i >= 0) '0' + i else c
+        val j = "٠١٢٣٤٥٦٧٨٩".indexOf(c)
+        when {
+            i >= 0 -> '0' + i
+            j >= 0 -> '0' + j
+            else -> c
+        }
     }.joinToString("")
     val m = Regex("""^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$""")
         .matchEntire(latin.trim()) ?: return null
@@ -154,4 +161,38 @@ fun ageYearsFromJalali(birth: JalaliDate, nowMs: Long): Int? {
         (today.month == birth.month && today.day < birth.day)
     ) age -= 1
     return if (age in 0..120) age else null
+}
+
+
+/* test66: stored notes may contain Gregorian dates («۱ ژانویه»,
+ * 2027-01-01). Every user-visible date is Jalali + Tehran time;
+ * convert those mentions at display time, never rewrite records. */
+private val GREG_MONTHS_FA = listOf(
+    "ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن",
+    "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر",
+)
+private fun latinDigits(text: String): String = text.map { c ->
+    when (c) { in '۰'..'۹' -> '0' + (c - '۰'); in '٠'..'٩' -> '0' + (c - '٠'); else -> c }
+}.joinToString("")
+private fun jalaliText(gy: Int, gm: Int, gd: Int, withYear: Boolean): String? {
+    if (!isRealDate(gy, gm, gd)) return null
+    val j = gregorianToJalali(gy, gm, gd)
+    val base = "${faNum(j.day)} ${JALALI_MONTHS_FA[j.month - 1]}"
+    return if (withYear) "$base ${faNum(j.year)}" else base
+}
+fun displayDatesFa(text: String, defaultGregorianYear: Int = 2027): String {
+    var out = text
+    val months = GREG_MONTHS_FA.joinToString("|")
+    out = Regex("""([0-9۰-۹٠-٩]{1,2})\s+($months)(?:\s+([0-9۰-۹٠-٩]{4}))?""")
+        .replace(out) { m ->
+            val gd = latinDigits(m.groupValues[1]).toInt()
+            val gm = GREG_MONTHS_FA.indexOf(m.groupValues[2]) + 1
+            val gy = m.groupValues[3].takeIf { it.isNotEmpty() }
+                ?.let { latinDigits(it).toInt() } ?: defaultGregorianYear
+            jalaliText(gy, gm, gd, m.groupValues[3].isNotEmpty()) ?: m.value
+        }
+    out = Regex("""\b(20[0-9]{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12][0-9]|3[01])\b""")
+        .replace(out) { m -> jalaliText(m.groupValues[1].toInt(),
+            m.groupValues[2].toInt(), m.groupValues[3].toInt(), true) ?: m.value }
+    return out
 }
