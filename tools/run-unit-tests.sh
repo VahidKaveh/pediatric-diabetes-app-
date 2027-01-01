@@ -15,7 +15,10 @@ JUNIT="$(find "$C/junit" -name 'junit-4*.jar' | head -1)"
 HAMCREST="$(find "$C/org.hamcrest" -name 'hamcrest-core-*.jar' | head -1)"
 STDLIB="$(find "$C/org.jetbrains.kotlin/kotlin-stdlib" -name 'kotlin-stdlib-2*.jar' | head -1)"
 COROUTINES="$(find "$C/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm" -name 'kotlinx-coroutines-core-jvm-1.8*.jar' | head -1)"
-CP="app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug/processDebugResources/R.jar:app/build/tmp/kotlin-classes/debugUnitTest:app/build/tmp/kotlin-classes/debug:app/build/intermediates/javac/debug/classes:app/src/main/assets:$JUNIT:$HAMCREST:$STDLIB:$COROUTINES:$TOOLCHAIN_DIR/sdk/platforms/android-35/android.jar"
+# test74: appearance tests touch compose Color; add the transformed
+# compose-ui runtime jar so they run instead of NoClassDefFound.
+COMPOSE_UI="$(find "$TOOLCHAIN_DIR/gradle-home/caches" -name '*-release-runtime.jar' 2>/dev/null | paste -sd: -)"
+CP="app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug/processDebugResources/R.jar:app/build/tmp/kotlin-classes/debugUnitTest:app/build/tmp/kotlin-classes/debug:app/build/intermediates/javac/debug/classes:app/src/main/assets:$JUNIT:$HAMCREST:$STDLIB:$COROUTINES:$COMPOSE_UI:$TOOLCHAIN_DIR/sdk/platforms/android-35/android.jar"
 # Discover top-level *Test classes (no inner classes, no screenshot).
 CLASSES="$(cd app/build/tmp/kotlin-classes/debugUnitTest && find . -name '*Test.class' ! -name '*$*' \
   ! -name 'ScreenshotTest.class' ! -name 'AccordionUiTest.class' \

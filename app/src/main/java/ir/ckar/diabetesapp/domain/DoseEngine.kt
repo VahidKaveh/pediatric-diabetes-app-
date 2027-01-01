@@ -242,16 +242,20 @@ fun doseCalculationDetailFa(
     val finalFa = when {
         result.safetyLevel == DoseSafetyLevel.HARD ->
             " این عدد فقط برای چک‌کردن ورودی‌هاست و دستور تزریق " +
-                "نیست؛ الان صفر واحد بزن تا قند و مقدار غذا دوباره " +
+                "نیست؛ الان هیچ واحدی نزن تا قند و مقدار غذا دوباره " +
                 "روشن شود."
         result.outcome == DoseOutcome.HYPO ->
             " این عدد فقط حساب غذاست و دستور تزریق نیست؛ الان " +
-                "صفر واحد بزن، اول افت را درمان کن و بعد از قند " +
+                "هیچ واحدی نزن، اول افت را درمان کن و بعد از قند " +
                 "تازه دوباره حساب کن."
         result.outcome == DoseOutcome.ASK ||
             result.outcome == DoseOutcome.RECHECK ->
             " این صفرِ اقدام است، نه نتیجه گرد کردن؛ تا روشن‌شدن " +
                 "دلیل بالا خودکار تزریق نکن."
+        result.outcome == DoseOutcome.NO_SEPARATE &&
+            (result.activeInsulin ?: 0.0) <= 0.0 ->
+            " انسولین جدا لازم نیست؛ این معافیت میان‌وعده است، " +
+                "نه کم‌کردن به‌خاطر انسولین قبلی."
         result.suggestedUnits != result.normalFinalUnits -> {
             val activeFa = result.activeInsulin?.takeIf { it > 0 }?.let {
                 " چون انسولین قبلی هنوز حدود ${faNum(it, 1)} واحد " +

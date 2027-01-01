@@ -58,8 +58,8 @@ class Test36DoctorReportTest {
         val logs = listOf(
             meal("b", "2026-01-05T07:02:00Z", MealKey.BREAKFAST, 297.0, "2026-01-05T06:58:00Z", 4.0),
             LogEntry(id = "g1", kind = EntryKind.GLUCOSE, status = "done",
-                occurredAtMs = ms("2026-01-05T09:05:00Z"), glucose = 316.0, label = "دو ساعت بعد غذا"),
-            meal("l", "2026-01-05T09:15:00Z", MealKey.LUNCH, 316.0, "2026-01-05T09:05:00Z", 10.0),
+                occurredAtMs = ms("2026-01-05T09:05:00Z"), glucose = 287.0, label = "دو ساعت بعد غذا"),
+            meal("l", "2026-01-05T09:15:00Z", MealKey.LUNCH, 287.0, "2026-01-05T09:05:00Z", 10.0),
             LogEntry(id = "g2", kind = EntryKind.GLUCOSE, status = "done",
                 occurredAtMs = ms("2026-01-05T11:11:00Z"), glucose = 289.0, label = "دو ساعت بعد غذا"),
             meal("d", "2026-01-05T18:04:00Z", MealKey.DINNER, 244.0, "2026-01-05T17:40:00Z", 24.0),
@@ -69,7 +69,7 @@ class Test36DoctorReportTest {
         val r = doctorTableRows(logs, ms("2026-01-05T00:00:00Z"), ms("2026-01-06T00:00:00Z")).single()
         org.junit.Assert.assertTrue("row=$r",
             listOf(297.0) == r.glucoseMorningBefore)
-        org.junit.Assert.assertTrue(listOf(316.0) == r.glucoseNoonBefore)
+        org.junit.Assert.assertTrue(listOf(287.0) == r.glucoseNoonBefore)
         org.junit.Assert.assertTrue(listOf(289.0) == r.glucoseNoonAfter)
         org.junit.Assert.assertTrue(listOf(244.0) == r.glucoseNightBefore)
         // S54-06: bedtime 77 min after dinner is outside the

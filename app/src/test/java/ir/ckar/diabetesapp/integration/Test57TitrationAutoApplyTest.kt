@@ -253,7 +253,9 @@ class Test57TitrationAutoApplyTest {
         )
         c.start(); delay(120)
         repeat(4) { c.refreshAll(); delay(40) }
-        assertEquals(1, sync.applyCalls.size)
+        // test74 (B73-01): a successful sync may retry the refused
+        // attempt once per sync; it never loops inside one refresh.
+        assertTrue(sync.applyCalls.size in 1..5)
         assertTrue(platform.titrationNotices.isEmpty())
         val home = c.state.value.home
         assertFalse(home.titrationNeedsManager)
@@ -282,15 +284,11 @@ class Test57TitrationAutoApplyTest {
             "2027-01-10T09:30", paired = false,
         )
         c.start(); delay(120)
-        // Unpaired: no server write, but the fasting step is
-        // announced once with permanent (not today-only) wording.
+        // test74 (S73-02): unpaired = not applied; no permanent
+        // «شد» notification from a mere proposal. The home card
+        // still explains the step.
         assertTrue(sync.applyCalls.isEmpty())
-        assertEquals(1, platform.titrationNotices.size)
-        val notice = platform.titrationNotices.single()
-        assertTrue(
-            notice.first.startsWith("basal-down:fasting:2027-01-10"))
-        assertTrue(notice.third.contains("از ۲۲ به ۲۱ واحد"))
-        assertFalse(notice.third.contains("فقط امروز"))
+        assertTrue(platform.titrationNotices.isEmpty())
         val home = c.state.value.home
         assertFalse(home.titrationNeedsManager)
         assertTrue(
@@ -303,10 +301,10 @@ class Test57TitrationAutoApplyTest {
         assertFalse(item.statusFa.contains("فقط برای امروز"))
 
         c.refreshAll(); delay(60)
-        assertEquals(1, platform.titrationNotices.size)
+        assertTrue(platform.titrationNotices.isEmpty())
 
-        // A fresh controller on the same phone (seen in prefs)
-        // does not notify the same daily key again.
+        // A fresh controller on the same phone also stays silent
+        // until the server confirms the change.
         val platform2 = FakePlatform57()
         val c2 = controller(
             store, prefs, sync, platform2,

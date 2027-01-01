@@ -85,7 +85,7 @@ class Test60DoseDetailStandardTest {
         val detail = doseCalculationDetailFa(
             result, 66.9, 66.9 / 15.0, 50.0, 1.0)
         assertTrue(detail.contains("دستور تزریق نیست"))
-        assertTrue(detail.contains("صفر واحد بزن"))
+        assertTrue(detail.contains("هیچ واحدی نزن"))
     }
 
     /* test67 screenshot test: pillow cereal + 12 glasses of milk,
@@ -115,7 +115,7 @@ class Test60DoseDetailStandardTest {
             result, foodUnits * 15, foodUnits, 850.0, 1.0)
         assertTrue(detail.contains("اصلاحی ۱۴"))
         assertTrue(detail.contains("دستور تزریق نیست"))
-        assertTrue(detail.contains("صفر واحد بزن"))
+        assertTrue(detail.contains("هیچ واحدی نزن"))
     }
 
     private fun manual(

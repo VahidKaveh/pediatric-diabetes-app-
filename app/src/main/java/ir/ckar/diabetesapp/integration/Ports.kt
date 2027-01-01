@@ -198,6 +198,7 @@ interface PlatformPort {
     fun notifyFamilyMessage(messageId: String, titleFa: String, bodyFa: String) {}
     /** test48: cancel one-shot advice notifications (superseded). */
     fun cancelAdvice() {}
+    fun cancelTitrationChange() {}
     fun cancelFamilyMessage(messageId: String) {}
     /** test51: one-shot "new version available" notification;
      *  tap opens Home (update card). Cancel after update. */

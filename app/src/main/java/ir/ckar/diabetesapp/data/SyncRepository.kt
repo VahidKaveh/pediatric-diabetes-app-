@@ -228,6 +228,22 @@ class SyncRepository(
             }
         }
 
+    suspend fun pendingForCurrent(): List<ir.ckar.diabetesapp.sync.QueuedMutation> =
+        connectionMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val (cfg, token) = snapshot()
+                queue.pendingFor(connectionIdFor(cfg.endpoint, token))
+            }
+        }
+
+    suspend fun failedForCurrent(): List<ir.ckar.diabetesapp.sync.QueuedMutation> =
+        connectionMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val (cfg, token) = snapshot()
+                queue.failedFor(connectionIdFor(cfg.endpoint, token))
+            }
+        }
+
     suspend fun saveSyncStatus(atMs: Long?, errorFa: String?) =
         prefs.saveSyncStatus(atMs, errorFa)
 

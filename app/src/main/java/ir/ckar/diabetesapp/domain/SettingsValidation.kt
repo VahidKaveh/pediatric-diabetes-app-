@@ -42,10 +42,16 @@ fun parseDecimalInput(s: String): Double? {
             else -> c
         }
     }.joinToString("").replace("\u0000", "").trim()
-    if (norm.isEmpty() || !Regex("^-?\\d*\\.?\\d*$").matches(norm) ||
-        norm == "." || norm == "-" || norm.startsWith(".") || norm.endsWith(".") || norm.startsWith("-.")
+    /* test74 (U73-05): «70.» is a finished integer typed with a
+       trailing dot; accept it instead of keeping it in the field
+       and rejecting on save. Lone dots still reject. */
+    val cleaned = if (Regex("^-?\\d+\\.$").matches(norm)) {
+        norm.dropLast(1)
+    } else norm
+    if (cleaned.isEmpty() || !Regex("^-?\\d*\\.?\\d*$").matches(cleaned) ||
+        cleaned == "." || cleaned == "-" || cleaned.startsWith(".") || cleaned.endsWith(".") || cleaned.startsWith("-.")
     ) return null
-    return norm.toDoubleOrNull()?.takeIf { it.isFinite() }
+    return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
 }
 
 /** All manager settings in one typed value. Defaults = current

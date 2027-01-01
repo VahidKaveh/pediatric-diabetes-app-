@@ -91,10 +91,10 @@ fun MoreScreen(onNavigate: (Destination) -> Unit) {
             }
         }
         MoreGroup("آلارم‌ها") {
-            MoreRow("آلارم‌ها و اعلان‌ها", R.drawable.ic_clock) {
+            MoreRow("ساعت‌ها و کلیدهای یادآوری", R.drawable.ic_clock) {
                 onNavigate(Destination.ALARM_TIMES)
             }
-            MoreRow("آلارم‌ها و اجازه‌ها", R.drawable.ic_alarm) {
+            MoreRow("اجازه‌های آلارم و اعلان", R.drawable.ic_alarm) {
                 onNavigate(Destination.ALARMS_PERMISSIONS)
             }
         }

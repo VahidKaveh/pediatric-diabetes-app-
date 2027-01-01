@@ -132,8 +132,9 @@ class Test70BasalReportTest {
             listOf(noteOnly),
             t("2027-01-10T00:00"), t("2027-01-11T00:00"),
         )
-        assertEquals(
-            listOf("جدول پزشک: در این بازه ثبتی نیست."), lines)
+        // test74: empty branch returns no lines; the single
+        // empty message is shown by the caller.
+        assertEquals(emptyList<String>(), lines)
         assertTrue(doctorTableRows(
             emptyList(),
             t("2027-01-10T00:00"), t("2027-01-11T00:00"),

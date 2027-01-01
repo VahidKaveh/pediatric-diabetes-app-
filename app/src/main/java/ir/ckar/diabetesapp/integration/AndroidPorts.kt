@@ -335,7 +335,7 @@ class RepositorySyncPort(
     }
     override suspend fun queuePendingIds(): Set<String> =
         withContext(Dispatchers.IO) {
-            val items = repo.queue.pending()
+            val items = repo.pendingForCurrent()
             buildSet {
                 items.forEach { m ->
                     add(m.clientMutationId)
@@ -345,11 +345,11 @@ class RepositorySyncPort(
         }
     override suspend fun queuePendingActions(): List<String> =
         withContext(Dispatchers.IO) {
-            repo.queue.pending().map { it.action }
+            repo.pendingForCurrent().map { it.action }
         }
     override suspend fun queueFailedIds(): Set<String> =
         withContext(Dispatchers.IO) {
-            val items = repo.queue.failed()
+            val items = repo.failedForCurrent()
             buildSet {
                 items.forEach { m ->
                     add(m.clientMutationId)
@@ -359,7 +359,7 @@ class RepositorySyncPort(
         }
     override suspend fun failedItems(): List<FailedQueueItem> =
         withContext(Dispatchers.IO) {
-            repo.queue.failed().map { m ->
+            repo.failedForCurrent().map { m ->
                 val payload = m.args["payload"] as? Map<*, *>
                 FailedQueueItem(
                     clientMutationId = m.clientMutationId,
@@ -649,7 +649,7 @@ class AndroidPlatform(
                 PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(
-            context, NotificationChannels.SYNC,
+            context, NotificationChannels.TITRATION,
         )
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(titleFa).setContentText(bodyFa)
@@ -667,6 +667,17 @@ class AndroidPlatform(
     ) = ir.ckar.diabetesapp.platform.AlarmNotifications.postAdvice(
         context, titleFa, bodyFa, destination,
         sound, vibrate, bypassSilentDnd)
+
+    override fun cancelTitrationChange() {
+        val manager = context.getSystemService(
+            android.app.NotificationManager::class.java) ?: return
+        runCatching {
+            manager.activeNotifications
+                .filter { it.notification.channelId ==
+                    NotificationChannels.TITRATION }
+                .forEach { manager.cancel(it.id) }
+        }
+    }
 
     override fun cancelAdvice() =
         ir.ckar.diabetesapp.platform.AlarmScheduler

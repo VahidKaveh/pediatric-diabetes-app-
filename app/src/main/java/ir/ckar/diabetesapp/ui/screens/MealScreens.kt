@@ -596,7 +596,7 @@ fun DoseResultScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SecondaryButton(
-                            "نزدم", enabled = !saving,
+                            "نزدم", enabled = !saving && canAct,
                             modifier = Modifier.weight(1f),
                         ) { onNotInjected() }
                         SecondaryButton(
@@ -617,7 +617,7 @@ fun DoseResultScreen(
                         iconRes = R.drawable.ic_check_circle,
                     ) { onAskSaveNoInsulin() }
                     SecondaryButton(
-                        "برگرد به خانه", iconRes = R.drawable.ic_home,
+                        "بدون ثبت برگرد", iconRes = R.drawable.ic_home,
                     ) { onAskDone() }
                 }
                 is DoseDecisionUi.RecheckGlucose -> BigButton(
@@ -880,13 +880,13 @@ fun ConfirmPendingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SecondaryButton(
-                    "نزدم", enabled = !saving, modifier = Modifier.weight(1f),
+                    "نزدم", enabled = !saving && canAct, modifier = Modifier.weight(1f),
                 ) { onNotInjected() }
                 SecondaryButton(
                     "۱۰ دقیقه دیگر", iconRes = R.drawable.ic_clock,
-                    /* U54-06: defer obeys the same saving gate as
-                       «نزدم» — no double action mid-save. */
-                    enabled = !saving,
+                    /* test74 (U73-02): defer obeys the same gate
+                       as «زدم/نزدم» (warning tick included). */
+                    enabled = !saving && canAct,
                     modifier = Modifier.weight(1f),
                 ) { onDefer() }
             }

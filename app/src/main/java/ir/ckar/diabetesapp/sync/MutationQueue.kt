@@ -209,12 +209,23 @@ class MutationQueue(
     /** test70 B54-08: counts for THIS connection only; writes
         bound to another family/server stay stored and visible
         in the inbox but never keep this sync "incomplete". */
+    fun mineFor(m: QueuedMutation, connectionId: String?): Boolean {
+        val bound = m.connectionId
+            ?: m.args[CONNECTION_ARG] as? String
+        return bound == null || bound == connectionId
+    }
+
+    /* test74 (B73-09): id/action views are connection-filtered
+       like the counts; another family's queue never marks this
+       diary's rows failed or keeps this sync incomplete. */
+    fun pendingFor(connectionId: String?): List<QueuedMutation> =
+        pending().filter { mineFor(it, connectionId) }
+
+    fun failedFor(connectionId: String?): List<QueuedMutation> =
+        failed().filter { mineFor(it, connectionId) }
+
     fun countsFor(connectionId: String?): Pair<Int, Int> {
-        fun mine(m: QueuedMutation): Boolean {
-            val bound = m.connectionId
-                ?: m.args[CONNECTION_ARG] as? String
-            return bound == null || bound == connectionId
-        }
+        fun mine(m: QueuedMutation): Boolean = mineFor(m, connectionId)
         val all = store.all()
         return all.count {
             it.state == MutationState.PENDING && mine(it)
@@ -654,7 +665,7 @@ class MutationQueue(
         return FlushReport(
             sent = sent, parked = parked,
             stoppedEarly = stopReason != null, stopReasonFa = stopReason,
-            remainingPending = pending().size,
+            remainingPending = pendingFor(connectionId).size,
             acceptedIds = acceptedIds.distinct(),
             parkedIds = parkedIds.distinct(),
         )

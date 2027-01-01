@@ -522,7 +522,7 @@ fun doctorReportLines(
     logs: List<LogEntry>, fromMs: Long, toMs: Long,
 ): List<String> {
     val rows = doctorReportRows(logs, fromMs, toMs)
-    if (rows.isEmpty()) return listOf("جدول پزشک: در این بازه ثبتی نیست.")
+    if (rows.isEmpty()) return emptyList()
     return listOf("جدول قند و انسولین (جدول پزشک)") + rows.map { r ->
         "${r.dateFa} — انسولین صبح: ${r.insulinMorningFa}؛ " +
             "ظهر قبل/بعد: ${r.insulinNoonFa}؛ " +
@@ -579,7 +579,7 @@ fun foodReportLines(
     logs: List<LogEntry>, fromMs: Long, toMs: Long,
 ): List<String> {
     val rows = foodReportRows(logs, fromMs, toMs)
-    if (rows.isEmpty()) return listOf("گزارش غذا: در این بازه غذایی ثبت نشده.")
+    if (rows.isEmpty()) return emptyList()
     return listOf("گزارش غذا (جدا از جدول پزشک)") + rows.map { r ->
         val carbs = r.foodUnits?.let {
             "${faNum(it, 1)} واحد غذا (${faNum(it * 15, 0)} گرم کربوهیدرات)"

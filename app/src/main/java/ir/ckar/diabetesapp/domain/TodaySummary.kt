@@ -111,10 +111,14 @@ fun todaySummary(
         "ساعت ${tehranTimeFa(e.occurredAtMs)} — ${e.meal?.fa ?: "غذا"}: $names" +
             (e.foodUnits?.let { " (${faNum(it, 1)} واحد غذا)" } ?: "")
     }
-    val rapid = rows.filter {
-        it.kind == EntryKind.MEAL && it.status == "injected" &&
+    /* test74 (C73-10): an injected dose whose sync queue failed
+       was still really injected; it shows in today's injections. */
+    val rapid = entries.filter {
+        it.safetyRecord && it.deletedAtMs == null &&
+            tehranDayKey(it.occurredAtMs) == today &&
+            it.kind == EntryKind.MEAL && it.status == "injected" &&
             ((it.actualUnits ?: it.finalUnits ?: 0.0) > 0)
-    }
+    }.sortedBy { it.occurredAtMs }
     val injections = (rapid.map {
         it.occurredAtMs to "ساعت ${tehranTimeFa(it.occurredAtMs)} — انسولین سریع " +
             "${faNum(it.actualUnits ?: it.finalUnits ?: 0.0)} واحد" +
@@ -128,7 +132,7 @@ fun todaySummary(
        rapids an hour apart. The doctor-ordered two-hour correction
        (90-150 min after its meal) is exempt; other close pairs warn. */
     val rolling = entries.distinctBy { it.key }.filter {
-        it.trusted && it.deletedAtMs == null &&
+        it.safetyRecord && it.deletedAtMs == null &&
             it.kind == EntryKind.MEAL && it.status == "injected" &&
             ((it.actualUnits ?: it.finalUnits ?: 0.0) > 0) &&
             it.occurredAtMs <= nowMs + 5 * 60000 &&

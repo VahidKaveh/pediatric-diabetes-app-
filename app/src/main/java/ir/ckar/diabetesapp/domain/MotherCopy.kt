@@ -296,9 +296,9 @@ fun simplifyMotherAppliedTitrationFa(
 ): Pair<String, String> = when (applied.kind) {
     TitrationKind.BASAL_DOWN ->
         ("انسولین پایه از ${faNum(applied.fromValue)} به " +
-            "${faNum(applied.fromValue)} واحد.") to
+            "${faNum(applied.toValue)} واحد شد.") to
             "طبق دستور پزشک اعمال شد و از الان همین مقدار حساب " +
-            "و قندها «توضیح تغییر» را بزن."
+            "می‌شود. برای دیدن دلیل و قندها «توضیح تغییر» را بزن."
     TitrationKind.BASAL_UP ->
         ("انسولین پایه از ${faNum(applied.fromValue)} به " +
             "${faNum(applied.toValue)} واحد شد.") to
@@ -358,7 +358,7 @@ fun confirmInjectGate(
     warningsAcked: Boolean,
 ): ConfirmGate {
     if (!warningsAcked) return ConfirmGate(
-        false, "اول هشدارها را بخوان و تیک «هشدارها را خواندم» را بزن.")
+        false, "اول هشدارها را بخوان و تیک تأیید را بزن.")
     val actual = if (actualText.isBlank()) null
         else parseDecimalInput(actualText)
     if (actualText.isNotBlank() &&

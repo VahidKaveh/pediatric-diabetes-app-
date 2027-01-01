@@ -25,6 +25,7 @@ object NotificationChannels {
     const val SYNC = "sync"
     const val FAMILY = "family_messages_v2"  // v2: old id was a quiet channel; importance cannot be raised in place
     const val APP_UPDATE = "app_update"  // test51: new version available
+    const val TITRATION = "titration_change"  // test74: doctor-rule dose change, heads-up
 
     fun ensure(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -117,6 +118,28 @@ object NotificationChannels {
                 APP_UPDATE, "به‌روزرسانی برنامه",
                 NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "وقتی نسخه تازه برنامه آماده است"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 150, 250)
+                setSound(
+                    RingtoneManager.getDefaultUri(
+                        RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(
+                            AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build())
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                setShowBadge(true)
+            }
+            manager.createNotificationChannel(ch)
+        }
+        // Titration change: heads-up with notification sound; a
+        // basal/coefficient change must not sit silently in SYNC.
+        run {
+            val ch = NotificationChannel(
+                TITRATION, "تغییر مقدار انسولین",
+                NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "وقتی طبق دستور پزشک مقدار انسولین عوض می‌شود"
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 150, 250)
                 setSound(

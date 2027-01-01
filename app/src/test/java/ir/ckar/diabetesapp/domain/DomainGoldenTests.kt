@@ -1046,8 +1046,9 @@ fun main() {
         tit(listOf(pm1, p1, pm2, p2, pm3, p3), rule = DoctorTitrationSettings(
             appliedKeys = listOf(coeffProposal!!.key),
         )).none { it.kind == TitrationKind.COEFFICIENT_UP })
-    check("coefficient steps 1.7-2-2.2-2.5 and stop",
-        listOf(1.7 to 2.0, 2.0 to 2.2, 2.2 to 2.5).all { (from, to) ->
+    check("coefficient steps 1.7-2-2.2-2.5-2.7-3 and stop",
+        listOf(1.7 to 2.0, 2.0 to 2.2, 2.2 to 2.5, 2.5 to 2.7,
+            2.7 to 3.0).all { (from, to) ->
             tit(listOf(
                 pm1.copy(coefficient = from), p1,
                 pm2.copy(coefficient = from), p2,
@@ -1055,10 +1056,10 @@ fun main() {
             ), coeff = from)
                 .any { it.kind == TitrationKind.COEFFICIENT_UP && it.toValue == to }
         } && tit(listOf(
-            pm1.copy(coefficient = 2.5), p1,
-            pm2.copy(coefficient = 2.5), p2,
-            pm3.copy(coefficient = 2.5), p3,
-        ), coeff = 2.5)
+            pm1.copy(coefficient = 3.0), p1,
+            pm2.copy(coefficient = 3.0), p2,
+            pm3.copy(coefficient = 3.0), p3,
+        ), coeff = 3.0)
             .none { it.kind == TitrationKind.COEFFICIENT_UP })
     val corr = calculateDose(300.0, 0.0, MealKey.LUNCH, titDose,
         DoseContext(entryMs = t("2026-01-11T13:00")))
@@ -1077,8 +1078,10 @@ fun main() {
         roundDoctor(1.05, 1.0, 220.0), 1.0)
     eq("GOLDEN synthetic 310 coeff1.5 raw 2.40 -> 2",
         roundDoctor((310.0 - 150) / 100 * 1.5, 1.0, 310.0), 2.0)
-    check("parseDecimal trailing dot rejected",
-        parseDecimalInput("۱٫") == null)
+    check("parseDecimal trailing dot integer accepted (test74)",
+        parseDecimalInput("۷۰٫") == 70.0 &&
+            parseDecimalInput("70.") == 70.0 &&
+            parseDecimalInput("٫") == null)
     check("parseDecimal leading dot rejected",
         parseDecimalInput(".5") == null)
 

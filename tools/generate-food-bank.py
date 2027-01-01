@@ -86,6 +86,8 @@ out = root / "app/src/main/java/ir/ckar/diabetesapp/domain/FoodBankData.kt"
 out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 asset = root / "app/src/main/assets/food-bank.json"
 asset.parent.mkdir(parents=True, exist_ok=True)
-if src.resolve() != asset.resolve():
-    shutil.copyfile(src, asset)
+# test74: ship the asset minified (same data, ~27% smaller APK).
+asset.write_text(json.dumps(data, ensure_ascii=False,
+                             separators=(",", ":")) + "\n",
+                 encoding="utf-8")
 print(f"items={len(items)} kotlin={out.stat().st_size} asset={asset.stat().st_size}")

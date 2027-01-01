@@ -531,14 +531,14 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
                     )
                 }
                 if (active > 0) {
-                    val suggested = max(
+                    /* test74 (C73-01): no one-step floor when the
+                       still-active insulin already covers the whole
+                       raw dose; that would stack insulin. */
+                    val suggested = roundDoctor(
+                        input.rawDose - active,
                         input.roundingStep,
-                        roundDoctor(
-                            input.rawDose - active,
-                            input.roundingStep,
-                            input.glucoseForRounding,
-                        ),
-                    )
+                        input.glucoseForRounding,
+                    ).coerceAtLeast(0.0)
                     if (suggested < input.normalFinalUnits) {
                         return make(
                             SnackOutcome.NORMAL, suggested,
@@ -652,16 +652,9 @@ fun snackAdvice(input: SnackAdviceInput): SnackAdvice {
         if (activeForDose >= input.rawDose + biasUnits) 0.0
         else input.normalFinalUnits
     }
-    if (suggested <= 0 && input.normalFinalUnits > 0 &&
-        input.glucose > input.correctionThreshold
-    ) {
-        return make(
-            SnackOutcome.NORMAL, input.roundingStep,
-            "قند بالای مرز اصلاحی است؛ دست‌کم یک گام قلم لازم است " +
-                "تا اصلاحی حذف نشود.",
-            active, minutes,
-        )
-    }
+    /* test74 (C73-02): no one-step floor above the threshold.
+       The correction is already inside rawDose; when active
+       insulin covers it, a separate step would stack insulin. */
     if (suggested <= 0) {
         return guardNoSeparate(
             "حساب فرمول ${faNum(input.normalFinalUnits)} واحد بود، ولی " +

@@ -226,7 +226,7 @@ fun FamilyMessagesScreen(
             InfoCard("هنوز پیامی نیست؛ پیام بفرستی اینجا مثل چت دیده می‌شود و وضعیت رسیده یا دیده‌شده‌اش هم زیرش می‌آید.", Tone.PLAIN, alwaysExpanded = true)
         }
         if (state.messages.isNotEmpty()) {
-            Text("پیام‌ها — تازه‌ترین‌ها بالا", style = MaterialTheme.typography.titleMedium)
+            Text("پیام‌ها — پنج پیام تازه بالا", style = MaterialTheme.typography.titleMedium)
             /* test63: newest batch of 5 on top, older batches
                below; chronological inside each batch. Delivery /
                seen status lines stay on every message card. */
@@ -240,8 +240,13 @@ fun FamilyMessagesScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 batch.forEach { msg ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (msg.isOwn)
+                        Arrangement.Start else Arrangement.End,
+                ) {
                 Card(
-                    modifier = Modifier.fillMaxWidth(if (msg.isOwn) 0.88f else 0.88f).testTag("family_msg_row_${msg.id}"),
+                    modifier = Modifier.fillMaxWidth(0.88f).testTag("family_msg_row_${msg.id}"),
                     colors = CardDefaults.cardColors(containerColor = if (msg.isOwn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     Column(
@@ -292,6 +297,7 @@ fun FamilyMessagesScreen(
                             }
                         }
                     }
+                }
                 }
                 }
             }

@@ -1266,7 +1266,10 @@ class AppController(
             basalTodayFa = basalToday?.let {
                 "${faNum(it.basalUnits ?: settings.dose.basalUnits)} واحد — ساعت ${tehranTimeFa(it.occurredAtMs)}"
             },
-            pendingConfirmFa = pending?.let { pendingDetail(it) },
+            pendingConfirmFa = pending?.takeUnless {
+                it.payload["deferredPending"] == true &&
+                    (it.payload.num("pendingRemindAtMs") ?: 0.0) > nowMs
+            }?.let { pendingDetail(it) },
             // test35: server appUpdate is live (own server, sha+signature
             // verified by downloader); show the update card.
             updateAvailableFa = run {
@@ -1322,9 +1325,14 @@ class AppController(
             syncButtonEnabled = syncBtn.enabled,
             syncButtonLabelFa = syncBtn.labelFa,
             syncErrorFa = syncConfig.lastSyncErrorFa?.let {
-                "همگام‌سازی نشد. ثبت‌ها روی گوشی امن‌اند؛ " +
-                    "اینترنت را چک کن و دکمه «همگام‌سازی» را بزن. " +
-                    "اگر ماند، جزئیات خطا را کپی کن و برای مدیر بفرست."
+                if (syncConfig.endpoint.isBlank()) {
+                    "این گوشی به سرور وصل نیست؛ ثبت‌ها روی گوشی " +
+                        "امن‌اند. مدیر باید گوشی را وصل کند."
+                } else {
+                    "همگام‌سازی نشد. ثبت‌ها روی گوشی امن‌اند؛ " +
+                        "اینترنت را چک کن و دکمه «همگام‌سازی» را بزن. " +
+                        "اگر ماند، جزئیات خطا را کپی کن و برای مدیر بفرست."
+                }
             },
             syncErrorDetailsFa = syncConfig.lastSyncErrorFa?.let {
                 ir.ckar.diabetesapp.domain
@@ -2943,6 +2951,7 @@ class AppController(
                 st.destination == Destination.ALARMS_PERMISSIONS ||
                 st.destination == Destination.APPEARANCE ||
                 st.destination == Destination.ANALYSIS ||
+                st.destination == Destination.TITRATION ||
                 st.destination == Destination.MANAGER_GUIDE ->
                 navigate(Destination.MORE)
             st.destination == Destination.EDUCATION -> {
@@ -4735,7 +4744,7 @@ class AppController(
                 !rowAcked.containsAll(rowWarnings)
             ) {
                 update { it.copy(noticeFa =
-                    "اول هشدارها را بخوان و تیک «هشدارها را خواندم» را بزن.") }
+                    "اول هشدارها را بخوان و تیک تأیید را بزن.") }
                 refreshAll(); return
             }
             val isDraft = existing?.payload
@@ -4961,7 +4970,7 @@ class AppController(
                 return@launchBusy
             })
             if (decisionWarnings.isNotEmpty() && !warningsAck) {
-                update { it.copy(noticeFa = "اول تیک «هشدارها را خواندم» را بزن.") }
+                update { it.copy(noticeFa = "اول تیک تأیید را بزن.") }
                 return@launchBusy
             }
             val items = payload["items"] as? List<*>
@@ -5028,6 +5037,7 @@ class AppController(
             /* test47: a fresh glucose the user just typed is a real
                reading and is saved as itself, never discarded. */
             val typed = lastMealDecisionInput
+            var savedFreshGlucose = false
             if (typed != null && typed.third == false &&
                 typed.second != null &&
                 now() - typed.second!! in 0..30 * 60000L &&
@@ -5037,6 +5047,7 @@ class AppController(
                             60000L
                 }
             ) {
+                savedFreshGlucose = true
                 saveEntryAndQueue(newStoredEntry(
                     "glucose", "done", typed.second!!,
                     mapOf(
@@ -5051,8 +5062,16 @@ class AppController(
                 "note", "done", noteAtMs,
                 mapOf(
                     "label" to glucoseLabel(noteAtMs),
-                    "note" to "وعده با کربوهیدرات نامشخص، بدون دستور انسولین ثبت شد: $foodFa. دوز را مدیر/تیم درمان مشخص کند.$lastFa",
-                    "unknownCarbsMeal" to true,
+                    /* test74 (S73-07): the note names the real
+                       reason; unknown carbs only when unknown. */
+                    "note" to (if (unknownFoodIds.isNotEmpty()) {
+                        "وعده با کربوهیدرات نامشخص، بدون دستور انسولین ثبت شد: $foodFa. دوز را مدیر/تیم درمان مشخص کند."
+                    } else {
+                        "خوراکی بدون دستور انسولین ثبت شد: $foodFa. مقدارها نیازمند بازبینی/پرسش از مدیر یا تیم درمان بود."
+                    }) + if (savedFreshGlucose) {
+                        " قند تازه همین حالا ثبت شد."
+                    } else lastFa,
+                    "unknownCarbsMeal" to unknownFoodIds.isNotEmpty(),
                 ), idGen(),
             ))
             quantities.clear(); unknownFoodIds.clear()
@@ -5062,7 +5081,11 @@ class AppController(
             decisionWarnings = emptyList(); warningsAck = false
             update { it.copy(destination = Destination.HOME,
                 mealStep = MealStep.FOOD,
-                noticeFa = "خوراکی بدون انسولین ثبت شد؛ قند تازه ثبت نشد. دوز را از مدیر/تیم درمان بپرس.") }
+                noticeFa = if (savedFreshGlucose) {
+                    "خوراکی بدون انسولین و قند تازه ثبت شد. دوز را از مدیر/تیم درمان بپرس."
+                } else {
+                    "خوراکی بدون انسولین ثبت شد؛ قند تازه ثبت نشد. دوز را از مدیر/تیم درمان بپرس."
+                }) }
             refreshAll()
         }
     }
@@ -6188,6 +6211,9 @@ class AppController(
         if (!form.adviceNotifEnabled) {
             runCatching { platform.cancelAdvice() }
         }
+        if (!form.titrationNotifEnabled) {
+            runCatching { platform.cancelTitrationChange() }
+        }
         val nextMap = settingsToMap(next, settingsMap)
         if (managerUnlocked) {
             // Manager session: previous behavior, PIN updateSettings
@@ -6307,6 +6333,8 @@ class AppController(
             refreshAll(); return
         }
         attemptedTitrationKeys.remove(proposal.key)
+        attemptedTitrationKeys.remove(
+            titrationAttemptSignature(proposal))
         maybeAutoApplyTitration(listOf(proposal))
         refreshAll()
     }
@@ -6485,17 +6513,15 @@ class AppController(
                 )
             }
         }
-        proposals.firstOrNull {
-            it.kind == TitrationKind.BASAL_DOWN
-        }?.let { proposal ->
-            notices += Notice(
-                proposal.key, proposal.kind,
-                proposal.fromValue, proposal.toValue,
-            )
-        }
+        /* test74 (S73-02): a proposal is NOT an applied change.
+           The permanent-change notification comes only from
+           lastApplied (server-confirmed); an unpaired phone or a
+           failed apply must never announce «شد». proposals is
+           kept in the signature for the home card only. */
         var changed = false
         for (notice in notices) {
             if (notice.key in titrationNoticeSeenKeys) continue
+            if (!settings.alarms.titrationNotifEnabled) continue
             titrationNoticeSeenKeys += notice.key
             changed = true
             val (titleFa, bodyFa) = titrationNotificationFa(
@@ -6505,14 +6531,14 @@ class AppController(
                 ),
                 key = notice.key,
             )
-            /* test65: titration-change switch (seen-marking
-               above keeps re-enabling flood-free). */
-            if (settings.alarms.titrationNotifEnabled) {
-                runCatching {
-                    platform.notifyTitrationChange(
-                        notice.key, titleFa, bodyFa,
-                    )
-                }
+            val sent = runCatching {
+                platform.notifyTitrationChange(
+                    notice.key, titleFa, bodyFa,
+                )
+            }.isSuccess
+            if (!sent) {
+                titrationNoticeSeenKeys -= notice.key
+                changed = titrationNoticeSeenKeys.isNotEmpty()
             }
         }
         if (changed) {
@@ -6866,6 +6892,10 @@ class AppController(
            apply any ready deterministic rule and announce any
            change that arrived from the other phone. */
         if (loaded) {
+            /* test74 (B73-01): a successful sync brings fresh
+               evidence; a titration attempt refused earlier in
+               this session may retry once now. */
+            if (result) attemptedTitrationKeys.clear()
             val fresh = titrationProposals(
                 logEntries(), settings.dose,
                 settings.fixedCoefficient,
@@ -7320,6 +7350,18 @@ class AppController(
             // order that was never uploaded.
             val localUnuploaded = settingsMap != null &&
                 settingsUpdatedAt == null
+            if (localUnuploaded) {
+                /* test74 (S73-16): appUpdate is server-owned; the
+                   update card must arrive even while this phone's
+                   own settings were never uploaded. */
+                val upd = serverSettings["appUpdate"]
+                if (upd != null && settingsMap?.get("appUpdate") != upd) {
+                    val mergedLocal = LinkedHashMap(settingsMap!!)
+                    mergedLocal["appUpdate"] = upd
+                    settingsMap = mergedLocal
+                    changed = true
+                }
+            }
             if (!localUnuploaded) {
                 // Server schema strips doctorTitration/standards:
                 // keep this phone's appliedKeys and plan texts instead
@@ -7349,15 +7391,31 @@ class AppController(
                     settingsMap != null) {
                     merged["fastingWindowMigrated"] = true
                 }
+                /* test74 (B73-02): every per-type notification
+                   switch this phone set survives a pull whose
+                   server settings predate the keys; an off switch
+                   must never silently come back on. */
                 val mergedAlarms = merged["alarms"].asObject()
                 val localAlarms = settingsMap?.get("alarms").asObject()
-                if (mergedAlarms != null && localAlarms != null &&
-                    mergedAlarms["bypassSilentDnd"] == null &&
-                    localAlarms["bypassSilentDnd"] != null) {
-                    merged["alarms"] = LinkedHashMap(mergedAlarms).apply {
-                        put("bypassSilentDnd",
-                            localAlarms["bypassSilentDnd"])
+                if (mergedAlarms != null && localAlarms != null) {
+                    val filled = LinkedHashMap(mergedAlarms)
+                    var filledAny = false
+                    for (key in listOf(
+                        "bypassSilentDnd", "twoHourAfterMealEnabled",
+                        "lateFatProteinEnabled", "sickRecheckEnabled",
+                        "ketoneRecheckEnabled", "highRecheckEnabled",
+                        "staleGlucoseEnabled", "confirmInsulinEnabled",
+                        "familyMessageNotifEnabled",
+                        "appUpdateNotifEnabled",
+                        "titrationNotifEnabled", "adviceNotifEnabled",
+                    )) {
+                        if (filled[key] == null &&
+                            localAlarms[key] != null) {
+                            filled[key] = localAlarms[key]
+                            filledAny = true
+                        }
                     }
+                    if (filledAny) merged["alarms"] = filled
                 }
                 // test34: a local AI-consent revocation is never
                 // undone by a pull bringing aiEnabled=true back.

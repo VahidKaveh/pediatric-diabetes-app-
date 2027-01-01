@@ -287,10 +287,18 @@ fun LogEntry.pendingClosedBy(entries: List<LogEntry>): LogEntry? {
                                     kotlin.math.abs(
                                         other.foodUnits -
                                             foodUnits) <= 0.6 &&
+                                    /* test74 (C73-13): without a
+                                       measured time on both rows the
+                                       window is short, so an identical
+                                       snack hours later stays its own
+                                       decision. */
                                     other.rapidAtMs >=
                                         occurredAtMs - 45 * 60000L &&
                                     other.rapidAtMs <=
-                                        occurredAtMs + 3 * 3600000L
+                                        occurredAtMs +
+                                        if (glucoseMeasuredAtMs != null &&
+                                            other.glucoseMeasuredAtMs != null
+                                        ) 3 * 3600000L else 45 * 60000L
                                 ) ||
                                 (
                                     kotlin.math.abs(
