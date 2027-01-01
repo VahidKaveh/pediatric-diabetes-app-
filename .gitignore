@@ -22,3 +22,5 @@ google-services.json
 backup*.json
 screenshots/
 STATE-fa.md
+*.tsbuildinfo*
+public/assets/
