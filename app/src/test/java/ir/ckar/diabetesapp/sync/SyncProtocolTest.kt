@@ -93,6 +93,51 @@ class SyncProtocolTest {
         assertEquals(1, timeoutCalls)
     }
 
+    @Test fun actionRetriesAlternateOnAnyTransportFailure() {
+        // test65 field defect: primary route died mid-TLS-handshake
+        // (not NeverArrived) and the alternate was never tried.
+        for (failure in listOf<IOException>(
+            javax.net.ssl.SSLHandshakeException("remote closed"),
+            java.net.SocketTimeoutException("read"),
+            IOException("connection reset"),
+        )) {
+            var calls = 0
+            val flaky = RawHttp { url, _, _ ->
+                calls++
+                if (calls == 1) throw failure
+                assertTrue(url.startsWith("https://alt.invalid"))
+                RawResponse(200, """{"ok":true}""")
+            }
+            val client = SyncClient(flaky) { "https://alt.invalid/actions" }
+            val r = client.callAction(
+                endpoint, "tok", "addEntry",
+                mapOf("clientMutationId" to "id-1"),
+            )
+            assertTrue(r is ActionOutcome.Answered)
+            assertEquals(2, calls)
+        }
+        // Both routes down: honest network error, exactly two tries.
+        var calls = 0
+        val down = SyncClient(RawHttp { _, _, _ ->
+            calls++; throw IOException("reset")
+        }) { "https://alt.invalid/actions" }
+        assertTrue(
+            down.callAction(endpoint, "tok", "getState", emptyMap())
+                is ActionOutcome.NetworkError,
+        )
+        assertEquals(2, calls)
+        // No alternate configured: single try.
+        var single = 0
+        val noAlt = SyncClient(RawHttp { _, _, _ ->
+            single++; throw IOException("reset")
+        })
+        assertTrue(
+            noAlt.callAction(endpoint, "tok", "getState", emptyMap())
+                is ActionOutcome.NetworkError,
+        )
+        assertEquals(1, single)
+    }
+
     @Test fun unreadableWriteAnswerParksNotAccepts() = kotlinx.coroutines.runBlocking {
         val client = SyncClient(RawHttp { _, _, _ -> RawResponse(200, """{"weird":1}""") })
         val transport = SyncQueueTransport(client, { endpoint }, { "tok" })

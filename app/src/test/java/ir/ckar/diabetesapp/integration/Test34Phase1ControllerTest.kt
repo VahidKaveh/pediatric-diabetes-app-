@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -105,11 +106,16 @@ class Test34Phase1ControllerTest {
         val c = controller()
         c.start(); delay(60)
         val ruleFa = c.state.value.doctorOrder.ruleFa
-        assertTrue(ruleFa.contains("هر قند ثبت‌شده امروز زیر"))
-        assertTrue(ruleFa.contains("منتظر تصمیم پزشک"))
+        // C54-08/09: fasting-only basal reduction, non-fasting
+        // low explicit, night two-hour correction explicit.
+        assertTrue(ruleFa.contains("ناشتای زیر"))
+        assertTrue(ruleFa.contains("قند پایین غیرناشتا"))
+        assertTrue(ruleFa.contains("به‌تنهایی پایه را کم نمی‌کند"))
+        assertTrue(ruleFa.contains("دو ساعت بعد شام در شب هم هست"))
+        assertFalse(ruleFa.contains("هر قند ثبت‌شده امروز زیر"))
     }
 
-    @Test fun recordedBasalEqualsShownBasalAfterLateLow() = runBlocking {
+    @Test fun recordedBasalEqualsShownBasalAfterLateFastingLow() = runBlocking {
         val store = IntegrationTest.FakeStore()
         val now = tehranWallToMs("2027-01-12T11:00")!!
         val c = controller(store = store, clockMs = now)
@@ -117,16 +123,17 @@ class Test34Phase1ControllerTest {
         c.navigate(Destination.BASAL); delay(40)
         // Basal screen displays default 21 units before any low arrives
         assertTrue(c.state.value.basalDetailFa.contains(faNum(21.0)))
-        // Late low glucose 74 arrives while user is on BASAL screen
+        // Late-synced fasting low 74 arrives on the BASAL screen
         store.rows += StoredEntry(
             localId = 99, clientMutationId = "late-low",
             kind = "glucose", status = "done",
             occurredAtIso = "2027-01-12T07:20:00Z",
             occurredAtMs = now - 10 * 60_000L,
-            payload = mapOf("glucose" to 74.0, "label" to "قبل ناهار"),
+            payload = mapOf(
+                "glucose" to 74.0, "label" to "ناشتا / قبل صبحانه"),
         )
         c.reload(); delay(60)
-        // test35 safety: late low lowers shown AND recorded to 20
+        // test35 safety: late fasting low lowers shown AND recorded
         assertTrue(c.state.value.basalDetailFa.contains(faNum(20.0)))
         c.recordBasalWithTime(true, null); delay(60)
         val basal = store.rows.last { it.kind == "basal" }
@@ -234,7 +241,8 @@ class Test34Phase1ControllerTest {
                     "factor" to 1.0)),
             ),
         )
-        val c = controller(store = store, clockMs = now)
+        val sync = FakeSync()
+        val c = controller(store = store, clockMs = now, sync = sync)
         c.start(); delay(60)
         c.saveGlucose("310", emptyList(), null); delay(80)
         assertEquals("decision=" + c.state.value.decision +
@@ -244,6 +252,15 @@ class Test34Phase1ControllerTest {
         assertEquals(Destination.HOME, c.state.value.destination)
         val draft = store.rows.first { it.kind == "meal" && it.status == "pending" }
         assertEquals(now + 10 * 60_000L, draft.payload["pendingRemindAtMs"])
+        /* test63: defer promotes the draft to a real pending
+           record — visible in the diary at once and queued for
+           sync, never a hidden LOCAL_ONLY draft. */
+        assertTrue(draft.payload["unconfirmedDraft"] != true)
+        assertEquals(true, draft.payload["deferredPending"])
+        assertTrue(sync.enqueued.any { it.first == "addEntry" })
+        assertTrue(c.state.value.logEntries.any {
+            it.statusFa?.contains("در انتظار تأیید") == true
+        })
     }
 
     @Test fun deleteAfterManagerPinDeletes() = runBlocking {
@@ -318,10 +335,14 @@ class Test34Phase1ControllerTest {
         c.start(); delay(60)
         c.unlockManager("654321", "654321"); delay(60)
         c.setLearningSetting("enabled", true); delay(40)
-        c.setLearningSetting("doctorConfirmed", true); delay(40)
+        // test68: without recorded doctor confirmation it stays locked.
         c.setLearningSetting("applyToDose", true); delay(40)
         assertTrue(!c.state.value.analysis.learningApplyToDose)
         assertNotNull(c.state.value.analysis.errorFa)
+        // With doctor confirmation recorded, server coordination opens.
+        c.setLearningSetting("doctorConfirmed", true); delay(40)
+        c.setLearningSetting("applyToDose", true); delay(40)
+        assertTrue(c.state.value.analysis.learningApplyToDose)
         assertNull(c.state.value.home.updateAvailableFa)
     }
 

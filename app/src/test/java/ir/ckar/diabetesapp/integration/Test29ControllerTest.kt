@@ -216,6 +216,7 @@ class Test29ControllerTest {
         val sync = QueueSync()
         val c = controller(sync = sync)
         c.start(); delay(80)
+        c.setFamilyDeviceRole("father"); delay(20)
         c.sendFamilyMessage("mother", "سلام"); delay(80)
         val saved = c.state.value.familyMessages.savedFa
         assertNotNull(saved)
@@ -363,6 +364,44 @@ class Test29ControllerTest {
         assertNotNull(row.payload["zeroDoseReasonFa"])
         assertNotNull(row.payload["totalCarbsG"])
     }
+
+    @Test fun zeroFoodAfterStaleLowSendsRealGlucoseContextOnly() =
+        runBlocking {
+            // C54-06: stale low + zero-food. The decision may use
+            // an internal stand-in, but the payload must carry the
+            // REAL last glucose, its measured time, contextOnly.
+            val store = IntegrationTest.FakeStore()
+            val lowAt = tehranWallToMs("2027-01-10T08:30")!!
+            store.rows += StoredEntry(
+                clientMutationId = "low-1", kind = "glucose",
+                status = "done",
+                occurredAtIso = "2027-01-10T05:00:00Z",
+                occurredAtMs = lowAt,
+                payload = mapOf(
+                    "glucose" to 64.0, "label" to "قبل صبحانه",
+                ),
+            )
+            val c = controller(store = store)
+            c.start(); delay(80)
+            c.startMeal(MealKind.SNACK); delay(40)
+            c.searchFood("خیار")
+            c.changeQuantity(c.state.value.meal.foods.first().id, 1.0)
+            c.mealContinue()
+            c.continueWithoutGlucose(); delay(80)
+            assertTrue(
+                "decision=" + c.state.value.decision,
+                c.state.value.decision is DoseDecisionUi.NoInject,
+            )
+            c.setWarningsAck(true); delay(40)
+            c.saveNoInsulin(); delay(80)
+            val row = store.rows.last { it.kind == "meal" }
+            assertEquals("no_insulin", row.status)
+            assertEquals(0.0, row.payload["finalUnits"])
+            assertEquals(64.0, row.payload["glucose"])
+            assertEquals(lowAt, row.payload["glucoseMeasuredAtMs"])
+            assertEquals(true, row.payload["glucoseContextOnly"])
+            assertEquals(150.0, row.payload["glucoseAgeMinutes"])
+        }
 
     @Test fun glucoseCorrectionAnnouncedAndRecordedOnInjected() =
         runBlocking {

@@ -47,5 +47,41 @@ class WidgetStateTest {
         assertTrue(widgetUseLargeLayout(180, 200))
         assertFalse(widgetUseLargeLayout(180, 110))
         assertFalse(widgetUseLargeLayout(150, 150))
+        // Wide but short (4x1): compact, never a clipped large layout.
+        assertFalse(widgetUseLargeLayout(320, 60))
+        assertFalse(widgetUseLargeLayout(250, 40))
+    }
+
+    @Test fun glucoseLineWhileFirstSnapshotLoads() {
+        val line = widgetGlucoseLineFa(
+            snapshot.copy(lastGlucoseFa = null),
+            WidgetConfig(showLastGlucose = true),
+            glucoseLoaded = false,
+        )
+        assertEquals("آخرین قند: در حال به‌روزرسانی", line)
+    }
+
+    @Test fun staleSnapshotHidesGlucoseValue() {
+        val line = widgetGlucoseLineFa(
+            snapshot, WidgetConfig(showLastGlucose = true), stale = true,
+        )
+        assertEquals("آخرین قند: در برنامه ببین", line)
+        assertFalse(line.contains("۱۱۶"))
+    }
+
+    @Test fun stalenessRules() {
+        val day = 24L * 60 * 60 * 1000
+        val startToday = 100 * day
+        val noon = startToday + 12L * 60 * 60 * 1000
+        // Fresh today: not stale.
+        assertFalse(widgetIsStale(noon - 60_000, noon, startToday))
+        // Older than six hours: stale.
+        assertTrue(
+            widgetIsStale(noon - WIDGET_STALE_AFTER_MS - 1, noon, startToday)
+        )
+        // Produced before today (date/«امروز» text wrong): stale.
+        assertTrue(widgetIsStale(startToday - 1, startToday + 60_000, startToday))
+        // Never produced: stale.
+        assertTrue(widgetIsStale(0L, noon, startToday))
     }
 }

@@ -89,6 +89,9 @@ export interface MealEpisode {
   trustedIob: boolean;
   trustBefore: number;
   trustAfter: number;
+  coefficient: number;
+  /** False when no coefficient was stored: fallback, not evidence. */
+  coefficientRecorded: boolean;
 }
 
 export interface SimilarHighEpisode {
@@ -678,6 +681,8 @@ export function computeLearning(
       predictedEndGlucose, residual,
       certain, uncertainReasonFa, quality, outcome, trustedIob,
       trustBefore, trustAfter: trust,
+      coefficient: coeff,
+      coefficientRecorded: num(e.payload.coefficient) !== null,
     });
   }
 
@@ -764,29 +769,48 @@ export function computeLearning(
     (r) => r.label === "ناشتا / قبل صبحانه" || r.label === "ناشتا");
 
   for (const meal of ["breakfast", "lunch", "dinner"] as LearningMeal[]) {
-    const eps = certainEpisodes
-      .filter((ep) => ep.meal === meal && !ep.illness && !ep.activity)
+    // Only the CURRENT coefficient era, recorded and injected:
+    // stop at the first episode not recorded with the current
+    // coefficient (older equal-value eras never pool).
+    const currentCoeff = opts.coefficients[meal] ?? 0;
+    const era: MealEpisode[] = [];
+    if (currentCoeff > 0) {
+      for (let i = episodes.length - 1; i >= 0; i -= 1) {
+        const ep = episodes[i]!;
+        if (ep.meal !== meal) continue;
+        if (!ep.coefficientRecorded
+          || Math.abs(ep.coefficient - currentCoeff) >= 0.001) break;
+        era.push(ep);
+      }
+      era.reverse();
+    }
+    const eps = era
+      .filter((ep) => ep.certain && !ep.illness && !ep.activity
+        && ep.insulinGiven > 0)
       .slice(-8);
     const highs = eps.filter((ep) => ep.outcome === "high");
     const lows = eps.filter((ep) => ep.outcome === "low");
+    const literalHighs = eps.filter((ep) => (ep.endGlucose ?? 0) > 180);
+    const literalLows = eps.filter(
+      (ep) => (ep.endGlucose ?? Number.MAX_VALUE) < 90);
     if (highs.length >= 3 && highs.length >= eps.length * 0.4
       && meanResidual(eps) >= 15 && sinceLast(eps, "high") < 3) {
       suggestions.push({
         id: `coef-up-${meal}`,
-        textFa: `درباره بیشتر شدن ضریب ${mealFa[meal]} با دکتر صحبت کنید؛ خودتان تغییرش ندهید.`,
-        evidenceFa: `از ${faNum(eps.length)} وعده ${mealFa[meal]} اخیر، ${faNum(highs.length)} وعده در دو ساعت بعد بالای ۱۸۰ تمام شد و قند به‌طور میانگین ${faNum(meanResidual(eps))} واحد بیشتر از پیش‌بینی بود.`,
+        textFa: `قند بعد از ${mealFa[meal]} با ضریب فعلی چند بار بالای ۱۸۰ مانده؛ با دکتر صحبت کنید و خودتان تغییرش ندهید.`,
+        evidenceFa: `در ${faNum(eps.length)} ${mealFa[meal]} بررسی‌شده با ضریب فعلی، ${faNum(literalHighs.length)} بار قند بعد از غذا بالای ۱۸۰ بوده و قند به‌طور میانگین ${faNum(meanResidual(eps))} واحد بیشتر از پیش‌بینی بود.`,
         confidence: evidenceConfidence(highs.length, eps.length),
-        sampleCount: eps.length, patternCount: highs.length,
+        sampleCount: eps.length, patternCount: literalHighs.length,
       });
     }
     if (lows.length >= 2 && lows.length >= eps.length * 0.3
       && meanResidual(eps) <= -15 && sinceLast(eps, "low") < 3) {
       suggestions.push({
         id: `coef-down-${meal}`,
-        textFa: `درباره کمتر شدن ضریب ${mealFa[meal]} با دکتر صحبت کنید؛ خودتان تغییرش ندهید.`,
-        evidenceFa: `از ${faNum(eps.length)} وعده ${mealFa[meal]} اخیر، ${faNum(lows.length)} وعده در دو ساعت بعد پایین (زیر ۹۰) تمام شد و قند به‌طور میانگین ${faNum(-meanResidual(eps))} واحد کمتر از پیش‌بینی بود.`,
+        textFa: `قند بعد از ${mealFa[meal]} با ضریب فعلی چند بار زیر ۹۰ آمده؛ با دکتر صحبت کنید و خودتان تغییرش ندهید.`,
+        evidenceFa: `در ${faNum(eps.length)} ${mealFa[meal]} بررسی‌شده با ضریب فعلی، ${faNum(literalLows.length)} بار قند بعد از غذا زیر ۹۰ بوده و قند به‌طور میانگین ${faNum(-meanResidual(eps))} واحد کمتر از پیش‌بینی بود.`,
         confidence: evidenceConfidence(lows.length, eps.length),
-        sampleCount: eps.length, patternCount: lows.length,
+        sampleCount: eps.length, patternCount: literalLows.length,
       });
     }
   }
@@ -802,9 +826,11 @@ export function computeLearning(
     suggestions.push({
       id: "snack-pattern-high",
       textFa: "میان‌وعده چند بار قند را بالا برده است؛ قاعده میان‌وعده و اندازه‌گیری دو ساعت بعد از آن را با دکتر نهایی کنید. دوز را خودتان عوض نکنید.",
-      evidenceFa: `از ${faNum(snackEps.length)} میان‌وعده اخیر با اندازه‌گیری بعدی، ${faNum(snackHighs.length)} میان‌وعده بالای ۱۸۰ تمام شد و قند به‌طور میانگین ${faNum(meanResidual(snackEps))} واحد بیشتر از پیش‌بینی بود.`,
+      evidenceFa: `در ${faNum(snackEps.length)} میان‌وعده بررسی‌شده، ${faNum(snackEps.filter((ep) => (ep.endGlucose ?? 0) > 180).length)} بار قند بعد از غذا بالای ۱۸۰ بوده و قند به‌طور میانگین ${faNum(meanResidual(snackEps))} واحد بیشتر از پیش‌بینی بود.`,
       confidence: evidenceConfidence(snackHighs.length, snackEps.length),
-      sampleCount: snackEps.length, patternCount: snackHighs.length,
+      sampleCount: snackEps.length,
+      patternCount: snackEps.filter(
+        (ep) => (ep.endGlucose ?? 0) > 180).length,
     });
   }
   // Per-food association patterns (least burden: names already in the

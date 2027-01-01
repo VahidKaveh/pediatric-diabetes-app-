@@ -19,11 +19,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * test41: non-manager settings moved out of the PIN area.
- * Family messages, alarm times, alarm permissions and the read-only
- * guide open without a PIN; doctor order, emergency edit, analysis,
- * pairing and backup stay gated; critical reminders cannot be
- * turned off on the PIN-free path. Synthetic data only.
+ * test41/test65: non-manager settings moved out of the PIN area.
+ * Family messages, alarm times, alarm permissions, analysis and
+ * the read-only guide open without a PIN; doctor order, emergency
+ * edit, pairing and backup stay gated; only critical reminders
+ * (night, basal, hypo retest, ketone recheck) cannot be turned
+ * off on the PIN-free path. Synthetic data only.
  */
 class Test41OpenSettingsTest {
 
@@ -138,6 +139,9 @@ class Test41OpenSettingsTest {
         for (dest in listOf(
             Destination.FAMILY_MESSAGES, Destination.ALARM_TIMES,
             Destination.ALARMS_PERMISSIONS, Destination.MANAGER_GUIDE,
+            Destination.ANALYSIS, Destination.APPEARANCE,
+            Destination.EDUCATION, Destination.REPORT,
+            Destination.WIDGET_GUIDE, Destination.MOTHER_GUIDE,
         )) {
             c.navigate(dest); delay(40)
             assertEquals(dest, c.state.value.destination)
@@ -155,7 +159,7 @@ class Test41OpenSettingsTest {
         c.start(); delay(80)
         for (dest in listOf(
             Destination.MANAGER_MENU, Destination.DOCTOR_ORDER,
-            Destination.EMERGENCY_EDIT, Destination.ANALYSIS,
+            Destination.EMERGENCY_EDIT,
             Destination.PAIRING, Destination.BACKUP,
         )) {
             c.navigate(dest); delay(40)
@@ -164,8 +168,11 @@ class Test41OpenSettingsTest {
                 Destination.MANAGER_PIN, c.state.value.destination)
         }
         // External intent to a sensitive destination re-gates too.
-        c.navigateExternal(Destination.ANALYSIS); delay(40)
+        c.navigateExternal(Destination.DOCTOR_ORDER); delay(40)
         assertEquals(Destination.MANAGER_PIN, c.state.value.destination)
+        // test65: analysis opens externally without a PIN too.
+        c.navigateExternal(Destination.ANALYSIS); delay(40)
+        assertEquals(Destination.ANALYSIS, c.state.value.destination)
     }
 
     @Test fun saveAlarmTimesWithoutPinSendsOnlyAlarmFields() = runBlocking {
@@ -202,22 +209,18 @@ class Test41OpenSettingsTest {
         val base = c.state.value.alarmTimes
         assertTrue(base.nightEnabled && base.basalEnabled &&
             base.twoHourAfterMealEnabled && base.hypoRetestEnabled)
+        /* test65: only critical types refuse PIN-free disabling;
+           every other type is covered by the new toggle tests. */
         val attempts = listOf(
             base.copy(nightEnabled = false),
             base.copy(basalEnabled = false),
-            base.copy(twoHourAfterMealEnabled = false),
             base.copy(hypoRetestEnabled = false),
+            base.copy(ketoneRecheckEnabled = false),
             base.copy(sound = false, vibrate = false),
             base.copy(nightTime = "21:00"),
-            base.copy(fastingEnabled = false),
-            base.copy(bedtimeEnabled = false),
-            base.copy(sound = false),
-            base.copy(bypassSilentDnd = false),
             base.copy(repeatMinutesFa = "120"),
             base.copy(fastingTime = "23:00"),
             base.copy(bedtimeTime = "10:00"),
-            base.copy(beforeLunchEnabled = false),
-            base.copy(beforeDinnerEnabled = false),
             base.copy(bedtimeTime = "01:59", nightTime = "00:30"),
             base.copy(fastingTime = "04:00", nightTime = "05:00"),
         )
@@ -273,18 +276,18 @@ class Test41OpenSettingsTest {
         val c = controller(sync = sync, paired = true)
         c.start(); delay(80)
         c.navigate(Destination.FAMILY_MESSAGES); delay(40)
-        c.sendFamilyMessage("all", "قند را چک کن"); delay(120)
+        c.setFamilyDeviceRole("father"); delay(20)
+        c.sendFamilyMessage("mother", "قند را چک کن"); delay(120)
         val send = sync.reads.single { it.first == "sendFamilyMessage" }
         assertFalse(send.second.containsKey("pin"))
         assertTrue(
             c.state.value.familyMessages.savedFa!!.contains("ارسال شد"))
         val msgId = c.state.value.familyMessages.messages.first().id
-        // Receipt is recorded only with an explicitly chosen role.
+        // Sender cannot ack its own message as the recipient.
         c.setFamilyDeviceRole("mother"); delay(40)
+        assertEquals("father", c.state.value.familyMessages.deviceRoleWire)
         c.ackFamilyMessage(msgId); delay(120)
-        val ack = sync.reads.single { it.first == "ackFamilyMessage" }
-        assertFalse(ack.second.containsKey("pin"))
-        assertEquals(msgId, ack.second["id"])
+        assertTrue(sync.reads.none { it.first == "ackFamilyMessage" })
         assertTrue(sync.pinWrites.isEmpty())
         assertTrue(sync.enqueued.none { it.first == "updateSettings" })
     }
@@ -304,7 +307,14 @@ class Test41OpenSettingsTest {
             c.importBackup(); delay(60)
             assertEquals(
                 Destination.MANAGER_PIN, c.state.value.destination)
-            c.requestAnalysis(); delay(60)
+            /* test65: analysis itself is PIN-free, but AI consent
+               (data sharing) still gates at the action. */
+            c.navigate(Destination.ANALYSIS); delay(40)
+            c.requestAnalysis(); delay(80)
+            assertEquals(
+                Destination.ANALYSIS, c.state.value.destination)
+            assertTrue(c.state.value.analysis.resultFa != null)
+            c.setAiAnalysisEnabled(true); delay(60)
             assertEquals(
                 Destination.MANAGER_PIN, c.state.value.destination)
             assertTrue(sync.pinWrites.isEmpty())

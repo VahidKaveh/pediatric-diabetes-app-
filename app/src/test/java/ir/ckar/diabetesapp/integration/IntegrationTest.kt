@@ -232,7 +232,8 @@ class IntegrationTest {
         val roundTrip = settingsFromMap(settingsToMap(s, null))
         assertEquals(1.5, roundTrip.fixedCoefficient, 0.0)
         assertEquals(21.0, roundTrip.dose.basalUnits, 0.0)
-        assertEquals(listOf(1.5, 1.7, 2.0, 2.2, 2.5),
+        assertEquals(
+            listOf(0.5, 0.7, 1.0, 1.2, 1.5, 1.7, 2.0, 2.2, 2.5, 2.7, 3.0),
             roundTrip.doctorTitration.coefficientSteps)
         val migrated = settingsFromMap(mapOf(
             "fixedCoefficient" to 1.2, "basalUnits" to 21.0,
@@ -479,7 +480,7 @@ class IntegrationTest {
         c.requestAnalysis(); settle()
         assertNotNull(c.state.value.analysis.resultFa)
         assertTrue(
-            c.state.value.analysis.resultFa!!.contains("عوض نمی‌کند")
+            c.state.value.analysis.resultFa!!.contains("دوز را خودتان عوض نکنید")
         )
     }
 

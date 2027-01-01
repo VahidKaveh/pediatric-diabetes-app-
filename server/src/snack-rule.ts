@@ -127,11 +127,21 @@ export interface SnackAdvice {
   iobTrust: number;
 }
 
-function roundLike(raw: number, step: number, direction: "up" | "down"): number {
-  if (raw <= 0) return 0;
-  return Math.max(0, direction === "up"
-    ? Math.ceil(raw / step - 1e-9) * step
-    : Math.floor(raw / step + 1e-9) * step);
+/** Nearest-step rounding, same rule as the app/server doctor
+ * rounding (roundDoctor): fraction below half a step rounds
+ * DOWN, above half rounds UP; exactly half is the family rule
+ * (glucose above 180 up, otherwise down). The old ceil/floor
+ * roundLike disagreed with the live rounding. */
+function roundDoctor(raw: number, step: number, glucose: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  if (!Number.isFinite(step) || step <= 0) return raw;
+  const scaled = raw / step;
+  const whole = Math.floor(scaled + 1e-9);
+  const fraction = scaled - whole;
+  const up = fraction > 0.5 + 1e-9 ? true
+    : fraction < 0.5 - 1e-9 ? false
+    : glucose > 180;
+  return Math.max(0, (up ? whole + 1 : whole) * step);
 }
 
 /** Next-meal estimate on the Tehran clock: breakfast ~07:30, lunch
@@ -331,8 +341,8 @@ export function snackAdvice(input: SnackAdviceInput): SnackAdvice {
   if (rule.mode === "subtract") {
     // Learning may reduce the fixed-model trust, never push the snack
     // suggestion above the doctor's plain formula.
-    suggested = Math.min(input.normalFinalUnits, roundLike(
-      input.rawDose - activeForDose + biasUnits, input.roundingStep, input.direction));
+    suggested = Math.min(input.normalFinalUnits, roundDoctor(
+      input.rawDose - activeForDose + biasUnits, input.roundingStep, input.glucose));
   } else {
     suggested = activeForDose >= input.rawDose + biasUnits ? 0 : input.normalFinalUnits;
   }

@@ -80,14 +80,14 @@ class Test51SmartnessControllerTest {
         assertTrue("next=$next", next is NextStepUi.DueNow)
         next as NextStepUi.DueNow
         assertEquals("قند دو ساعت بعد غذا", next.titleFa)
-        assertTrue(next.whyFa!!.contains("۱۲:۳۰"))
+        assertEquals(ir.ckar.diabetesapp.domain.WHY_TWO_HOUR_FA, next.whyFa)
         // test53: basal is safety — full card, never folded.
         assertTrue(home.foldedTasks.isEmpty())
         assertEquals(1, home.safetyTasks.size)
         assertEquals(
             "وقت انسولین پایه است", home.safetyTasks.single().titleFa,
         )
-        assertTrue(home.safetyTasks.single().whyFa.contains("۱۱:۰۰"))
+        assertEquals(ir.ckar.diabetesapp.domain.WHY_BASAL_FA, home.safetyTasks.single().whyFa)
     }
 
     @Test fun frequentChipTapFindsFoodWithoutSettingAmount() =
